@@ -34,6 +34,10 @@ PERMISSION_MODES = ("manual", "acceptEdits", "plan")
 DEFAULT_MODE = "manual"
 PERMISSION_SECONDS = 600
 GRACE_SECONDS = 2.0
+# A turn nobody starts reading (the browser left right after the headers) is released after this.
+ORPHAN_SECONDS = 30.0
+# After a normal result the CLI is given this long to exit by itself (it flushes its session first).
+REAP_SECONDS = 5.0
 # One stdout line can be large (the init message, a compaction summary, a big tool result).
 LINE_LIMIT = 8 * 1024 * 1024
 MAX_MESSAGE_CHARS = 20_000
@@ -86,7 +90,10 @@ class Turn:
         self.saw_result = False
         self.failed = False
         self.cancelled = False
-        self.finished = False
+        self.consumed = False
+        self.released = False
+        self.reap_task: asyncio.Task | None = None
+        self.orphan_timer: asyncio.TimerHandle | None = None
 
     # --- starting ----------------------------------------------------------------------------
 
@@ -116,6 +123,7 @@ class Turn:
         self.send(protocol.user_line(message))
         self.reader = asyncio.create_task(self.read_output(config.max_output_bytes))
         self.watchdog = asyncio.create_task(self.enforce_timeout(config.timeout_seconds))
+        self.orphan_timer = asyncio.get_running_loop().call_later(ORPHAN_SECONDS, self.release_if_unread)
 
     def send(self, line: str) -> None:
         try:
@@ -223,26 +231,80 @@ class Turn:
         await self.fail("Claude Code took too long and was stopped.")
         await self.cancel()
 
-    async def cancel(self) -> None:
-        """Stop the turn and everything the CLI started: deny what is waiting, then SIGTERM, then SIGKILL."""
-        self.cancelled = True
+    def release_if_unread(self) -> None:
+        if not self.consumed:
+            logger.warning("a Claude Code turn was never read; releasing it")
+            self.release()
+
+    def release(self) -> None:
+        """Free the chat and stop the CLI. Safe to call twice, and from a `finally` block.
+
+        This is synchronous on purpose. When a page closes, Starlette cancels the response with a
+        scope that cancels every `await` that follows, so anything awaited in a `finally` may never
+        run; the chat would stay registered as "still answering" for good. So everything that must
+        happen now (leave the registry, deny waiting prompts, cancel timers) is done here without
+        awaiting, and the slow part (stopping the process) is handed to a detached task."""
+        if self.released:
+            return
+        self.released = True
+        LIVE.pop(self, None)
+        for handle in (self.orphan_timer, *self.timers.values()):
+            if handle is not None:
+                handle.cancel()
+        self.timers.clear()
+        if self.watchdog is not None:
+            self.watchdog.cancel()
         for request_id in list(self.pending):
             self.answer(request_id, allow=False, message="The turn was stopped.")
+        self.reap_task = asyncio.ensure_future(self.reap())
+        REAPING.add(self.reap_task)
+        self.reap_task.add_done_callback(REAPING.discard)
+
+    async def reap(self) -> None:
+        """Stop the process and everything it started, then let asyncio close the pipes."""
         process = self.process
-        if process is None:
-            return
-        kill_group(process.pid, signal.SIGTERM)
-        try:
-            await asyncio.wait_for(process.wait(), GRACE_SECONDS)
-        except TimeoutError:
-            pass
-        # Always follow up: a child may ignore SIGTERM even after the leader has exited.
-        kill_group(process.pid, signal.SIGKILL)
+        if process is not None:
+            if self.saw_result and not self.failed and not self.cancelled:
+                # A normal finish: stdin is closed, so let the CLI exit (and save its session) itself.
+                try:
+                    await asyncio.wait_for(process.wait(), REAP_SECONDS)
+                except TimeoutError:
+                    pass
+            if process.returncode is None:
+                kill_group(process.pid, signal.SIGTERM)
+                try:
+                    await asyncio.wait_for(process.wait(), GRACE_SECONDS)
+                except TimeoutError:
+                    pass
+            # Always follow up: a child (a hook, a tool) may outlive the leader.
+            kill_group(process.pid, signal.SIGKILL)
+        # After the kill both pipes reach end-of-file. Let the readers see it so asyncio closes the
+        # pipe transports itself (cancelling them first leaves the transports open); cancel only
+        # what is still stuck.
+        tasks = [task for task in (self.reader, self.stderr_task) if task is not None]
+        if tasks:
+            _, stuck = await asyncio.wait(tasks, timeout=GRACE_SECONDS)
+            for task in stuck:
+                task.cancel()
+        if process is not None:
+            try:
+                await asyncio.wait_for(process.wait(), GRACE_SECONDS)
+            except TimeoutError:
+                pass
+
+    async def cancel(self) -> None:
+        """Stop the turn (the kill switch, the timeout, a test) and wait until the process is gone."""
+        self.cancelled = True
+        self.release()
+        if self.reap_task is not None:
+            await asyncio.shield(self.reap_task)
 
     # --- the event stream --------------------------------------------------------------------
 
     async def events(self):
-        """Normalized events until the turn ends. Always cleans up, even if the reader goes away."""
+        """Normalized events until the turn ends. Always releases the chat, even if the reader goes
+        away (a closed page cancels this generator)."""
+        self.consumed = True
         try:
             while True:
                 event = await self.queue.get()
@@ -253,8 +315,12 @@ class Turn:
                 # The CLI ended without answering: not logged in, session missing, or a crash.
                 logger.warning("claude ended without a result (exit %s): %s", await self.exit_code(), await self.stderr_text())
                 yield {"type": "error", "detail": "Claude Code stopped before answering. Check that you are logged in (claude auth status) and try again."}
+            if self.process is not None:
+                # Let a finished CLI exit before the chat is free again, so a quick next message
+                # can't resume a session that is still being written.
+                await self.exit_code()
         finally:
-            await self.cleanup()
+            self.release()
 
     async def exit_code(self) -> int | None:
         try:
@@ -272,32 +338,11 @@ class Turn:
             return ""
         return scrub(raw.decode("utf-8", "replace"))[:300]
 
-    async def cleanup(self) -> None:
-        self.finished = True
-        if self.watchdog is not None:
-            self.watchdog.cancel()
-        for timer in self.timers.values():
-            timer.cancel()
-        self.timers.clear()
-        await self.cancel()
-        # After the kill both pipes reach end-of-file. Let the readers see it so asyncio closes the
-        # pipe transports itself (cancelling them first leaves the transports open); cancel only
-        # what is still stuck.
-        tasks = [task for task in (self.reader, self.stderr_task) if task is not None]
-        if tasks:
-            _, stuck = await asyncio.wait(tasks, timeout=GRACE_SECONDS)
-            for task in stuck:
-                task.cancel()
-        if self.process is not None:
-            try:
-                await asyncio.wait_for(self.process.wait(), GRACE_SECONDS)
-            except TimeoutError:
-                pass
-        LIVE.pop(self, None)
-
 
 # Live turns, so a route can answer a prompt, interrupt, or the kill switch can stop them.
 LIVE: dict[Turn, str] = {}
+# Detached cleanup tasks, kept so they are not garbage collected before they finish.
+REAPING: set[asyncio.Task] = set()
 
 
 def live_turn(chat_id: str) -> Turn | None:

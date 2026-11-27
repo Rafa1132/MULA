@@ -2,6 +2,7 @@
 login is involved."""
 
 import asyncio
+from contextlib import aclosing
 from dataclasses import replace
 import json
 import os
@@ -265,6 +266,77 @@ class StoppingTests(RunnerTestCase):
             await self.begin("hello")
         self.assertEqual(caught.exception.status, 423)
         set_disabled(self.workspace, False)
+
+    async def test_a_closed_page_under_level_triggered_cancellation_still_frees_the_chat(self):
+        """Starlette cancels a response with an anyio scope, which re-cancels every await in a
+        `finally` block. The turn must be released without awaiting anything."""
+        import anyio
+        turn = await self.begin("stuck", chat="d" * 32)
+
+        async def read():
+            async for _ in turn.events():
+                pass
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(read)
+            for _ in range(100):
+                if (self.folder / "child.pid").exists():
+                    break
+                await asyncio.sleep(0.05)
+            group.cancel_scope.cancel()
+        self.assertEqual(runner.LIVE, {}, "the chat is free the moment the reader goes away")
+        child = int((self.folder / "child.pid").read_text())
+        self.assertFalse(await self.alive(child), "and the CLI and its children are gone")
+        _, events = await self.run_turn("hello", chat="d" * 32)
+        self.assertEqual(events[-1]["type"], "result")
+
+    async def test_a_pending_prompt_is_denied_when_the_page_is_closed_the_same_way(self):
+        import anyio
+        turn = await self.begin("ask-write", chat="e" * 32)
+
+        async def read():
+            # As the chat route does: the generator is closed when the page's response is cancelled.
+            async with aclosing(turn.events()) as events:
+                async for event in events:
+                    if event["type"] == "permission_request":
+                        await asyncio.sleep(60)
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(read)
+            for _ in range(100):
+                if turn.pending:
+                    break
+                await asyncio.sleep(0.05)
+            group.cancel_scope.cancel()
+        self.assertEqual((runner.LIVE, turn.pending), ({}, {}))
+        await asyncio.wait_for(turn.process.wait(), 5)
+        self.assertFalse((self.folder / "note.txt").exists())
+
+    async def test_a_turn_nobody_reads_is_cleaned_up(self):
+        """A response that never starts (the browser left right after the headers) never calls events()."""
+        with patch.object(runner, "ORPHAN_SECONDS", 0.5):
+            turn = await self.begin("stuck", chat="f" * 32)
+            for _ in range(100):
+                if (self.folder / "child.pid").exists():
+                    break
+                await asyncio.sleep(0.05)
+            child = int((self.folder / "child.pid").read_text())
+            await asyncio.sleep(1.2)
+        self.assertEqual(runner.LIVE, {})
+        self.assertFalse(await self.alive(child))
+        self.assertIsNotNone(turn.process.returncode)
+
+    async def test_releasing_a_turn_is_safe_to_repeat(self):
+        turn = await self.begin("hello", chat="9" * 32)
+        turn.release()
+        turn.release()
+        await turn.cancel()
+        self.assertEqual(runner.LIVE, {})
+
+    async def test_a_normal_finish_lets_the_cli_exit_by_itself(self):
+        turn, events = await self.run_turn("hello", chat="8" * 32)
+        self.assertEqual(events[-1]["type"], "result")
+        self.assertEqual(turn.process.returncode, 0, "not killed: it exited on its own after the result")
 
     async def test_a_runaway_output_is_stopped(self):
         install_fake_claude(self, self.root, max_output_bytes=50_000)

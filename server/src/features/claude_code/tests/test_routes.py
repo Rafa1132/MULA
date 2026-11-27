@@ -225,6 +225,75 @@ class AnswerRouteTests(ClaudeRouteCase):
         self.assertEqual(self.client.post(f"/api/claude/chats/{self.chat_id}/interrupt").status_code, 409)
 
 
+class DisconnectTests(ClaudeRouteCase):
+    """A browser that leaves mid-reply, over a real connection, so Starlette does the cancelling."""
+
+    def serve(self):
+        import socket
+        import threading
+        import time
+        import httpx
+        import uvicorn
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+        threading.Thread(target=server.run, daemon=True).start()
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.1)
+        self.addCleanup(lambda: setattr(server, "should_exit", True))
+        client = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30)
+        self.addCleanup(client.close)
+        self.assertEqual(client.post("/api/auth/signup", json={"username": "walker", "password": "long-password-123"}).status_code, 201)
+        project = client.post("/api/projects", json={"name": "Walk"}).json()["id"]
+        client.headers["X-Mula-Project"] = project
+        return client, project
+
+    def test_leaving_mid_reply_frees_the_chat_for_the_next_message(self):
+        import json as jsonlib
+        import time
+        client, project = self.serve()
+        with client.stream("POST", "/api/agents/operator/chat", json={"message": "slow", "stream": True}) as response:
+            self.assertEqual(response.status_code, 200)
+            lines = response.iter_lines()
+            chat_id = jsonlib.loads(next(lines))["chat_id"]
+            for line in lines:
+                if '"token"' in line:
+                    break
+            self.assertIsNotNone(runner.live_turn(chat_id), "the reply is running")
+        # The `with` has closed the connection: the page is gone.
+        for _ in range(60):
+            if runner.live_turn(chat_id) is None:
+                break
+            time.sleep(0.1)
+        self.assertIsNone(runner.live_turn(chat_id), "the chat is free again")
+        again = client.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, "chat_id": chat_id})
+        self.assertEqual(again.status_code, 200, again.text)
+        self.assertIn('"result"', again.text)
+
+    def test_leaving_while_a_prompt_waits_denies_it_and_frees_the_chat(self):
+        import json as jsonlib
+        import time
+        client, project = self.serve()
+        with client.stream("POST", "/api/agents/operator/chat", json={"message": "ask-write", "stream": True}) as response:
+            lines = response.iter_lines()
+            chat_id = jsonlib.loads(next(lines))["chat_id"]
+            for line in lines:
+                if '"permission_request"' in line:
+                    break
+        for _ in range(60):
+            if runner.live_turn(chat_id) is None:
+                break
+            time.sleep(0.1)
+        self.assertIsNone(runner.live_turn(chat_id))
+        folder = service.private_folder(project)
+        self.assertFalse((folder / "note.txt").exists(), "nobody approved the edit")
+        again = client.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, "chat_id": chat_id})
+        self.assertEqual(again.status_code, 200)
+
+
 class FolderAndCommandTests(ClaudeRouteCase):
     def test_chats_work_in_a_private_folder_by_default(self):
         view = self.client.get("/api/claude/folder").json()

@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..auth import accounts
 from ..workspaces.access import current_project
@@ -171,6 +172,8 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
             claude_code_events(turn, chat_id, claude_session, resume, session_id, reply_id, csv_note),
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+            # Also runs when the stream ends normally; release() is safe to repeat.
+            background=BackgroundTask(turn.release),
         )
     # No page is listening, so nobody can click Allow: every permission request is denied.
     blocks = Blocks()
@@ -225,6 +228,8 @@ async def claude_code_events(turn, chat_id: str, claude_session: str, resume: bo
                     # Clients stop reading once the reply has finished.
                     yield json.dumps({"type": "done", "truncated": False}) + "\n"
     finally:
+        # Free the chat even if the page left before the first event was read.
+        turn.release()
         accounts.save_reply(reply_id, blocks.text(), reply_note(blocks, failure), blocks.to_json())
 
 
