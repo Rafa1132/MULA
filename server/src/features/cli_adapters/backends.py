@@ -6,7 +6,7 @@ from pathlib import Path
 
 CONFIG_PATH = Path(__file__).with_name("backends.json")
 TASK_VIA = ("stdin", "argv")
-PARSERS = ("claude-stream-json", "claude-chat-stream", "plain-text")
+PARSERS = ("claude-stream-json", "plain-text")
 
 
 class ConfigError(ValueError):

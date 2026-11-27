@@ -91,7 +91,7 @@ if MULA_RELAXED_AUTH and SECURE_COOKIES:
 
 # Which runtime answers a project's chat: "hermes" (the Mula runtime gateway, the default) or
 # "claude-code" (the Claude Code CLI on this computer, with the owner's own login; see
-# features/operator/claude_chat.py). An unknown value stops the server instead of picking one.
+# features/claude_code). An unknown value stops the server instead of picking one.
 MULA_CHAT_RUNTIME = os.getenv("MULA_CHAT_RUNTIME", "hermes").strip().lower() or "hermes"
 if MULA_CHAT_RUNTIME not in ("hermes", "claude-code"):
     raise RuntimeError('MULA_CHAT_RUNTIME must be "hermes" or "claude-code".')

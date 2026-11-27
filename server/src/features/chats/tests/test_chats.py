@@ -9,7 +9,8 @@ from src.main import app  # first: the app import settles the features' import o
 from src.common import config
 from src.features.cli_adapters import service as cli_service
 from src.features.chats import service as chats
-from src.features.operator.tests.test_claude_chat import install_fake
+from src.features.claude_code import runner
+from src.features.claude_code.tests.test_runner import install_fake_claude
 from src.features.auth import service as accounts
 from tests.support.account_fixture import AccountFixture
 from tests.support.runtime_fixture import answer, gateway, stream_response
@@ -34,7 +35,8 @@ class ChatsTests(AccountFixture, unittest.TestCase):
         for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir)):
             patcher.start()
             self.addCleanup(patcher.stop)
-        install_fake(self, self.data_dir, "chat")
+        install_fake_claude(self, self.data_dir)
+        self.addCleanup(runner.LIVE.clear)
 
     def send(self, message, chat_id=None, client=None):
         body = {"message": message, "stream": True}
@@ -66,15 +68,15 @@ class ChatsTests(AccountFixture, unittest.TestCase):
         self.assertEqual([(chat["id"], chat["title"]) for chat in listing], [(first, "First chat"), (second, "Second chat")])
         self.assertEqual(listing[0]["message_count"], 4)
 
-    def test_each_chat_has_its_own_history(self):
+    def test_each_chat_has_its_own_claude_session(self):
         first = self.send("My shop is Mula Cafe")[0]["chat_id"]
+        session = (self.data_dir / "workspaces" / self.project["id"] / "files" / "seen.json")
+        first_argv = json.loads(session.read_text())["argv"]
         second = self.send("Different topic")[0]["chat_id"]
+        second_argv = json.loads(session.read_text())["argv"]
         self.assertNotEqual(first, second)
+        self.assertNotEqual(first_argv[first_argv.index("--session-id") + 1], second_argv[second_argv.index("--session-id") + 1])
         self.assertEqual([message["text"] for message in self.client.get(f"/api/chats/{second}").json()["messages"]][0], "Different topic")
-        # The second chat's run didn't replay the first chat's messages.
-        runs = self.data_dir / "workspaces" / self.project["id"] / "runs"
-        logs = [path.read_text() for path in runs.glob("*/output.log")]
-        self.assertEqual(sum("Mula Cafe" in text for text in logs), 1)
 
     def test_another_projects_chat_is_not_found(self):
         chat_id = self.send("Private")[0]["chat_id"]
@@ -95,8 +97,7 @@ class ChatsTests(AccountFixture, unittest.TestCase):
         self.assertEqual(bad.status_code, 422)
 
     def test_a_failed_turn_still_belongs_to_its_chat(self):
-        install_fake(self, self.data_dir, "chat", read_only_args=("chat", "exit=1"))
-        events = self.send("Will fail")
+        events = self.send("noresult")
         self.assertEqual(events[-1]["type"], "error")
         opened = self.client.get(f"/api/chats/{events[0]['chat_id']}").json()
         self.assertEqual(opened["messages"][-1]["note"], "Reply interrupted.")

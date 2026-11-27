@@ -7,7 +7,8 @@ from fastapi.responses import JSONResponse
 from .common import database, profiles
 from .common import config
 from .common.config import HERMES_MODEL
-from .features.operator import claude_chat
+from .features.claude_code import service as claude_service
+from .features.claude_code.runner import TurnError
 from .features.auth import router as auth_router
 from .features.operator import router as operator_router
 from .features.operator.runtime import HermesError, check_readiness
@@ -23,6 +24,7 @@ from .features.acp.routes import router as acp_router
 from .features.board.routes import router as board_router
 from .features.cli_adapters.routes import router as cli_router
 from .features.chats.routes import router as chats_router
+from .features.claude_code.routes import router as claude_router
 from .features.channels.whatsapp.routes import router as whatsapp_router
 from .features.knowledge.routes import router as knowledge_router
 from .features.support.routes import router as support_router
@@ -66,6 +68,7 @@ app.include_router(forecasting_router)
 app.include_router(board_router)
 app.include_router(cli_router)
 app.include_router(chats_router)
+app.include_router(claude_router)
 app.include_router(knowledge_router)
 app.include_router(support_router)
 app.include_router(whatsapp_router)
@@ -89,6 +92,8 @@ async def validation_error(request: Request, error: RequestValidationError):
     if request.url.path.startswith("/api/board"):
         # Card text stays out of the answer, like chat messages.
         return JSONResponse(status_code=422, content={"detail": "Use a card title of 1–200 characters, notes up to 4,000, a comment of 1–2,000, and one of the project's agents or none."})
+    if request.url.path.startswith("/api/claude"):
+        return JSONResponse(status_code=422, content={"detail": "Give a folder's full path (or none for the private folder), or allow or deny."})
     if request.url.path.startswith("/api/cli"):
         # Task text is untrusted and may hold business data; never echo it back.
         return JSONResponse(status_code=422, content={"detail": "Choose a backend and use a task of 1–8,000 characters."})
@@ -126,10 +131,10 @@ async def ready() -> dict[str, str]:
     runtime = config.MULA_CHAT_RUNTIME
     try:
         if runtime == "claude-code":
-            await claude_chat.check_ready()
+            await claude_service.readiness()
         else:
             await check_readiness()
-    except HermesError as error:
+    except (HermesError, TurnError) as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     return {"status": "ok", "runtime": runtime}
 

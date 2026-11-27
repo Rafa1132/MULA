@@ -9,7 +9,7 @@ from .backends import CONFIG_PATH, load_backends
 from .safety import AdapterError, check_workspace, set_disabled
 
 # Which class handles which backend name. Anything else in backends.json is a generic command.
-SPECIAL = {"claude-code": ClaudeCodeAdapter, "claude-chat": ClaudeCodeAdapter, "codex": CodexAdapter}
+SPECIAL = {"claude-code": ClaudeCodeAdapter, "claude-session": ClaudeCodeAdapter, "codex": CodexAdapter}
 
 
 def build_adapters(path: Path = CONFIG_PATH) -> dict[str, CliAdapter]:
@@ -20,6 +20,9 @@ def build_adapters(path: Path = CONFIG_PATH) -> dict[str, CliAdapter]:
 
 
 ADAPTERS: dict[str, CliAdapter] = build_adapters()
+# Other features with live CLI processes add a function here (async, takes the workspace, returns how
+# many it stopped), so the kill switch reaches them too.
+CANCELLERS: list = []
 
 
 def get_adapter(name: str) -> Adapter:
@@ -43,7 +46,10 @@ async def switch_off(workspace: Path) -> int:
     set_disabled(resolved, True)
     live = [run for run in RUNS.values() if run.workspace == resolved and not run.done]
     await asyncio.gather(*(ADAPTERS[run.backend].cancel(run.run_id) for run in live))
-    return len(live)
+    stopped = len(live)
+    for canceller in CANCELLERS:
+        stopped += await canceller(resolved)
+    return stopped
 
 
 def switch_on(workspace: Path) -> None:

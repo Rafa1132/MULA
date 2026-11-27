@@ -67,34 +67,6 @@ if mode == "claude":
     print(json.dumps({"type": "result", "result": "the final answer", "is_error": False}), flush=True)
     sys.exit(exit_code)
 
-def delta(text):
-    event = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}
-    return json.dumps({"type": "stream_event", "event": event})
-
-
-if mode == "chat":
-    # What `claude -p --include-partial-messages` prints: chunks, the whole message, then a result.
-    # Also report the prompt it was sent, so the tests can see what the app put in it.
-    prompt = sys.stdin.read()
-    print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
-    print(json.dumps({"type": "stream_event", "event": {"type": "message_start"}}), flush=True)
-    for chunk in ("Hel", "lo ", "there"):
-        print(delta(chunk), flush=True)
-    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hello there"}]}}), flush=True)
-    print(json.dumps({"type": "result", "result": "Hello there", "is_error": False, "prompt_seen": prompt}), flush=True)
-    sys.exit(exit_code)
-
-if mode == "chat-whole":
-    # A CLI version that sends no chunks: only the final result.
-    sys.stdin.read()
-    print(json.dumps({"type": "result", "result": "Whole answer", "is_error": False}), flush=True)
-    sys.exit(exit_code)
-
-if mode == "chat-silent":
-    sys.stdin.read()
-    print(json.dumps({"type": "result", "result": "", "is_error": False}), flush=True)
-    sys.exit(exit_code)
-
 if mode == "auth":
     print(json.dumps({"loggedIn": "logged-out" not in arguments}), flush=True)
     sys.exit(exit_code)

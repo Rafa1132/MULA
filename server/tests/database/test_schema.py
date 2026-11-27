@@ -15,7 +15,7 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
             version = db.execute("SELECT version_num FROM alembic_version").fetchall()
             tables = {row["table_name"] for row in db.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (self.schema,))}
-        self.assertEqual([row["version_num"] for row in version], ["0007_chats"])
+        self.assertEqual([row["version_num"] for row in version], ["0008_claude_sessions"])
         self.assertTrue({"accounts", "sessions", "messages", "login_failures", "agent_settings", "agent_map_positions",
                          "forecast_runs", "agent_tickets", "agent_requests", "workspaces", "workspace_members",
                          "projects", "project_members", "onboarding", "orchestrator_messages",
@@ -61,6 +61,18 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         database.downgrade(database.DATABASE_URL, self.schema, "0006_customer_service")
         with database.database() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM messages").fetchone()["n"], 4)
+
+    def test_claude_session_columns_are_nullable_and_removable(self):
+        with database.database() as db:
+            columns = {(row["table_name"], row["column_name"]): row["is_nullable"] for row in db.execute(
+                "SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = %s", (self.schema,))}
+        for key in (("chats", "claude_session_id"), ("messages", "blocks"), ("projects", "working_dir")):
+            self.assertEqual(columns[key], "YES", key)
+        database.downgrade(database.DATABASE_URL, self.schema, "0007_chats")
+        with database.database() as db:
+            left = {(row["table_name"], row["column_name"]) for row in db.execute(
+                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = %s", (self.schema,))}
+        self.assertFalse({("chats", "claude_session_id"), ("messages", "blocks"), ("projects", "working_dir")} & left)
 
     def test_foreign_keys_and_identity_columns(self):
         with database.database() as db:

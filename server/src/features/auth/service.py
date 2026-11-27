@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 from ..workspaces import service as workspaces
-from ...common.database import UniqueViolation, database  # noqa: F401  (database is shared through this module)
+from ...common.database import Jsonb, UniqueViolation, database  # noqa: F401  (database is shared through this module)
 
 from fastapi import Cookie, HTTPException
 
@@ -100,9 +100,14 @@ def add_message(project_id, role, text, note=None, agent_id="operator", chat_id=
         return row["id"]
 
 
-def save_reply(message_id, text, note):
+def save_reply(message_id, text, note, blocks=None):
+    """`blocks` is a Claude Code reply's saved activity (features/claude_code/blocks.py); other
+    replies leave it unset."""
     with database() as db:
-        db.execute("UPDATE messages SET text = %s, note = %s WHERE id = %s", (text, note, message_id))
+        if blocks is None:
+            db.execute("UPDATE messages SET text = %s, note = %s WHERE id = %s", (text, note, message_id))
+        else:
+            db.execute("UPDATE messages SET text = %s, note = %s, blocks = %s WHERE id = %s", (text, note, Jsonb(blocks), message_id))
 
 
 def history(project_id, agent_id="operator"):
@@ -114,5 +119,5 @@ def history(project_id, agent_id="operator"):
 def history_for_chat(chat_id):
     """One chat's messages, oldest first. The caller has already checked the chat is the project's."""
     with database() as db:
-        rows = db.execute("SELECT id, role, text, note FROM messages WHERE chat_id = %s ORDER BY id", (chat_id,)).fetchall()
+        rows = db.execute("SELECT id, role, text, note, blocks FROM messages WHERE chat_id = %s ORDER BY id", (chat_id,)).fetchall()
     return [dict(row) for row in rows]
