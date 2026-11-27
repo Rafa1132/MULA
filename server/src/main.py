@@ -19,6 +19,7 @@ from .features.orchestrator.routes import router as orchestrator_router
 from .features.a2a.routes import router as a2a_router
 from .features.acp.routes import router as acp_router
 from .features.board.routes import router as board_router
+from .features.cli_adapters.routes import router as cli_router
 from .features.channels.whatsapp.routes import router as whatsapp_router
 from .features.knowledge.routes import router as knowledge_router
 from .features.support.routes import router as support_router
@@ -60,6 +61,7 @@ app.include_router(acp_router)
 app.include_router(team_router)
 app.include_router(forecasting_router)
 app.include_router(board_router)
+app.include_router(cli_router)
 app.include_router(knowledge_router)
 app.include_router(support_router)
 app.include_router(whatsapp_router)
@@ -83,6 +85,9 @@ async def validation_error(request: Request, error: RequestValidationError):
     if request.url.path.startswith("/api/board"):
         # Card text stays out of the answer, like chat messages.
         return JSONResponse(status_code=422, content={"detail": "Use a card title of 1–200 characters, notes up to 4,000, a comment of 1–2,000, and one of the project's agents or none."})
+    if request.url.path.startswith("/api/cli"):
+        # Task text is untrusted and may hold business data; never echo it back.
+        return JSONResponse(status_code=422, content={"detail": "Choose a backend and use a task of 1–8,000 characters."})
     if request.url.path.startswith(("/api/channels", "/api/knowledge", "/api/support")):
         # Field names and rules only: never the submitted values (an access token, app secret, or
         # customer and knowledge text).

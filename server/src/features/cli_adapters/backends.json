@@ -1,0 +1,66 @@
+{
+  "_comment": "The only place a CLI's exact invocation lives. Flags below were read from `claude --help` (2.1.311). Codex has no flags until `codex exec --help` can be read on an installed copy: do not guess them. The task text is NEVER placed in a shell string; `task_via` says whether it goes to standard input or becomes one argv element after `--`.",
+  "claude-code": {
+    "label": "Claude Code",
+    "binary": "claude",
+    "parser": "claude-stream-json",
+    "task_via": "stdin",
+    "read_only_args": [
+      "-p",
+      "--output-format", "stream-json",
+      "--verbose",
+      "--restricted",
+      "--permission-mode", "plan",
+      "--permission-prompts", "none",
+      "--no-session-persistence",
+      "--strict-mcp-config"
+    ],
+    "write_args": [
+      "-p",
+      "--output-format", "stream-json",
+      "--verbose",
+      "--restricted",
+      "--permission-mode", "acceptEdits",
+      "--permission-prompts", "none",
+      "--no-session-persistence",
+      "--strict-mcp-config"
+    ],
+    "add_dir_flag": "--add-dir",
+    "env_allow": ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM", "CLAUDE_CONFIG_DIR"],
+    "timeout_seconds": 300,
+    "max_output_bytes": 2000000,
+    "status_args": ["auth", "status", "--json"],
+    "login_command": "claude auth login",
+    "install_hint": "Install Claude Code, then run: claude auth login"
+  },
+  "codex": {
+    "label": "Codex CLI",
+    "binary": "codex",
+    "parser": "plain-text",
+    "task_via": "stdin",
+    "read_only_args": null,
+    "write_args": null,
+    "add_dir_flag": null,
+    "env_allow": ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM", "CODEX_HOME"],
+    "timeout_seconds": 300,
+    "max_output_bytes": 2000000,
+    "status_args": null,
+    "login_command": "codex login",
+    "install_hint": "Install Codex CLI, run: codex login. Mula cannot run it until its flags are verified against `codex exec --help` on an installed copy."
+  },
+  "generic": {
+    "label": "Generic command",
+    "binary": "",
+    "parser": "plain-text",
+    "task_via": "stdin",
+    "read_only_args": [],
+    "write_args": [],
+    "add_dir_flag": null,
+    "env_allow": ["PATH", "LANG", "LC_ALL", "TMPDIR"],
+    "timeout_seconds": 120,
+    "max_output_bytes": 1000000,
+    "status_args": null,
+    "login_command": "",
+    "install_hint": "Set \"binary\" and the argument lists for your command in backends.json."
+  }
+}
