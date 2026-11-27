@@ -62,7 +62,7 @@ class RealCaptureTests(unittest.TestCase):
         # Only these keys are copied; the answer's account (email, organization), pid and paths are not.
         self.assertEqual(set(info), {"commands", "models", "permission_mode"})
         self.assertNotIn("user@example.com", json.dumps(info))
-        self.assertTrue(all(set(model) == {"value", "name", "description"} for model in info["models"]))
+        self.assertTrue(all(set(model) == {"value", "name", "description", "resolved"} for model in info["models"]))
 
     def test_a_read_only_tool_turn_shows_the_tool_its_result_and_the_text(self):
         events = events_of("read_only_bash")
@@ -73,6 +73,24 @@ class RealCaptureTests(unittest.TestCase):
         self.assertIn("hello.txt", "".join(event["content"] for event in events if event["type"] == "token"))
         self.assertEqual(events[-1]["type"], "result")
         self.assertEqual(events[-1]["denied_tools"], [])
+
+    def test_a_turns_tokens_come_from_its_own_usage_not_the_running_total(self):
+        # slash_unknown is the third turn of its session: the session's running total is far larger.
+        result = events_of("slash_unknown")[-1]
+        self.assertEqual(result["tokens"], {"input": 2 + 10245 + 10892, "output": 83})
+        self.assertNotIn("cost", result)
+        # A command that never reached the model used no tokens.
+        self.assertEqual(events_of("slash_cost")[-1]["tokens"], {"input": 0, "output": 0})
+
+    def test_unreadable_usage_counts_as_nothing(self):
+        for usage in (None, "x", [], {"input_tokens": "9", "output_tokens": True}, {"input_tokens": -5}):
+            self.assertEqual(protocol.turn_tokens(usage), {"input": 0, "output": 0}, usage)
+
+    def test_model_choices_keep_the_real_model_id(self):
+        (event,) = events_of("initialize")
+        models = {model["value"]: model["resolved"] for model in protocol.initialize_info(event["payload"])["models"]}
+        self.assertEqual(models["opus"], "claude-opus-5-5")
+        self.assertEqual(models["sonnet"], "claude-sonnet-5-5")
 
     def test_a_streamed_message_is_not_shown_twice(self):
         # Each reply arrives as deltas and again as a complete `assistant` message.

@@ -34,6 +34,7 @@ def init():
 
 def result(**extra):
     out({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "total_cost_usd": 0.01,
+         "usage": {"input_tokens": 3, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 900, "output_tokens": 42},
          "stop_reason": "end_turn", "terminal_reason": "completed", "permission_denials": [], "result": "", **extra})
 
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { applyEvent, blocksText, isBlockEvent, MAX_BLOCKS, normalizeSaved, resultLine, tokensLabel, toolState } from "../services/blocks.ts";
+import { applyEvent, blocksText, isBlockEvent, MAX_BLOCKS, modelFromCommandResult, modelLabel, normalizeSaved, resultLine, tokensLabel, toolState } from "../services/blocks.ts";
 import { folderError, isOwner, MAX_FOLDER, REQUEST_ID } from "../services/claude.ts";
 
 function fixture(name) {
@@ -101,11 +101,11 @@ test("saved blocks are checked: junk is dropped, not rendered", () => {
   const saved = normalizeSaved([
     { type: "text", text: "hi" }, { type: "mystery" }, null, 5, { type: "text" },
     { type: "tool", id: "t", name: "Bash", summary: "ls", input: "{}", result: { content: "x", is_error: false }, permission: "bogus" },
-    { type: "result", cost: "free", turns: 2, denied_tools: ["Write", 3] },
+    { type: "result", tokens: "lots", turns: 2, denied_tools: ["Write", 3] },
   ]);
   assert.deepEqual(saved.map((block) => block.type), ["text", "tool", "result"]);
   assert.equal(saved[1].permission, null, "an unknown permission state is not trusted");
-  assert.equal(saved[2].cost, null);
+  assert.equal(saved[2].tokens, null);
   assert.deepEqual(saved[2].denied_tools, ["Write"]);
 });
 
@@ -124,13 +124,62 @@ test("a tool's state in words", () => {
   assert.equal(toolState({ ...tool, permission: "expired" }), "Not answered");
 });
 
-test("notice lines", () => {
+test("token counts read like people say them", () => {
   assert.equal(tokensLabel(23793), "24k");
+  assert.equal(tokensLabel(1234), "1.2k");
+  assert.equal(tokensLabel(9999), "10.0k");
   assert.equal(tokensLabel(850), "850");
+  assert.equal(tokensLabel(0), "0");
   assert.equal(tokensLabel(null), "?");
-  assert.equal(resultLine({ cost: 0.1239, turns: 2 }), "2 turns · ≈ $0.12");
-  assert.equal(resultLine({ cost: null, turns: 1 }), "1 turn");
-  assert.equal(resultLine({ cost: 0, turns: 0 }), "", "a command like /cost has nothing to add");
+});
+
+test("the end-of-reply line shows tokens and never a price", () => {
+  assert.equal(resultLine({ turns: 1, tokens: { input: 21139, output: 83 } }), "21k tokens read · 83 written");
+  assert.equal(resultLine({ turns: 3, tokens: { input: 1500, output: 410 } }), "3 turns · 1.5k tokens read · 410 written");
+  assert.equal(resultLine({ turns: 1, tokens: null }), "", "one turn with no usage has nothing to add");
+  assert.equal(resultLine({ turns: 0, tokens: { input: 0, output: 0 } }), "", "a command that never reached the model has nothing to add");
+  for (const block of [{ turns: 2, tokens: { input: 5000, output: 90 } }, { turns: 1, tokens: { input: 5, output: 5 } }]) {
+    assert.doesNotMatch(resultLine(block), /[$≈]|cost|USD/i);
+  }
+});
+
+test("the reply's result block carries tokens from the event, and no cost", () => {
+  const event = { type: "result", turns: 2, tokens: { input: 21139, output: 83 }, denied_tools: [], cost: 0.12 };
+  const [block] = applyEvent([], event);
+  assert.deepEqual(block, { type: "result", turns: 2, tokens: { input: 21139, output: 83 }, denied_tools: [] });
+  assert.ok(!("cost" in block));
+});
+
+test("replies saved before tokens were shown still load, without their cost", () => {
+  const [old] = normalizeSaved([{ type: "result", cost: 0.09, turns: 2, denied_tools: [] }]);
+  assert.deepEqual(old, { type: "result", turns: 2, tokens: null, denied_tools: [] });
+  assert.equal(resultLine(old), "2 turns");
+  const [bad] = normalizeSaved([{ type: "result", turns: 1, tokens: { input: "x", output: 3 }, denied_tools: [] }]);
+  assert.equal(bad.tokens, null, "unreadable tokens are dropped, not shown");
+});
+
+test("a model is named the way people know it, from the id Claude Code reports", () => {
+  const models = [
+    { value: "default", name: "Default (recommended)", resolved: "claude-sonnet-5-5" },
+    { value: "opus", name: "Opus 5.5", resolved: "claude-opus-5-5" },
+    { value: "sonnet", name: "Sonnet 5.5", resolved: "claude-sonnet-5-5" },
+  ];
+  assert.equal(modelLabel("claude-opus-5-5", models), "Opus 5.5");
+  assert.equal(modelLabel("claude-sonnet-5-5", models), "Sonnet 5.5", "not 'Default', which could be any model");
+  assert.equal(modelLabel("claude-mystery-9", models), "claude-mystery-9", "an unknown id is shown as it is");
+  assert.equal(modelLabel("Sonnet 5.5", models), "Sonnet 5.5", "an already-friendly name is left alone");
+  assert.equal(modelLabel("", models), "");
+  assert.equal(modelLabel("claude-opus-5-5", []), "claude-opus-5-5", "before the list has loaded");
+});
+
+test("/model's answer names the model that was switched to", () => {
+  assert.equal(modelFromCommandResult("Set model to Sonnet 5.5 for this session only"), "Sonnet 5.5");
+  assert.equal(modelFromCommandResult("Set model to `Sonnet 5.5` for this session only"), "Sonnet 5.5", "markdown ticks are ignored");
+  assert.equal(modelFromCommandResult("Set model to Opus 5.5."), "Opus 5.5");
+  assert.equal(modelFromCommandResult("Set model to claude-fable-5-2"), "claude-fable-5-2");
+  assert.equal(modelFromCommandResult("Unknown model: nope"), "", "an error answer changes nothing");
+  assert.equal(modelFromCommandResult(""), "");
+  assert.equal(modelFromCommandResult("You said: Set model to Opus 5.5 please"), "", "only an answer that starts with it counts");
 });
 
 test("folder paths are checked before they are sent", () => {

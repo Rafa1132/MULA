@@ -40,7 +40,10 @@
    "subtype": "success",
    "is_error": false,
    "turns": 0,
-   "cost": 0.123919,
+   "tokens": {
+    "input": 0,
+    "output": 0
+   },
    "stop_reason": null,
    "terminal_reason": null,
    "local_command": "cost",
@@ -55,8 +58,11 @@
   },
   {
    "type": "result",
-   "cost": 0.123919,
    "turns": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0
+   },
    "denied_tools": []
   }
  ]

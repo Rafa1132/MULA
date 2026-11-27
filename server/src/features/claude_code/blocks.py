@@ -8,7 +8,7 @@ permission decisions and notices as the live one:
      "permission": None | "pending" | "allowed" | "denied" | "expired"}
     {"type": "compact", "trigger", "before", "after"}      /compact ran
     {"type": "reset"}                                      /clear started a new conversation
-    {"type": "result", "cost", "turns", "denied_tools"}    how the turn ended
+    {"type": "result", "turns", "tokens": {"input", "output"}, "denied_tools"}    how the turn ended
 
 The same reducer exists in the browser (src/features/project/services/blocks.ts) for live
 rendering; both are tested against the same event sequences."""
@@ -69,7 +69,7 @@ class Blocks:
         elif kind == "reset":
             self.add({"type": "reset"})
         elif kind == "result":
-            self.add({"type": "result", "cost": event["cost"], "turns": event["turns"], "denied_tools": event["denied_tools"]})
+            self.add({"type": "result", "turns": event["turns"], "tokens": event["tokens"], "denied_tools": event["denied_tools"]})
 
     def text(self) -> str:
         return "".join(block["text"] for block in self.items if block["type"] == "text")

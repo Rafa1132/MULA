@@ -568,7 +568,10 @@
    "subtype": "success",
    "is_error": false,
    "turns": 2,
-   "cost": 0.1257478,
+   "tokens": {
+    "input": 44783,
+    "output": 293
+   },
    "stop_reason": "end_turn",
    "terminal_reason": "completed",
    "local_command": null,
@@ -597,8 +600,11 @@
   },
   {
    "type": "result",
-   "cost": 0.1257478,
    "turns": 2,
+   "tokens": {
+    "input": 44783,
+    "output": 293
+   },
    "denied_tools": [
     "Write"
    ]

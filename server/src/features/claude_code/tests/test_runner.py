@@ -71,7 +71,8 @@ class TurnTests(RunnerTestCase):
         kinds = [event["type"] for event in events]
         self.assertEqual(kinds, ["init", "commands", "token", "token", "result"])
         self.assertEqual("".join(event["content"] for event in events if event["type"] == "token"), "Hello")
-        self.assertEqual(events[-1]["cost"], 0.01)
+        self.assertEqual(events[-1]["tokens"], {"input": 1003, "output": 42})
+        self.assertNotIn("cost", events[-1], "a subscription has no per-message price to show")
 
     async def test_first_turn_picks_the_session_and_later_turns_resume_it(self):
         session = str(uuid4())

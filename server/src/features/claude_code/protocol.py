@@ -109,10 +109,28 @@ def initialize_info(response: dict) -> dict:
     models = []
     for entry in response.get("models") or []:
         if isinstance(entry, dict) and isinstance(entry.get("value"), str):
+            # `resolved` is the real model id a choice runs (what the init message reports), so the
+            # UI can show "Opus 5.5" instead of "claude-opus-5-5".
             models.append({"value": entry["value"], "name": str(entry.get("displayName") or entry["value"]),
-                           "description": str(entry.get("description") or "")})
+                           "description": str(entry.get("description") or ""), "resolved": str(entry.get("resolvedModel") or "")})
     return {"commands": command_list(response.get("commands")), "models": models,
             "permission_mode": str(response.get("current_permission_mode") or "")}
+
+
+def count(value) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return 0
+
+
+def turn_tokens(usage) -> dict:
+    """Tokens used by this one turn. `input` is everything sent to the model, including what came
+    from the prompt cache, so it reflects the context Claude read; `output` is what it wrote. The
+    result's `modelUsage` and cost are running totals for the whole session, so they are not used."""
+    if not isinstance(usage, dict):
+        return {"input": 0, "output": 0}
+    sent = count(usage.get("input_tokens")) + count(usage.get("cache_creation_input_tokens")) + count(usage.get("cache_read_input_tokens"))
+    return {"input": sent, "output": count(usage.get("output_tokens"))}
 
 
 def text_blocks(content) -> list[str]:
@@ -254,7 +272,7 @@ class Parser:
         if not isinstance(text, str):
             text = ""
         return [{"type": "result", "subtype": str(message.get("subtype") or ""), "is_error": message.get("is_error") is True,
-                 "turns": message.get("num_turns"), "cost": message.get("total_cost_usd"),
+                 "turns": message.get("num_turns"), "tokens": turn_tokens(message.get("usage")),
                  "stop_reason": message.get("stop_reason"), "terminal_reason": message.get("terminal_reason"),
                  "local_command": message.get("local_command"), "denied_tools": denied,
                  "text": scrub(clip(text, TEXT_LIMIT))}]

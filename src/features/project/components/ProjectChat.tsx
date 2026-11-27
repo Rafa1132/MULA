@@ -10,8 +10,8 @@ import { CsvAttachment, readChatStream } from "@/features/operator";
 import type { AgentRequest, CsvFile } from "@/features/operator";
 import { ChatComposer, ChatMessages, ChatStage, ChatSuggestions, MAX_MESSAGE, useChatComposer } from "@/features/chat";
 import type { ChatLine, SlashCommand } from "@/features/chat";
-import { ClaudeBlocks, ClaudeStatus, answerPermission, applyEvent, blocksText, interruptChat, isBlockEvent, isOwner, loadCommands, normalizeSaved } from "@/features/claude";
-import type { ChatBlock, PermissionMode } from "@/features/claude";
+import { ClaudeBlocks, ClaudeStatus, answerPermission, applyEvent, blocksText, interruptChat, isBlockEvent, isOwner, loadCommands, modelFromCommandResult, modelLabel, normalizeSaved } from "@/features/claude";
+import type { ChatBlock, ModelOption, PermissionMode } from "@/features/claude";
 import type { ChatEvent } from "@/features/operator";
 import AgentRequestCard from "./AgentRequestCard";
 import { attachRequests, placeRequest } from "../services/requests";
@@ -61,6 +61,7 @@ export default function ProjectChat({ chatId }: Props) {
   const [role, setRole] = useState("");
   const [folder, setFolderInfo] = useState<{ path: string; private: boolean } | null>(null);
   const [model, setModel] = useState("");
+  const [models, setModels] = useState<ModelOption[]>([]);
   const [mode, setMode] = useState<PermissionMode>("manual");
   const controller = useRef<AbortController | null>(null);
   const sessionId = useRef<string | null>(null);
@@ -253,6 +254,8 @@ export default function ProjectChat({ chatId }: Props) {
     let reply = "";
     let firstToken = true;
     let completed = false;
+    // `/model <x>` changes the model from the next turn on, so the label is updated from its answer.
+    const switchedModel = claudeMode && /^\/model(\s|$)/.test(text);
     // "Go ahead" requests run as soon as the Operator's reply ends.
     const approvedInAdvance: string[] = [];
     const start = performance.now();
@@ -307,6 +310,10 @@ export default function ProjectChat({ chatId }: Props) {
         if (chunk.type === "init" && chunk.model) setModel(chunk.model);
         if (chunk.type === "permission_request") setStatus("Waiting for your approval");
         if (chunk.type === "result" && chunk.subtype === "error_during_execution") updateReply(replyId, reply, "Stopped by you.");
+        if (chunk.type === "result" && switchedModel && chunk.text) {
+          const named = modelFromCommandResult(chunk.text);
+          if (named) setModel(named);
+        }
         if (chunk.type === "done" && chunk.truncated) {
           updateReply(replyId, reply, "Reply reached its length limit. Ask for a shorter answer or a specific section.");
         }
@@ -379,6 +386,7 @@ export default function ProjectChat({ chatId }: Props) {
       // Not awaited: starting Claude Code to list its commands takes a moment, and the chat works without the menu.
       loadCommands().then((info) => {
         setCommands(info.commands);
+        setModels(info.models);
         setRole(info.role);
         setFolderInfo(info.folder);
       }).catch(() => undefined);
@@ -450,7 +458,7 @@ export default function ProjectChat({ chatId }: Props) {
             blocked={readingCsv} sendsEmpty={attachment !== null} onSend={() => { void sendTurn(composer.draftValue.current); }}
             commands={claudeMode ? commands : undefined}
             above={<>
-              {claudeMode && folder && <ClaudeStatus mode={mode} onMode={setMode} disabled={busy} folder={folder.path} isPrivate={folder.private} model={model} />}
+              {claudeMode && folder && <ClaudeStatus mode={mode} onMode={setMode} disabled={busy} folder={folder.path} isPrivate={folder.private} model={modelLabel(model, models)} />}
               {error && <div className="error" role="alert">{error}</div>}
             </>}
             wrap={(form) => <CsvAttachment value={attachment} onChange={setAttachment} onError={setError} onReading={setReadingCsv} disabled={busy || composer.live.state !== "off"}>{form}</CsvAttachment>} />

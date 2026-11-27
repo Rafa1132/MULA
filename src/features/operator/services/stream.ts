@@ -42,7 +42,9 @@ export type ChatEvent = {
   before?: number | null;
   after?: number | null;
   conversation_id?: string;
-  cost?: number | null;
+  tokens?: { input: number; output: number };
+  // A result's text (a slash command's answer, such as the one from /model).
+  text?: string;
   turns?: number | null;
   denied_tools?: string[];
   model?: string;

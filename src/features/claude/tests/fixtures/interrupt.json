@@ -473,7 +473,10 @@
    "subtype": "error_during_execution",
    "is_error": true,
    "turns": 2,
-   "cost": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0
+   },
    "stop_reason": null,
    "terminal_reason": "aborted_streaming",
    "local_command": null,
@@ -488,8 +491,11 @@
   },
   {
    "type": "result",
-   "cost": 0,
    "turns": 2,
+   "tokens": {
+    "input": 0,
+    "output": 0
+   },
    "denied_tools": []
   }
  ]

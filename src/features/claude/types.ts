@@ -17,7 +17,9 @@ export type ToolBlock = {
 };
 export type CompactBlock = { type: "compact"; trigger: string; before: number | null; after: number | null };
 export type ResetBlock = { type: "reset" };
-export type ResultBlock = { type: "result"; cost: number | null; turns: number | null; denied_tools: string[] };
+// How a turn ended: how many turns it took and the tokens it used (input = everything Claude read,
+// including cached context; output = what it wrote).
+export type ResultBlock = { type: "result"; turns: number | null; tokens: { input: number; output: number } | null; denied_tools: string[] };
 export type ChatBlock = TextBlock | ToolBlock | CompactBlock | ResetBlock | ResultBlock;
 
 // manual: ask the owner for every edit or command. acceptEdits: allow file edits. plan: only plan.
@@ -25,4 +27,5 @@ export type PermissionMode = "manual" | "acceptEdits" | "plan";
 
 export type FolderView = { path: string; private: boolean; role?: string };
 
-export type ModelOption = { value: string; name: string; description: string };
+// `resolved` is the real model id a choice runs, which is what a turn's init message reports.
+export type ModelOption = { value: string; name: string; description: string; resolved: string };

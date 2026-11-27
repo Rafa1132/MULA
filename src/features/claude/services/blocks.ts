@@ -68,7 +68,7 @@ export function applyEvent(blocks: ChatBlock[], event: ChatEvent): ChatBlock[] {
   }
   if (event.type === "reset") return add(blocks, { type: "reset" });
   if (event.type === "result") {
-    return add(blocks, { type: "result", cost: event.cost ?? null, turns: event.turns ?? null, denied_tools: event.denied_tools ?? [] });
+    return add(blocks, { type: "result", turns: event.turns ?? null, tokens: event.tokens ?? null, denied_tools: event.denied_tools ?? [] });
   }
   return blocks;
 }
@@ -100,10 +100,20 @@ export function normalizeSaved(value: unknown): ChatBlock[] | undefined {
     if (block.type === "reset") found.push({ type: "reset" });
     if (block.type === "result") {
       const denied = Array.isArray(block.denied_tools) ? block.denied_tools.filter((tool) => typeof tool === "string") : [];
-      found.push({ type: "result", cost: numberOrNull(block.cost), turns: numberOrNull(block.turns), denied_tools: denied as string[] });
+      // Replies saved before tokens were shown carry a cost instead; it is ignored, not displayed.
+      found.push({ type: "result", turns: numberOrNull(block.turns), tokens: tokensOrNull(block.tokens), denied_tools: denied as string[] });
     }
   }
   return found;
+}
+
+function tokensOrNull(value: unknown): { input: number; output: number } | null {
+  if (!value || typeof value !== "object") return null;
+  const tokens = value as Record<string, unknown>;
+  const input = numberOrNull(tokens.input);
+  const output = numberOrNull(tokens.output);
+  if (input === null || output === null) return null;
+  return { input, output };
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -121,20 +131,41 @@ export function toolState(block: ToolBlock): string {
   return "Running";
 }
 
-/** "12k" style token counts for the compact notice. */
+/** Token counts as people read them: 850, 1.2k, 24k. */
 export function tokensLabel(count: number | null): string {
   if (count === null) return "?";
-  if (count >= 1000) return `${Math.round(count / 1000)}k`;
+  if (count >= 10_000) return `${Math.round(count / 1000)}k`;
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
   return String(count);
 }
 
-/** The end-of-reply line: turns, and the CLI's cost estimate when it gave one. "" when there is nothing to say. */
-export function resultLine(block: { cost: number | null; turns: number | null }): string {
+/**
+ * The end-of-reply line: how many turns it took (only when it took several) and the tokens it used.
+ * There is no price: replies come out of a subscription, and the CLI's cost is a session total anyway.
+ * "" when there is nothing to say (a command that never reached the model).
+ */
+export function resultLine(block: { turns: number | null; tokens: { input: number; output: number } | null }): string {
   const parts: string[] = [];
-  if (block.turns !== null && block.turns > 0) {
-    if (block.turns === 1) parts.push("1 turn");
-    else parts.push(`${block.turns} turns`);
+  if (block.turns !== null && block.turns > 1) parts.push(`${block.turns} turns`);
+  if (block.tokens && (block.tokens.input > 0 || block.tokens.output > 0)) {
+    parts.push(`${tokensLabel(block.tokens.input)} tokens read · ${tokensLabel(block.tokens.output)} written`);
   }
-  if (block.cost !== null && block.cost > 0) parts.push(`≈ $${block.cost.toFixed(2)}`);
   return parts.join(" · ");
+}
+
+/** A model's name as people know it ("Opus 5.5") from the id Claude Code reports ("claude-opus-5-5"). Unknown ids are shown as they are. */
+export function modelLabel(model: string, models: { value: string; name: string; resolved: string }[]): string {
+  if (!model) return "";
+  // "default" resolves to whichever model is the default, so it can't name a model on its own.
+  const known = models.find((entry) => entry.resolved === model && entry.value !== "default");
+  if (known) return known.name;
+  return model;
+}
+
+/** The model a `/model <x>` command switched to, read from its answer ("Set model to Sonnet 5.5 for this session only"). "" if it isn't one. */
+export function modelFromCommandResult(text: string): string {
+  const plain = text.replace(/[`*]/g, "").trim();
+  const match = /^Set model to\s+(.+?)(?:\s+for this session only)?\.?$/i.exec(plain);
+  if (!match) return "";
+  return match[1].trim();
 }
