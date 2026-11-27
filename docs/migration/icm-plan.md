@@ -13,7 +13,7 @@ ICM (Interpretable Context Methodology): numbered folders are stages, plain mark
 | Part A: UI (Inventory cards, task form, live output, result, kill switch) | Done, 248 frontend tests pass, typecheck clean. Not yet exercised in a browser against a signed-in session. |
 | Real `claude` run through the adapter | **Not run.** It spends the owner's Claude subscription usage, so it waits for explicit permission. |
 | Codex CLI | **Not installed on this machine**, so its flags could not be read from `codex exec --help`. `backends.json` leaves them empty; the card shows "needs setup" and a run refuses to start. |
-| Step A2: unroute chat turns from Hermes to Claude Code | **Not started.** Needs the decisions in section 6. |
+| Step A2: unroute chat turns from Hermes to Claude Code | **Done a different way, in two stages** (owner direction): the project chat now runs as a real Claude Code session per chat (`MULA_CHAT_RUNTIME=claude-code`, `server/src/features/claude_code`, Chats page, `/` menu, Allow/Deny in the chat). It uses no Operator persona, Mula tools or memory, so the tool-access question in section 6 (item 1) is settled by not offering Mula tools. Forecasting, Customer Service and the Board stay on Hermes. |
 
 ### Owner decisions already made
 

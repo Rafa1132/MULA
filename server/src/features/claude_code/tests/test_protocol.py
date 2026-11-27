@@ -155,6 +155,13 @@ class RobustnessTests(unittest.TestCase):
         self.assertLess(len(protocol.input_preview({"content": "y" * 50_000})), protocol.INPUT_LIMIT + 20)
         self.assertLessEqual(len(protocol.describe_tool("Bash", {"command": "z" * 5000})), protocol.SUMMARY_LIMIT + 6)
 
+    def test_command_descriptions_are_one_short_line(self):
+        entry = protocol.command_entry({"name": "x", "description": "word\n  " * 300, "argumentHint": "[a]", "builtin": True})
+        self.assertLessEqual(len(entry["description"]), protocol.DESCRIPTION_LIMIT + 6)
+        self.assertNotIn("\n", entry["description"])
+        self.assertIsNone(protocol.command_entry({"description": "no name"}))
+        self.assertIsNone(protocol.command_entry("nope"))
+
     def test_a_new_turn_after_compact_is_shown_again(self):
         parser = protocol.Parser()
         parser.feed(json.dumps({"type": "system", "subtype": "compact_boundary", "compact_metadata": {}}))

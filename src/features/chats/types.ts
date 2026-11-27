@@ -14,6 +14,7 @@ export type ChatRuntime = "claude-code" | "hermes";
 
 export type ChatList = { runtime: ChatRuntime; chats: ChatSummary[] };
 
-export type ChatMessageRecord = { id: number | string; role: "user" | "assistant"; text: string; note?: string | null };
+// `blocks` is a Claude Code reply's saved activity (features/claude); other messages have none.
+export type ChatMessageRecord = { id: number | string; role: "user" | "assistant"; text: string; note?: string | null; blocks?: unknown };
 
 export type ChatDetail = { id: string; title: string; messages: ChatMessageRecord[] };

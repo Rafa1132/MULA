@@ -27,7 +27,7 @@ export async function proxyBackend(request: Request, path: string) {
     method: request.method, headers, cache: "no-store", signal: request.signal,
   };
   if (request.method !== "GET") {
-    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/team") || path.startsWith("/api/forecasting") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels") || path.startsWith("/api/cli")) && request.body) {
+    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/team") || path.startsWith("/api/forecasting") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels") || path.startsWith("/api/cli") || path.startsWith("/api/claude")) && request.body) {
       // JSON can expand CSV characters into escapes; allow that overhead while
       // bounding the upload before buffering or forwarding it to the server.
       const reader = request.body.getReader();
@@ -51,6 +51,8 @@ export async function proxyBackend(request: Request, path: string) {
       if (path.startsWith("/api/support") || path.startsWith("/api/channels")) maxBytes = 8_000;
       // A CLI task is at most 8,000 characters, up to ~4 bytes each as UTF-8 inside JSON.
       if (path.startsWith("/api/cli")) maxBytes = 40_000;
+      // A folder path is at most 1,024 characters; an Allow / Deny answer is a few bytes.
+      if (path.startsWith("/api/claude")) maxBytes = 8_000;
       try {
         while (true) {
           const chunk = await reader.read();

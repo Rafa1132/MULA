@@ -14,7 +14,9 @@ export type AgentRequest = {
 };
 
 export type ChatEvent = {
-  type: "session" | "token" | "done" | "error" | "attachment" | "memory" | "request";
+  type: "session" | "token" | "done" | "error" | "attachment" | "memory" | "request"
+    // Claude Code chat mode (features/claude, server/src/features/claude_code/protocol.py):
+    | "init" | "commands" | "tool_use" | "tool_result" | "permission_request" | "permission_answered" | "compact" | "reset" | "result";
   session_id?: string;
   // The chat a message was saved in (the Chats page); a draft chat learns its id from this.
   chat_id?: string;
@@ -24,6 +26,28 @@ export type ChatEvent = {
   paths?: string[];
   truncated?: boolean;
   request?: AgentRequest;
+  // Claude Code events. Which fields are set depends on `type`.
+  id?: string;
+  name?: string;
+  summary?: string;
+  input?: string;
+  tool?: string;
+  tool_use_id?: string;
+  request_id?: string;
+  is_error?: boolean;
+  allow?: boolean;
+  expired?: boolean;
+  trigger?: string;
+  subtype?: string;
+  before?: number | null;
+  after?: number | null;
+  conversation_id?: string;
+  cost?: number | null;
+  turns?: number | null;
+  denied_tools?: string[];
+  model?: string;
+  permission_mode?: string;
+  commands?: { name: string; description: string; argument_hint: string; builtin: boolean; available?: boolean }[];
 };
 
 export async function readChatStream(

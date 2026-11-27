@@ -17,6 +17,7 @@ from ..cli_adapters.safety import scrub
 TOOL_RESULT_LIMIT = 4_000
 INPUT_LIMIT = 2_000
 SUMMARY_LIMIT = 160
+DESCRIPTION_LIMIT = 240
 TEXT_LIMIT = 40_000
 
 
@@ -88,7 +89,7 @@ def input_preview(tool_input) -> str:
 def command_entry(entry) -> dict | None:
     if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
         return None
-    return {"name": entry["name"], "description": str(entry.get("description") or ""),
+    return {"name": entry["name"], "description": clip(" ".join(str(entry.get("description") or "").split()), DESCRIPTION_LIMIT),
             "argument_hint": str(entry.get("argumentHint") or ""), "builtin": entry.get("builtin") is True}
 
 

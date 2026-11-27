@@ -81,3 +81,15 @@
   .chat-top-start, .chat-top-end { gap: 4px; }
   .chat-mute span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
+
+/* The `/` command menu above the composer (components/ChatComposer.tsx). */
+.chat-composer { position: relative; }
+.slash-menu { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; margin: 0 0 8px; padding: 6px; list-style: none; max-height: 280px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.slash-menu li { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+.slash-menu li[data-active="true"] { background: var(--line); }
+.slash-menu li[aria-disabled="true"] { opacity: .55; cursor: default; }
+.slash-name { font-weight: 600; white-space: nowrap; }
+.slash-hint { color: var(--muted); white-space: nowrap; font-size: 12px; }
+.slash-tag { padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.slash-description { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+

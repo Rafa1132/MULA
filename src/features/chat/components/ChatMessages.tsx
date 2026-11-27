@@ -16,6 +16,8 @@ export type ChatLine = {
   note?: string;
   /** An onboarding answer the owner skipped: shown as "Skipped", in italics. */
   skipped?: boolean;
+  /** Replaces the text with richer content (a Claude Code reply's tool activity and permission cards). `text` still holds the plain text, for "Play reply". */
+  body?: ReactNode;
 };
 
 type Props = {
@@ -34,7 +36,7 @@ type Props = {
 };
 
 /** Links in replies open in a new tab; raw HTML is never rendered. */
-function Reply({ text }: { text: string }) {
+export function Reply({ text }: { text: string }) {
   return <Markdown skipHtml components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer noopener" /> }}>{text}</Markdown>;
 }
 
@@ -56,9 +58,10 @@ export default function ChatMessages({ lines, speaker, loading = false, empty, e
     {lines.map((line) => <li key={line.id} className={`chat-line from-${line.role}`} data-skipped={line.skipped === true}>
       {line.role === "assistant" && <span className="chat-speaker">{speaker}</span>}
       {line.role === "user" && <span className="sr-only">You: </span>}
-      {line.text && line.role === "assistant" && <div className="chat-text"><Reply text={line.text} /></div>}
+      {line.body}
+      {!line.body && line.text && line.role === "assistant" && <div className="chat-text"><Reply text={line.text} /></div>}
       {line.text && line.role === "user" && <div className="chat-text">{line.text}</div>}
-      {!line.text && !line.note && <span className="waiting-label">Preparing your reply</span>}
+      {!line.text && !line.note && !line.body && <span className="waiting-label">Preparing your reply</span>}
       {line.note && <p className="chat-note">{line.note}</p>}
       {extra?.(line)}
       {onPlay && playable && line.role === "assistant" && line.text && <button type="button" className="play-reply text-button" onClick={() => onPlay(line.text)}><Icon name="voice" />Play reply</button>}

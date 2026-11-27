@@ -229,6 +229,8 @@ class FolderAndCommandTests(ClaudeRouteCase):
     def test_chats_work_in_a_private_folder_by_default(self):
         view = self.client.get("/api/claude/folder").json()
         self.assertTrue(view["private"])
+        self.assertEqual(view["role"], "owner")
+        self.assertEqual(self.member_client().get("/api/claude/folder").json()["role"], "member")
         self.send("hello")
         self.assertEqual(Path(self.seen()["cwd"]).resolve(), Path(view["path"]).resolve())
         self.assertEqual(Path(view["path"]).parent.name, self.project["id"])

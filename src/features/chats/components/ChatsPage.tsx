@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AccountForm } from "@/features/auth";
 import { Icon, ProjectSwitcher, Sidebar } from "@/common/components";
 import { useProjectId } from "@/common/hooks/useProjectId";
+import { FolderPanel } from "@/features/claude";
 import { projectPath } from "@/common/services/project";
 import type { ChatSummary } from "../types";
 import { chatHref, formatChatDate, listChats, messageCount, NEW_CHAT } from "../services/chats";
@@ -63,6 +64,7 @@ export default function ChatsPage() {
           <p>Choose a chat in this project or start a new one.</p>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
+        <FolderPanel />
         <ul className="chats-grid" aria-label="Chats">
           <li>
             <a className="chats-card chats-new" href={chatHref(projectId, NEW_CHAT)}>

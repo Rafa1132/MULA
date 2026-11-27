@@ -41,18 +41,20 @@ async def slash_commands(project: dict = Depends(current_project)):
     """The `/` menu: Claude Code's commands for this project's folder, its models and permission mode."""
     folder = service.working_folder(project["id"])
     info = await commands.load(folder)
-    return {**info, "folder": service.folder_view(project["id"])}
+    # `role` tells the page whether to offer Allow / Deny and the folder control (owners only).
+    return {**info, "folder": service.folder_view(project["id"]), "role": project["role"]}
 
 
 @router.get("/folder")
 def get_folder(project: dict = Depends(current_project)):
-    return service.folder_view(project["id"])
+    return {**service.folder_view(project["id"]), "role": project["role"]}
 
 
 @router.put("/folder")
 def put_folder(request: FolderRequest, project: dict = Depends(current_project)):
+    view = service.set_folder(project, request.path)
     commands.forget()
-    return service.set_folder(project, request.path)
+    return {**view, "role": project["role"]}
 
 
 @router.post("/chats/{chat_id}/permissions/{request_id}", status_code=204)

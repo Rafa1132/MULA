@@ -56,11 +56,6 @@ See `docs/architecture/mula-harness.md` for the full step-by-step trace.
 
 ## Claude Code chat mode
 
-`MULA_CHAT_RUNTIME=claude-code` (default `hermes`) makes the project chat (`POST /api/agents/operator/chat`) answer through the Claude Code CLI instead of the Mula runtime. Start it with `./run-claude-chat.sh`, which also skips starting Hermes and Ollama (`scripts/run.py --no-hermes`; add `--with-hermes` to start them too), or set the variable before `./run.sh`, which still starts them; set it back to `hermes` (or unset it) to return.
+`MULA_CHAT_RUNTIME=claude-code` (default `hermes`) makes the project chat (`POST /api/agents/operator/chat`) a real Claude Code session per chat: see `features/claude_code/README.md` for how a turn works, the permission model, the working folder and the `/` menu. Start it with `./run-claude-chat.sh`, which also skips starting Hermes and Ollama (`scripts/run.py --no-hermes`; add `--with-hermes` to start them too), or set the variable before `./run.sh`, which still starts them; set it back to `hermes` (or unset it) to return.
 
-- **What a turn is:** one read-only, tool-less `claude -p` run through the CLI adapter layer (backend `claude-chat` in `features/cli_adapters/backends.json`), using your own `claude` login. `claude_chat.py` builds the prompt: the last 30 saved messages (40,000 characters at most), then the new message. The CLI keeps no memory, so history is replayed from the project's saved conversation.
-- **What is switched off in this mode:** the Operator persona, Mula tools (and so `MULA_TOOLS_KEY` and tickets), memory and `/remember`, requests to other agents, and ACP client turns (those still use the runtime). The Board, Forecasting and Customer Service are untouched and still need the runtime.
-- **Safety:** the CLI runs in `workspaces/<project>/runs/<id>/` with `--restricted` and an empty `--tools` list, with only the environment variables its allowlist names (never the OpenRouter key or Mula's keys). The kill switch and Cancel from the CLI panel apply; stopping a reply cancels the run.
-- **Readiness:** `/ready` reports `claude-code` and fails with the login command when the CLI is missing or logged out.
-- **Cost:** every turn is a request on your Claude subscription.
-
+In this mode the Operator persona, Mula tools (and so `MULA_TOOLS_KEY` and tickets), memory and `/remember`, and requests to other agents are not involved, and ACP client turns still use the runtime. The Board, Forecasting and Customer Service are untouched and still need Hermes. `/ready` reports `claude-code` and fails with the login command when the CLI is missing or logged out. Every turn is a request on your Claude subscription.

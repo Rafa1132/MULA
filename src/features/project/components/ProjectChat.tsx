@@ -9,7 +9,10 @@ import { Icon, Sidebar, ProjectSwitcher } from "@/common/components";
 import { CsvAttachment, readChatStream } from "@/features/operator";
 import type { AgentRequest, CsvFile } from "@/features/operator";
 import { ChatComposer, ChatMessages, ChatStage, ChatSuggestions, MAX_MESSAGE, useChatComposer } from "@/features/chat";
-import type { ChatLine } from "@/features/chat";
+import type { ChatLine, SlashCommand } from "@/features/chat";
+import { ClaudeBlocks, ClaudeStatus, answerPermission, applyEvent, blocksText, interruptChat, isBlockEvent, isOwner, loadCommands, normalizeSaved } from "@/features/claude";
+import type { ChatBlock, PermissionMode } from "@/features/claude";
+import type { ChatEvent } from "@/features/operator";
 import AgentRequestCard from "./AgentRequestCard";
 import { attachRequests, placeRequest } from "../services/requests";
 import { projectFetch } from "@/common/services/project";
@@ -18,6 +21,8 @@ import { useProjectId } from "@/common/hooks/useProjectId";
 import { projectPath } from "@/common/services/project";
 
 type Message = {
+  // A Claude Code reply: its text, tool activity and permission cards in order (the Chats page).
+  blocks?: ChatBlock[];
   id: string;
   role: "user" | "assistant";
   text: string;
@@ -50,6 +55,13 @@ export default function ProjectChat({ chatId }: Props) {
   const [readingCsv, setReadingCsv] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Ready when you are");
+  // Claude Code chat (the Chats page): the `/` menu, who may approve, where it works, how it treats edits.
+  const claudeMode = chatId !== undefined;
+  const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
+  const [role, setRole] = useState("");
+  const [folder, setFolderInfo] = useState<{ path: string; private: boolean } | null>(null);
+  const [model, setModel] = useState("");
+  const [mode, setMode] = useState<PermissionMode>("manual");
   const controller = useRef<AbortController | null>(null);
   const sessionId = useRef<string | null>(null);
   // The chat messages are saved in: known up front for an existing chat, learned from the server
@@ -62,12 +74,45 @@ export default function ProjectChat({ chatId }: Props) {
   // The composer's mic, live conversation and Stop act on this chat. Registered after every render
   // so they always see the latest state.
   useEffect(() => {
-    composer.connect({ send: sendTurn, abort: () => controller.current?.abort() });
+    composer.connect({ send: sendTurn, abort: stopReply });
   });
   useEffect(() => () => {
     controller.current?.abort();
     composer.connect(null);
   }, []);
+
+  // Stop. In a Claude Code chat this is Esc: the reply ends but the chat and its session stay. If it
+  // doesn't end on its own the connection is cut, which also stops Claude Code.
+  function stopReply() {
+    const abort = controller.current;
+    if (!abort) return;
+    const chat = activeChat.current;
+    if (claudeMode && chat) {
+      interruptChat(chat).catch(() => abort.abort());
+      window.setTimeout(() => { if (controller.current === abort) abort.abort(); }, 5000);
+      return;
+    }
+    abort.abort();
+  }
+
+  function applyClaude(id: string, chunk: ChatEvent) {
+    setMessages((previous) => previous.map((message) => {
+      if (message.id !== id) return message;
+      const blocks = applyEvent(message.blocks ?? [], chunk);
+      return { ...message, blocks, text: blocksText(blocks) };
+    }));
+  }
+
+  async function answer(requestId: string, allow: boolean) {
+    const chat = activeChat.current;
+    if (!chat) return;
+    setError("");
+    try {
+      await answerPermission(chat, requestId, allow);
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  }
 
   function focusInput() {
     document.getElementById("message")?.focus();
@@ -221,6 +266,7 @@ export default function ProjectChat({ chatId }: Props) {
           stream: true,
           session_id: sessionId.current,
           chat_id: activeChat.current ?? undefined,
+          permission_mode: claudeMode ? mode : undefined,
           csv_file: attachedCsv,
         }),
         signal: abort.signal,
@@ -249,13 +295,18 @@ export default function ProjectChat({ chatId }: Props) {
             firstToken = false;
           }
           reply += chunk.content;
-          updateReply(replyId, reply);
+          if (claudeMode) applyClaude(replyId, chunk);
+          else updateReply(replyId, reply);
           if (!abort.signal.aborted) onToken?.(chunk.content);
         }
         if (chunk.type === "request" && chunk.request) {
           showRequest(replyId, chunk.request);
           if (chunk.request.approved_in_advance && chunk.request.status === "pending") approvedInAdvance.push(chunk.request.id);
         }
+        if (claudeMode && isBlockEvent(chunk.type) && chunk.type !== "token") applyClaude(replyId, chunk);
+        if (chunk.type === "init" && chunk.model) setModel(chunk.model);
+        if (chunk.type === "permission_request") setStatus("Waiting for your approval");
+        if (chunk.type === "result" && chunk.subtype === "error_during_execution") updateReply(replyId, reply, "Stopped by you.");
         if (chunk.type === "done" && chunk.truncated) {
           updateReply(replyId, reply, "Reply reached its length limit. Ask for a shorter answer or a specific section.");
         }
@@ -319,9 +370,19 @@ export default function ProjectChat({ chatId }: Props) {
     } else if (chatId !== NEW_CHAT) {
       const saved = await getChat(chatId);
       activeChat.current = saved.id;
-      setMessages(saved.messages.map((message) => ({ id: String(message.id), role: message.role, text: message.text, note: message.note ?? undefined })));
+      setMessages(saved.messages.map((message) => ({
+        id: String(message.id), role: message.role, text: message.text, note: message.note ?? undefined, blocks: normalizeSaved(message.blocks),
+      })));
     }
     setAccount(user);
+    if (claudeMode) {
+      // Not awaited: starting Claude Code to list its commands takes a moment, and the chat works without the menu.
+      loadCommands().then((info) => {
+        setCommands(info.commands);
+        setRole(info.role);
+        setFolderInfo(info.folder);
+      }).catch(() => undefined);
+    }
   }
 
   useEffect(() => {
@@ -359,7 +420,11 @@ export default function ProjectChat({ chatId }: Props) {
     focusInput();
   }
 
-  const lines: ChatLine[] = messages.map((message) => ({ id: message.id, role: message.role, text: message.text, note: message.note }));
+  const lines: ChatLine[] = messages.map((message) => {
+    let body: React.ReactNode;
+    if (message.blocks) body = <ClaudeBlocks blocks={message.blocks} canAnswer={isOwner(role)} onAnswer={(requestId, allow) => void answer(requestId, allow)} />;
+    return { id: message.id, role: message.role, text: message.text, note: message.note, body };
+  });
   const requestsById = new Map(messages.map((message) => [message.id, message.requests ?? []]));
 
   return (
@@ -383,7 +448,11 @@ export default function ProjectChat({ chatId }: Props) {
               onApprove={(id) => void approveRequest(id)} onDecline={(id) => void declineRequest(id)} />)} />
           <ChatComposer composer={composer} inputId="message" label={`Message ${AGENT_NAME}`} placeholder={`Message ${AGENT_NAME}`} maxLength={MAX_MESSAGE}
             blocked={readingCsv} sendsEmpty={attachment !== null} onSend={() => { void sendTurn(composer.draftValue.current); }}
-            above={error && <div className="error" role="alert">{error}</div>}
+            commands={claudeMode ? commands : undefined}
+            above={<>
+              {claudeMode && folder && <ClaudeStatus mode={mode} onMode={setMode} disabled={busy} folder={folder.path} isPrivate={folder.private} model={model} />}
+              {error && <div className="error" role="alert">{error}</div>}
+            </>}
             wrap={(form) => <CsvAttachment value={attachment} onChange={setAttachment} onError={setError} onReading={setReadingCsv} disabled={busy || composer.live.state !== "off"}>{form}</CsvAttachment>} />
           <span className="sr-only" role="status">{status}</span>
         </ChatStage>
