@@ -9,7 +9,7 @@ from .backends import CONFIG_PATH, load_backends
 from .safety import AdapterError, check_workspace, set_disabled
 
 # Which class handles which backend name. Anything else in backends.json is a generic command.
-SPECIAL = {"claude-code": ClaudeCodeAdapter, "codex": CodexAdapter}
+SPECIAL = {"claude-code": ClaudeCodeAdapter, "claude-chat": ClaudeCodeAdapter, "codex": CodexAdapter}
 
 
 def build_adapters(path: Path = CONFIG_PATH) -> dict[str, CliAdapter]:

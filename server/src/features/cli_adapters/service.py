@@ -42,7 +42,7 @@ def require_owner(project: dict) -> None:
 
 async def backends(project: dict) -> dict:
     workspace = workspace_folder(project["id"])
-    statuses = [await adapter.status() for adapter in registry.ADAPTERS.values()]
+    statuses = [await adapter.status() for adapter in registry.ADAPTERS.values() if not adapter.backend.internal]
     return {"backends": statuses, "disabled": is_disabled(workspace)}
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 CONFIG_PATH = Path(__file__).with_name("backends.json")
 TASK_VIA = ("stdin", "argv")
-PARSERS = ("claude-stream-json", "plain-text")
+PARSERS = ("claude-stream-json", "claude-chat-stream", "plain-text")
 
 
 class ConfigError(ValueError):
@@ -30,6 +30,8 @@ class Backend:
     status_args: tuple[str, ...] | None
     login_command: str
     install_hint: str
+    # Used by Mula itself (project chat), so it is not offered in the task form or Inventory.
+    internal: bool = False
 
     @property
     def runnable(self) -> bool:
@@ -72,6 +74,7 @@ def parse_backend(name: str, raw: dict) -> Backend:
         status_args=string_list(raw.get("status_args"), f"{name}.status_args", allow_none=True),
         login_command=str(raw.get("login_command") or ""),
         install_hint=str(raw.get("install_hint") or ""),
+        internal=raw.get("internal") is True,
     )
 
 

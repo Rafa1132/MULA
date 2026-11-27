@@ -5,7 +5,9 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from .common import database, profiles
+from .common import config
 from .common.config import HERMES_MODEL
+from .features.operator import claude_chat
 from .features.auth import router as auth_router
 from .features.operator import router as operator_router
 from .features.operator.runtime import HermesError, check_readiness
@@ -106,6 +108,8 @@ async def validation_error(request: Request, error: RequestValidationError):
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    if config.MULA_CHAT_RUNTIME == "claude-code":
+        return {"status": "ok", "runtime": "claude-code", "model": "claude-code"}
     return {
         "status": "ok",
         "runtime": "hermes",
@@ -115,10 +119,16 @@ def health() -> dict[str, str]:
 
 @app.get("/ready")
 async def ready() -> dict[str, str]:
+    # Chat is what readiness gates. In claude-code mode that is the CLI being installed and logged
+    # in; Hermes then matters only to what still runs on it (the Board, Forecasting, Customer Service).
+    runtime = config.MULA_CHAT_RUNTIME
     try:
-        await check_readiness()
+        if runtime == "claude-code":
+            await claude_chat.check_ready()
+        else:
+            await check_readiness()
     except HermesError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
-    return {"status": "ok", "runtime": "hermes"}
+    return {"status": "ok", "runtime": runtime}
 
 

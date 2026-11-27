@@ -88,3 +88,10 @@ if not re.fullmatch(r"v[0-9]{1,2}\.[0-9]", MULA_WHATSAPP_GRAPH_VERSION):
 if MULA_RELAXED_AUTH and SECURE_COOKIES:
     # Secure cookies mean a real deployment; the testing shortcut must never reach one.
     raise ValueError("MULA_RELAXED_AUTH is for local development and cannot be used with LARAS_SECURE_COOKIES=true.")
+
+# Which runtime answers a project's chat: "hermes" (the Mula runtime gateway, the default) or
+# "claude-code" (the Claude Code CLI on this computer, with the owner's own login; see
+# features/operator/claude_chat.py). An unknown value stops the server instead of picking one.
+MULA_CHAT_RUNTIME = os.getenv("MULA_CHAT_RUNTIME", "hermes").strip().lower() or "hermes"
+if MULA_CHAT_RUNTIME not in ("hermes", "claude-code"):
+    raise RuntimeError('MULA_CHAT_RUNTIME must be "hermes" or "claude-code".')

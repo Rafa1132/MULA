@@ -66,6 +66,21 @@ def claude_final_message(lines: list[str]) -> str:
     return last_assistant[:FINAL_MESSAGE_LIMIT]
 
 
+def chat_delta(line: str) -> str | None:
+    """The text of one streamed chunk (`--include-partial-messages`), or None for every other line.
+    Whole assistant messages are not shown here: they repeat what the chunks already said."""
+    message = load_object(line)
+    if message is None or message.get("type") != "stream_event":
+        return None
+    event = message.get("event")
+    if not isinstance(event, dict) or event.get("type") != "content_block_delta":
+        return None
+    delta = event.get("delta")
+    if isinstance(delta, dict) and delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
+        return delta["text"]
+    return None
+
+
 def plain_display(line: str) -> str | None:
     return line
 
@@ -76,5 +91,7 @@ def plain_final_message(lines: list[str]) -> str:
 
 PARSERS = {
     "claude-stream-json": (claude_display, claude_final_message),
+    # Chat shows only the streamed chunks as they arrive; the final message is the `result`.
+    "claude-chat-stream": (chat_delta, claude_final_message),
     "plain-text": (plain_display, plain_final_message),
 }

@@ -366,7 +366,7 @@ class StatusTests(AdapterTestCase):
 class ConfigTests(unittest.TestCase):
     def test_shipped_config_loads_and_keeps_dangerous_flags_out(self):
         backends = load_backends()
-        self.assertEqual(set(backends), {"claude-code", "codex", "generic"})
+        self.assertEqual(set(backends), {"claude-code", "claude-chat", "codex", "generic"})
         claude = backends["claude-code"]
         self.assertTrue(claude.runnable)
         for flag in ("-p", "--restricted", "--permission-mode", "plan"):
@@ -374,6 +374,15 @@ class ConfigTests(unittest.TestCase):
         text = (Path(__file__).parents[1] / "backends.json").read_text()
         for forbidden in ("dangerously", "bypassPermissions"):
             self.assertNotIn(forbidden, text)
+        # Project chat: internal (not in the task form), read-only, and offered no tools at all.
+        chat = backends["claude-chat"]
+        self.assertTrue(chat.internal)
+        self.assertIsNone(chat.write_args)
+        tools = chat.read_only_args.index("--tools")
+        self.assertEqual(chat.read_only_args[tools + 1], "", "an empty --tools list disables every tool")
+        for flag in ("--restricted", "--include-partial-messages", "--no-session-persistence"):
+            self.assertIn(flag, chat.read_only_args)
+        self.assertFalse(claude.internal)
         # Codex's flags are unverified, so it can't be started.
         self.assertFalse(backends["codex"].runnable)
         self.assertFalse(backends["generic"].runnable)
