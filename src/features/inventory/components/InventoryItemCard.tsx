@@ -1,5 +1,6 @@
 import type { InventoryItem } from "../types";
-import { itemAnchor, KNOWLEDGE_ITEM, SOURCE_LABELS, WHATSAPP_ITEM } from "../services/inventory";
+import { CliConnector } from "@/features/cli-runs";
+import { isCliItem, itemAnchor, KNOWLEDGE_ITEM, SOURCE_LABELS, WHATSAPP_ITEM } from "../services/inventory";
 import StatusPill from "./StatusPill";
 import WhatsAppSetup from "./WhatsAppSetup";
 
@@ -32,6 +33,7 @@ export default function InventoryItemCard({ item, highlighted, knowledgeHref, on
     </div>}
     {item.setupHint && <p className="inventory-setup">{item.setupHint}</p>}
     {item.id === WHATSAPP_ITEM && <WhatsAppSetup onChanged={onChanged} />}
+    {isCliItem(item.id) && <CliConnector name={item.id.slice("connector:".length)} />}
     {item.id === KNOWLEDGE_ITEM && <a className="account-submit inventory-card-link" href={knowledgeHref}>Edit the knowledge base</a>}
   </article>;
 }

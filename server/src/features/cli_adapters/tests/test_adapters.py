@@ -341,10 +341,14 @@ class StatusTests(AdapterTestCase):
 
     async def test_logged_in_and_logged_out_show_the_command_to_run(self):
         logged_in = self.adapter(ClaudeCodeAdapter, status_args=("auth",))
-        self.assertEqual((await logged_in.status())["state"], "logged_in")
+        ready = await logged_in.status()
+        self.assertEqual(ready["state"], "logged_in")
+        self.assertTrue(ready["ready"])
         logged_out = self.adapter(ClaudeCodeAdapter, status_args=("auth", "logged-out"))
         status = await logged_out.status()
         self.assertEqual(status["state"], "installed")
+        # Installed but not logged in must not be startable from the task form.
+        self.assertFalse(status["ready"])
         self.assertEqual(status["command"], "fake login")
 
     async def test_unreadable_login_check_is_an_error(self):

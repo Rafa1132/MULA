@@ -27,7 +27,7 @@ export async function proxyBackend(request: Request, path: string) {
     method: request.method, headers, cache: "no-store", signal: request.signal,
   };
   if (request.method !== "GET") {
-    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/team") || path.startsWith("/api/forecasting") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels")) && request.body) {
+    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/team") || path.startsWith("/api/forecasting") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels") || path.startsWith("/api/cli")) && request.body) {
       // JSON can expand CSV characters into escapes; allow that overhead while
       // bounding the upload before buffering or forwarding it to the server.
       const reader = request.body.getReader();
@@ -49,6 +49,8 @@ export async function proxyBackend(request: Request, path: string) {
       if (path.startsWith("/api/knowledge")) maxBytes = 24_000;
       // An inbox reply holds up to 1,500 characters; WhatsApp connection values are a few hundred.
       if (path.startsWith("/api/support") || path.startsWith("/api/channels")) maxBytes = 8_000;
+      // A CLI task is at most 8,000 characters, up to ~4 bytes each as UTF-8 inside JSON.
+      if (path.startsWith("/api/cli")) maxBytes = 40_000;
       try {
         while (true) {
           const chunk = await reader.read();

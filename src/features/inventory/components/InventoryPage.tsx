@@ -5,6 +5,7 @@ import { AccountForm } from "@/features/auth";
 import { Icon, ProjectSwitcher, Sidebar } from "@/common/components";
 import { useProjectId } from "@/common/hooks/useProjectId";
 import { projectPath } from "@/common/services/project";
+import { CliRunPanel } from "@/features/cli-runs";
 import type { InventoryFilter, InventoryItem } from "../types";
 import { EMPTY_FILTER, filterInventory, groupByType, itemAnchor, listInventory } from "../services/inventory";
 import InventoryFilters from "./InventoryFilters";
@@ -115,6 +116,7 @@ export default function InventoryPage() {
             </div>
           </section>)}
         </>}
+        {items.length > 0 && <CliRunPanel />}
       </div>
     </main>
   </div>;

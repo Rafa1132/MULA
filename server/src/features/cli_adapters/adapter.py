@@ -427,7 +427,7 @@ class CliAdapter(Adapter):
             return status_result(backend, "needs_setup", "Installed, but Mula has no verified invocation for it yet.", checklist, backend.install_hint)
         if backend.status_args is None:
             checklist.append({"label": "Log in (cannot be checked automatically)", "done": False, "command": backend.login_command})
-            return status_result(backend, "installed", "Installed. Login state can't be checked automatically.", checklist)
+            return status_result(backend, "installed", "Installed. Login state can't be checked automatically.", checklist, ready=True)
         try:
             process = await asyncio.create_subprocess_exec(
                 binary, *backend.status_args, cwd=tempfile.gettempdir(), env=environment,
@@ -446,18 +446,20 @@ class CliAdapter(Adapter):
             return status_result(backend, "error", "The login check gave an answer Mula couldn't read.", checklist)
         checklist.append({"label": "Log in", "done": logged_in, "command": backend.login_command})
         if logged_in:
-            return status_result(backend, "logged_in", "Installed and logged in.", checklist)
+            return status_result(backend, "logged_in", "Installed and logged in.", checklist, ready=True)
         return status_result(backend, "installed", "Installed, but not logged in.", checklist)
 
 
-def status_result(backend: Backend, state: str, detail: str, checklist: list[dict], next_step: str = "") -> dict:
+def status_result(backend: Backend, state: str, detail: str, checklist: list[dict], next_step: str = "", ready: bool = False) -> dict:
+    """`ready` is what the task form uses: a CLI can be started only when it is installed, verified
+    and (where Mula can tell) logged in. "installed" alone may still mean "not logged in"."""
     command = ""
     for item in checklist:
         if not item["done"] and item.get("command"):
             command = item["command"]
     return {
         "name": backend.name, "label": backend.label, "state": state, "detail": detail,
-        "checklist": checklist, "command": command, "hint": next_step,
+        "checklist": checklist, "command": command, "hint": next_step, "ready": ready,
     }
 
 

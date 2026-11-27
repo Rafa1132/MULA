@@ -1,0 +1,51 @@
+/* Task form, live output and result for CLI runs, and the setup checklist on a CLI's Inventory card.
+   Buttons stay ink (mint is reserved for the orchestrator); a status is always a dot plus a word. */
+.cli-panel { display: flex; flex-direction: column; gap: 14px; margin: 8px 0 32px; padding: 20px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.cli-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cli-panel h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.cli-help { display: block; margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.cli-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.cli-muted { color: var(--muted); }
+
+.cli-form { display: flex; flex-direction: column; gap: 14px; }
+.cli-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.cli-field > span:first-child { font-weight: 600; }
+.cli-field select, .cli-field textarea { padding: 9px 11px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
+.cli-field textarea { resize: vertical; min-height: 96px; }
+.cli-field select:focus-visible, .cli-field textarea:focus-visible, .cli-log:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cli-write { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
+.cli-write input { margin-top: 3px; }
+.cli-write span { display: flex; flex-direction: column; gap: 2px; }
+.cli-form .account-submit { align-self: flex-start; }
+
+.cli-killed { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--ink); border-radius: var(--radius); font-size: 13px; }
+
+.cli-output { display: flex; flex-direction: column; gap: 8px; }
+.cli-output-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cli-output h3, .cli-result h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.cli-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.cli-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.cli-status[data-status="running"] .cli-dot, .cli-status[data-status="starting"] .cli-dot { background: var(--ink); }
+.cli-status[data-status="failed"] .cli-dot, .cli-status[data-status="timeout"] .cli-dot, .cli-status[data-status="output_limit"] .cli-dot, .cli-status[data-status="error"] .cli-dot { background: transparent; border: 2px solid var(--ink); width: 10px; height: 10px; box-sizing: border-box; }
+.cli-log { margin: 0; padding: 12px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg, var(--surface)); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cli-line[data-stream="stderr"] { color: var(--muted); font-style: italic; }
+
+.cli-result { display: flex; flex-direction: column; gap: 8px; }
+.cli-result h4 { margin: 6px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cli-result-meta { margin: 0; font-size: 12px; color: var(--muted); }
+.cli-final { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cli-artifacts { margin: 0; padding-left: 18px; font-size: 12px; }
+.cli-folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.cli-folder code, .cli-command { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+
+.cli-connector { display: flex; flex-direction: column; gap: 6px; }
+.cli-connector h4 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cli-checklist { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.cli-checklist li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; }
+.cli-step-state { padding: 1px 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; color: var(--muted); }
+.cli-checklist li[data-done="true"] .cli-step-state { border-color: var(--ink); color: var(--ink); }
+.cli-connector .text-button { align-self: flex-start; }
+
+@media (max-width: 640px) {
+  .cli-panel { padding: 14px; }
+}
