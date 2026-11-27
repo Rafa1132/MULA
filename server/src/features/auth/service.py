@@ -92,10 +92,11 @@ def logout(token):
 
 
 # The visible history of a project's conversations: the Operator's, and each agent's direct chat.
-def add_message(project_id, role, text, note=None, agent_id="operator"):
+def add_message(project_id, role, text, note=None, agent_id="operator", chat_id=None):
+    """`chat_id` names the chat (features/chats) the message belongs to; most messages have none."""
     with database() as db:
-        row = db.execute("INSERT INTO messages (project_id, role, text, note, agent_id) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                         (project_id, role, text, note, agent_id)).fetchone()
+        row = db.execute("INSERT INTO messages (project_id, role, text, note, agent_id, chat_id) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                         (project_id, role, text, note, agent_id, chat_id)).fetchone()
         return row["id"]
 
 
@@ -107,4 +108,11 @@ def save_reply(message_id, text, note):
 def history(project_id, agent_id="operator"):
     with database() as db:
         rows = db.execute("SELECT id, role, text, note FROM messages WHERE project_id = %s AND agent_id = %s ORDER BY id", (project_id, agent_id)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def history_for_chat(chat_id):
+    """One chat's messages, oldest first. The caller has already checked the chat is the project's."""
+    with database() as db:
+        rows = db.execute("SELECT id, role, text, note FROM messages WHERE chat_id = %s ORDER BY id", (chat_id,)).fetchall()
     return [dict(row) for row in rows]

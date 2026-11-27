@@ -13,6 +13,7 @@ import type { ChatLine } from "@/features/chat";
 import AgentRequestCard from "./AgentRequestCard";
 import { attachRequests, placeRequest } from "../services/requests";
 import { projectFetch } from "@/common/services/project";
+import { getChat, NEW_CHAT } from "@/features/chats/services/chats";
 import { useProjectId } from "@/common/hooks/useProjectId";
 import { projectPath } from "@/common/services/project";
 
@@ -33,7 +34,13 @@ const suggestions = [
   { title: "Think through an idea", text: "I have a business idea. Help me think it through and decide where to begin." },
 ];
 
-export default function ProjectChat() {
+type Props = {
+  // Which chat this is, on the Chats page: a chat's id, or "new" for a draft that its first message
+  // creates. Left out, this is the project's single conversation (the hermes chat mode).
+  chatId?: string;
+};
+
+export default function ProjectChat({ chatId }: Props) {
   const projectId = useProjectId();
   const [account, setAccount] = useState<{ username: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,6 +52,10 @@ export default function ProjectChat() {
   const [status, setStatus] = useState("Ready when you are");
   const controller = useRef<AbortController | null>(null);
   const sessionId = useRef<string | null>(null);
+  // The chat messages are saved in: known up front for an existing chat, learned from the server
+  // for a draft once its first message has been sent.
+  const activeChat = useRef<string | null>(null);
+  const redirecting = useRef(false);
   const composer = useChatComposer();
   const busy = composer.busy;
 
@@ -209,6 +220,7 @@ export default function ProjectChat() {
           message: text,
           stream: true,
           session_id: sessionId.current,
+          chat_id: activeChat.current ?? undefined,
           csv_file: attachedCsv,
         }),
         signal: abort.signal,
@@ -217,6 +229,11 @@ export default function ProjectChat() {
       if (!response.body) throw new Error("Streaming is unavailable in this browser.");
 
       await readChatStream(response.body, (chunk) => {
+        if (chunk.type === "session" && chunk.chat_id && !activeChat.current) {
+          // The draft became a real chat: later messages join it, and the address names it.
+          activeChat.current = chunk.chat_id;
+          window.history.replaceState(null, "", projectPath(projectId, `/chats/${chunk.chat_id}`));
+        }
         if (chunk.type === "memory") {
           const notes: string[] = [];
           if (chunk.note) notes.push(chunk.note);
@@ -285,17 +302,33 @@ export default function ProjectChat() {
     }
     if (!response.ok) throw new Error("Could not load your account. Check the backend and retry.");
     const user = await response.json();
-    const conversation = await projectFetch("/api/conversation", { cache: "no-store" });
-    if (!conversation.ok) throw new Error("Could not load your conversation. Please retry.");
-    const saved = await conversation.json();
-    sessionId.current = saved.session_id;
-    const loaded = saved.messages.map((message: Message) => ({ ...message, id: String(message.id) }));
-    setMessages(attachRequests(loaded, saved.requests ?? []));
+    if (chatId === undefined) {
+      // The single-conversation page. A project that runs the Chats page has no use for it.
+      const chats = await projectFetch("/api/chats", { cache: "no-store" });
+      if (chats.ok && (await chats.json()).runtime === "claude-code") {
+        redirecting.current = true;
+        window.location.replace(projectPath(projectId, "/chats"));
+        return;
+      }
+      const conversation = await projectFetch("/api/conversation", { cache: "no-store" });
+      if (!conversation.ok) throw new Error("Could not load your conversation. Please retry.");
+      const saved = await conversation.json();
+      sessionId.current = saved.session_id;
+      const loaded = saved.messages.map((message: Message) => ({ ...message, id: String(message.id) }));
+      setMessages(attachRequests(loaded, saved.requests ?? []));
+    } else if (chatId !== NEW_CHAT) {
+      const saved = await getChat(chatId);
+      activeChat.current = saved.id;
+      setMessages(saved.messages.map((message) => ({ id: String(message.id), role: message.role, text: message.text, note: message.note ?? undefined })));
+    }
     setAccount(user);
   }
 
   useEffect(() => {
-    loadAccount().catch((failure: Error) => setAccountError(failure.message)).finally(() => setLoading(false));
+    loadAccount().catch((failure: Error) => setAccountError(failure.message)).finally(() => {
+      // Keep the loading screen up while the browser moves on to the Chats page.
+      if (!redirecting.current) setLoading(false);
+    });
   }, []);
 
   async function signOut() {
@@ -335,7 +368,10 @@ export default function ProjectChat() {
 
       <main className="main-panel">
         <ChatStage composer={composer} name={AGENT_NAME} title={`Chat with ${AGENT_NAME}`}
-          start={<div className="chat-phone-only"><ProjectSwitcher /></div>}
+          start={<>
+            {chatId !== undefined && <a className="text-button chat-all-link" href={projectPath(projectId, "/chats")}>← All chats</a>}
+            <div className="chat-phone-only"><ProjectSwitcher /></div>
+          </>}
           end={<div className="chat-phone-only">
             <a className="mobile-team-link" href={projectPath(projectId, "/agents")}>My agents</a>
             <a className="mobile-team-link" href={projectPath(projectId, "/memory")}>Memory</a>

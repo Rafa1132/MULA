@@ -22,6 +22,7 @@ from .features.a2a.routes import router as a2a_router
 from .features.acp.routes import router as acp_router
 from .features.board.routes import router as board_router
 from .features.cli_adapters.routes import router as cli_router
+from .features.chats.routes import router as chats_router
 from .features.channels.whatsapp.routes import router as whatsapp_router
 from .features.knowledge.routes import router as knowledge_router
 from .features.support.routes import router as support_router
@@ -64,6 +65,7 @@ app.include_router(team_router)
 app.include_router(forecasting_router)
 app.include_router(board_router)
 app.include_router(cli_router)
+app.include_router(chats_router)
 app.include_router(knowledge_router)
 app.include_router(support_router)
 app.include_router(whatsapp_router)

@@ -173,7 +173,7 @@ class RouteTests(AccountFixture, unittest.TestCase):
         self.assertEqual(events[0]["type"], "session")
         self.assertEqual("".join(event["content"] for event in events if event["type"] == "token"), "Hello there")
         self.assertEqual(events[-1]["type"], "done")
-        saved = self.client.get("/api/conversation").json()["messages"]
+        saved = self.client.get(f"/api/chats/{events[0]['chat_id']}").json()["messages"]
         self.assertEqual([(message["role"], message["text"]) for message in saved], [("user", "Hello"), ("assistant", "Hello there")])
         self.assertIsNone(saved[-1]["note"])
 
@@ -184,8 +184,9 @@ class RouteTests(AccountFixture, unittest.TestCase):
         self.assertEqual(result["requests"], [])
 
     def test_the_next_turn_carries_the_conversation(self):
-        self.client.post("/api/agents/operator/chat", json={"message": "My shop is Mula Cafe", "stream": True})
-        self.client.post("/api/agents/operator/chat", json={"message": "What is my shop called?", "stream": True})
+        first = self.events(self.client.post("/api/agents/operator/chat", json={"message": "My shop is Mula Cafe", "stream": True}))
+        # A later message in the same chat names it; without a chat id it would start a new chat.
+        self.client.post("/api/agents/operator/chat", json={"message": "What is my shop called?", "stream": True, "chat_id": first[0]["chat_id"]})
         runs = self.data_dir / "workspaces" / self.project["id"] / "runs"
         logs = [path.read_text() for path in runs.glob("*/output.log")]
         self.assertEqual(len(logs), 2)
@@ -203,7 +204,7 @@ class RouteTests(AccountFixture, unittest.TestCase):
         events = self.events(self.client.post("/api/agents/operator/chat", json={"message": "Hello", "stream": True}))
         self.assertEqual(events[-1]["type"], "error")
         self.assertEqual(events[-1]["status_code"], 502)
-        saved = self.client.get("/api/conversation").json()["messages"]
+        saved = self.client.get(f"/api/chats/{events[0]['chat_id']}").json()["messages"]
         self.assertEqual(saved[-1]["note"], "Reply interrupted.")
 
     def test_a_failed_plain_turn_is_an_http_error(self):

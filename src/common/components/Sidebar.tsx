@@ -16,7 +16,8 @@ type Props = {
 };
 
 const ITEMS: { section: Section; path: string; icon: "home" | "board" | "inbox" | "catalogue" | "app" | "tool" | "team" | "memory"; label: string }[] = [
-  { section: "workspace", path: "", icon: "home", label: "Chat" },
+  // /chats opens the Chats page; a project that runs the single-conversation chat is sent on to it.
+  { section: "workspace", path: "/chats", icon: "home", label: "Chat" },
   { section: "board", path: "/board", icon: "board", label: "Board" },
   { section: "inbox", path: "/inbox", icon: "inbox", label: "Inbox" },
   { section: "catalogue", path: "/catalogue", icon: "catalogue", label: "Catalogue" },

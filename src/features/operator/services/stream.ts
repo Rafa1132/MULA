@@ -16,6 +16,8 @@ export type AgentRequest = {
 export type ChatEvent = {
   type: "session" | "token" | "done" | "error" | "attachment" | "memory" | "request";
   session_id?: string;
+  // The chat a message was saved in (the Chats page); a draft chat learns its id from this.
+  chat_id?: string;
   content?: string;
   detail?: string;
   note?: string;
