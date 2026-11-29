@@ -3,6 +3,12 @@ import { PROJECT_HEADER, isProjectId } from "./project.ts";
 // Proxy only known application endpoints; credentials stay in HttpOnly cookies.
 
 const MAX_UPLOAD_BYTES = 5_000_000;
+
+/** The Mula server this web app talks to: LARAS_BACKEND_URL (the VPS, via .env.local or run-remote), else this computer. */
+export function backendUrl() {
+  return (process.env.LARAS_BACKEND_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+}
+
 export async function proxyBackend(request: Request, path: string) {
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
@@ -16,7 +22,7 @@ export async function proxyBackend(request: Request, path: string) {
       }
     }
   }
-  const backend = process.env.LARAS_BACKEND_URL || "http://127.0.0.1:8000";
+  const backend = backendUrl();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Cookie: request.headers.get("cookie") || "",

@@ -19,6 +19,7 @@ import { projectFetch } from "@/common/services/project";
 import { getChat, NEW_CHAT, watchChat } from "@/features/chats/services/chats";
 import type { ChatMessageRecord, WatchEvent } from "@/features/chats/types";
 import { useProjectId } from "@/common/hooks/useProjectId";
+import { ConnectThisComputer, needsConnect, useAutoConnect } from "@/features/connect";
 import { projectPath } from "@/common/services/project";
 import { displayName, workspaceChatHref, workspaceHref } from "@/features/workspaces/services/workspaces";
 
@@ -87,6 +88,8 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
   const [status, setStatus] = useState("Ready when you are");
   // Claude Code chat (the Chats page): the `/` menu, who may approve, where it works, how it treats edits.
   const claudeMode = chatId !== undefined;
+  // In a project that runs Claude on each person's computer, a local Mula starts Mula Connect itself.
+  useAutoConnect(projectId, claudeMode && account !== null);
   const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
   const [role, setRole] = useState("");
   const [folder, setFolderInfo] = useState<{ path: string; private: boolean } | null>(null);
@@ -611,7 +614,10 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
               {banner}
               {claudeMode && folder && <ClaudeStatus mode={mode} onMode={chooseMode} role={role} disabled={busy} folder={folder.path} isPrivate={folder.private} model={modelLabel(model, models)} />}
               {remoteAuthor && <div className="chat-remote" role="status">{remoteAuthor} is talking to Claude. You can send once the reply ends.</div>}
-              {error && <div className="error" role="alert">{error}</div>}
+              {error && <div className="error" role="alert">
+                {error}
+                {needsConnect(error) && <ConnectThisComputer onConnected={() => setError("")} />}
+              </div>}
             </>}
             wrap={(form) => <CsvAttachment value={attachment} onChange={setAttachment} onError={setError} onReading={setReadingCsv} disabled={busy || composer.live.state !== "off"}>{form}</CsvAttachment>} />
           <span className="sr-only" role="status">{status}</span>

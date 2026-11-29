@@ -71,6 +71,24 @@ export async function revokeKey(keyId: string): Promise<void> {
   await call(`/api/connect/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" }, "Couldn't revoke that key.");
 }
 
+/** This computer's own Mula Connect, started by the local web app (server/local-helper.ts). */
+export type LocalConnect = { available: boolean; running: boolean; online: boolean; detail?: string };
+
+export async function readLocalConnect(): Promise<LocalConnect> {
+  return (await call("/api/local-connect", {}, "Couldn't check this computer's connection.")).json();
+}
+
+/** Connects this computer: reuses its saved key or makes one. `onlyIfSaved` never makes a new key. */
+export async function connectThisComputer(onlyIfSaved = false): Promise<LocalConnect> {
+  const response = await call("/api/local-connect", { method: "POST", body: JSON.stringify({ onlyIfSaved }) }, "Couldn't connect this computer.");
+  return response.json();
+}
+
+/** True for the server's refusal to send while the sender's helper is offline (connect/jobs.py). */
+export function needsConnect(message: string) {
+  return message.startsWith("Open Mula Connect on your computer");
+}
+
 export async function readProjectConnect(projectId: string): Promise<ProjectConnect> {
   return (await call("/api/project/connect", {}, "Couldn't read where Claude runs.", projectId)).json();
 }

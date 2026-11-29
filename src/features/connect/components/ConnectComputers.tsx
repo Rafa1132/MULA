@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { KeyList } from "../services/connect";
+import type { KeyList, LocalConnect } from "../services/connect";
+import ConnectThisComputer from "./ConnectThisComputer";
 import "../connect.css";
-import { LABEL_LIMIT, createKey, keyStatus, listKeys, revokeKey, setupCommands } from "../services/connect";
+import { LABEL_LIMIT, createKey, keyStatus, listKeys, readLocalConnect, revokeKey, setupCommands } from "../services/connect";
 
 /** Settings → Connect a computer: keys for the Mula Connect helper, each shown once. */
 export default function ConnectComputers() {
@@ -13,9 +14,13 @@ export default function ConnectComputers() {
   const [secret, setSecret] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [local, setLocal] = useState<LocalConnect | null>(null);
 
   async function reload() {
     setList(await listKeys());
+    // Whether this copy of Mula runs on this computer and can connect it with one click. If that can't
+    // be read, the one-click row just doesn't show; the manual key below still works.
+    setLocal(await readLocalConnect().catch(() => null));
   }
 
   useEffect(() => {
@@ -53,6 +58,10 @@ export default function ConnectComputers() {
       {!list.online && "None of your computers is connected right now."}
     </p>}
     {/* The helper talks to the Mula server itself (list.server), not to this web app's address. */}
+    {local?.available && !list?.online && <div className="connect-this-row">
+      <p>Mula runs on this computer, so it can connect it for you: no key to copy.</p>
+      <ConnectThisComputer onConnected={() => void reload()} />
+    </div>}
     {secret && list && <div className="connect-secret" role="alert">
       <p><strong>Copy this key now.</strong> Mula won&apos;t show it again.</p>
       <code>{secret}</code>

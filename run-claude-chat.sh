@@ -23,4 +23,7 @@ for argument in "$@"; do
   fi
 done
 export MULA_CHAT_RUNTIME=claude-code
+# The web app runs on this computer, so it may start Mula Connect here by itself ("Connect this
+# computer"; src/features/connect/server/local-helper.ts). Hosted copies never set this.
+export MULA_LOCAL_CONNECT=true
 exec "$project_dir/run.sh" ${args[@]+"${args[@]}"} ${others[@]+"${others[@]}"}
