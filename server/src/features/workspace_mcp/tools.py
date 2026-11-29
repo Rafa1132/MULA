@@ -413,3 +413,19 @@ class WorkspaceGateway:
 
 
 gateway = WorkspaceGateway()
+MOUNT_PATH = "/workspace-mcp"
+
+
+class SlashlessPath:
+    """Serves /workspace-mcp (no trailing slash) as /workspace-mcp/. Many MCP clients drop the slash;
+    without this, Starlette would answer a redirect, which clients don't follow for a POST and which
+    behind Caddy would point at plain http."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") == MOUNT_PATH:
+            scope = {**scope, "path": MOUNT_PATH + "/", "raw_path": (MOUNT_PATH + "/").encode()}
+        await self.app(scope, receive, send)
+

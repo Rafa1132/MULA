@@ -62,6 +62,15 @@ class DiscoveryTests(OAuthCase):
         self.assertEqual(server["code_challenge_methods_supported"], ["S256"])
         self.assertEqual(server["token_endpoint"], "http://127.0.0.1:8000/oauth/token")
 
+    def test_clients_find_it_without_the_trailing_slash_or_at_path_suffixed_addresses(self):
+        response = self.mcp.post("/workspace-mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                 headers={"Accept": "application/json, text/event-stream"}, follow_redirects=False)
+        self.assertEqual(response.status_code, 401, "served directly, not redirected")
+        self.assertIn("resource_metadata=", response.headers["www-authenticate"])
+        for path in ("/.well-known/oauth-authorization-server/workspace-mcp", "/.well-known/openid-configuration",
+                     "/.well-known/oauth-protected-resource"):
+            self.assertEqual(self.mcp.get(path).status_code, 200, path)
+
 
 class FlowTests(OAuthCase):
     def test_the_whole_flow_gives_an_agent_key_for_the_chosen_project(self):

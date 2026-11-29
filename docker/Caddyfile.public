@@ -7,7 +7,7 @@
 
 	# /workspace-mcp/* is the workspace MCP server for coding agents; it checks its own keys on every call.
 	# /oauth/* and the two /.well-known/oauth-* documents are its sign-in (OAuth) for apps that only take a URL.
-	@backend path /api/* /health /workspace-mcp/* /oauth/* /.well-known/oauth-protected-resource* /.well-known/oauth-authorization-server
+	@backend path /api/* /health /workspace-mcp /workspace-mcp/* /oauth/* /.well-known/oauth-protected-resource* /.well-known/oauth-authorization-server* /.well-known/openid-configuration*
 	handle @backend {
 		# The frontend's proxy caps its own bodies far lower; this is the outer bound.
 		request_body {

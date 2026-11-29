@@ -31,7 +31,7 @@ from .features.channels.whatsapp.routes import router as whatsapp_router
 from .features.knowledge.routes import router as knowledge_router
 from .features.support.routes import router as support_router
 from .features.agents.tools import gateway as tool_gateway
-from .features.workspace_mcp.tools import gateway as workspace_mcp_gateway
+from .features.workspace_mcp.tools import SlashlessPath, gateway as workspace_mcp_gateway
 from .features.workspace_mcp.routes import router as agent_connections_router
 from .features.workspace_mcp.oauth_routes import router as mcp_oauth_router
 
@@ -89,6 +89,7 @@ app.include_router(orchestrator_router)
 app.mount("/mcp", tool_gateway)
 # Project workspaces for outside coding agents (Codex, Claude Code), signed in with a Mula Connect key.
 app.mount("/workspace-mcp", workspace_mcp_gateway)
+app.add_middleware(SlashlessPath)
 
 
 @app.exception_handler(RequestValidationError)

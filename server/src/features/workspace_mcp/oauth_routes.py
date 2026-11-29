@@ -92,7 +92,13 @@ def protected_resource():
     return oauth.protected_resource_metadata()
 
 
+# Clients look for this in different places: at the root (RFC 8414), with the MCP path appended (the
+# MCP spec's path-aware lookup), or as OpenID configuration. All get the same document.
 @router.get("/.well-known/oauth-authorization-server")
+@router.get("/.well-known/oauth-authorization-server/workspace-mcp")
+@router.get("/.well-known/oauth-authorization-server/workspace-mcp/")
+@router.get("/.well-known/openid-configuration")
+@router.get("/.well-known/openid-configuration/workspace-mcp")
 def authorization_server():
     return oauth.authorization_server_metadata()
 
