@@ -16,6 +16,7 @@ from ..chats import service as chats
 from ..cli_adapters import service as cli_service
 from ..connect import agents as connect_agents
 from ..connect import chat_models as connect_chat_models
+from ..connect import codex as connect_codex
 from ..connect import openrouter as connect_openrouter
 from ..connect import jobs as connect_jobs
 from ..connect import projects as connect_projects
@@ -182,7 +183,8 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
     agent = None
     if remote:
         agent = connect_agents.agent_for_send(project)
-    if agent in connect_agents.CHAT_ONLY and request.workspace is not None:
+    # Workspace runs depend on Claude Code (its session, system note and Mula's tools).
+    if agent is not None and agent != "claude" and request.workspace is not None:
         raise HTTPException(status_code=409, detail="Running a workspace needs a coding agent on your computer (Claude). Pick it with 'Change' next to 'Coding agent' above the message box.")
     if agent in connect_agents.ON_HELPER:
         try:
@@ -215,6 +217,12 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
             turn = connect_jobs.begin(chat_id, cli_service.workspace_folder(project["id"]), project, message,
                                       claude_session, resume, request.permission_mode, system_note, agent="local", messages=prompt)
             answered_by = connect_agents.LOCAL_NOTE
+        elif agent == "codex":
+            # A Codex thread that this computer still has resumes; a new one starts from this prompt.
+            prompt = connect_chat_models.model_messages(history, message, connect_agents.CODEX_PROMPT)
+            turn = connect_jobs.begin(chat_id, cli_service.workspace_folder(project["id"]), project, message,
+                                      claude_session, resume, request.permission_mode, system_note, agent="codex", messages=prompt)
+            answered_by = connect_codex.NOTE
         elif remote:
             turn = connect_jobs.begin(chat_id, cli_service.workspace_folder(project["id"]), project, message,
                                       claude_session, resume, request.permission_mode, system_note)
@@ -259,6 +267,8 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
         model = connect_openrouter.MODEL
     elif agent == "local":
         model = "local"
+    elif agent == "codex":
+        model = "codex"
     return ChatResponse(reply=blocks.text(), model=model, session_id=session_id, chat_id=chat_id)
 
 

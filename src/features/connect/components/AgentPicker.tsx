@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { agentLabel, chooseCodingAgent, readCodingAgent } from "../services/connect";
+import { agentHint, agentLabel, chooseCodingAgent, readCodingAgent } from "../services/connect";
 import type { AgentId, CodingAgent } from "../services/connect";
 import "../connect.css";
 
@@ -58,9 +58,11 @@ export default function AgentPicker({ projectId, forceOpen = false, onChange, di
   }
   const showChoices = open || view.agent === null;
   if (!showChoices) {
+    const hint = agentHint(view);
     return <div className="agent-current">
       <span>Coding agent: <strong>{agentLabel(view)}</strong></span>
       <button type="button" className="text-button" disabled={disabled} onClick={() => setOpen(true)}>Change</button>
+      {hint && <small className="agent-hint">{hint}</small>}
     </div>;
   }
   return <section className="agent-picker" aria-labelledby="agent-picker-title">
