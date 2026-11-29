@@ -133,10 +133,13 @@ def register(body: dict) -> dict:
     method = body.get("token_endpoint_auth_method", "client_secret_basic")
     if method not in AUTH_METHODS:
         raise OAuthError("invalid_client_metadata", "token_endpoint_auth_method must be none, client_secret_post or client_secret_basic.")
-    for field, allowed in (("grant_types", {"authorization_code"}), ("response_types", {"code"})):
+    # Apps commonly ask for more than this server does (the Claude app asks for refresh_token too).
+    # RFC 7591 lets the server register what it supports and say so in its reply, which always lists
+    # only authorization_code and code; refused is only a list that doesn't include those at all.
+    for field, required in (("grant_types", "authorization_code"), ("response_types", "code")):
         value = body.get(field)
-        if value is not None and (not isinstance(value, list) or not set(value) <= allowed):
-            raise OAuthError("invalid_client_metadata", f"Only {', '.join(sorted(allowed))} is supported for {field}.")
+        if value is not None and (not isinstance(value, list) or required not in value):
+            raise OAuthError("invalid_client_metadata", f"{field} must include {required}.")
     name = clean_client_name(body.get("client_name"))
     client_id = secrets.token_urlsafe(24)
     secret = None

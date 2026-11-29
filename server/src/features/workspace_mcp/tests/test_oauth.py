@@ -127,6 +127,13 @@ class FlowTests(OAuthCase):
 
 
 class RefusalTests(OAuthCase):
+    def test_an_app_asking_for_refresh_tokens_too_still_registers(self):
+        response = self.register(grant_types=["authorization_code", "refresh_token"], response_types=["code"],
+                                 token_endpoint_auth_method="client_secret_post", scope="workspaces")
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["grant_types"], ["authorization_code"], "the reply says what it got")
+        self.assertEqual(self.register(grant_types=["client_credentials"]).status_code, 400)
+
     def test_registration_checks_redirect_addresses(self):
         for bad in (["http://evil.example/cb"], ["https://x.example/cb#frag"], [], ["javascript:alert(1)"]):
             self.assertEqual(self.register(redirect_uris=bad).status_code, 400, bad)

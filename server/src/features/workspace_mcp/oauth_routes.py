@@ -7,6 +7,7 @@ that only this browser got.
 """
 import html
 import json
+import logging
 
 from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -16,6 +17,7 @@ from ..workspaces import service as projects
 from . import oauth
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 MAX_REGISTRATION_BYTES = 8_000
 ROLE_NOTES = {"owner": "can read, run and build", "editor": "can read, run and build", "member": "can read"}
@@ -119,6 +121,8 @@ async def register(request: Request):
     try:
         return JSONResponse(oauth.register(body), status_code=201, headers={"Cache-Control": "no-store"})
     except oauth.OAuthError as error:
+        # Why an app couldn't register, without its request (only Mula's own message).
+        logger.warning("OAuth registration refused: %s", error.message)
         return oauth_error(error)
 
 
