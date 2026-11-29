@@ -71,11 +71,13 @@ DELETE = ToolAnnotations(destructive_hint=True, open_world_hint=False)
 def caller_project(ctx: Context) -> dict:
     """The project the request is for, as the person whose key signed it; 404 unless they're on it.
 
-    An agent key (made on the project's Workspaces page) opens its own project only, so it needs no
-    header. A computer key names the project in X-Mula-Project."""
+    The project comes from the address (/workspace-mcp/<id>/<name>-mcp), or for the plain address from
+    the X-Mula-Project header. An agent key opens its own project only: it needs neither, and any other
+    project is a 404."""
     headers = ctx.headers or {}
     account = keys.resolve_key(headers.get("authorization"), allow_agent=True)
-    project_id = headers.get(HEADER)
+    # A project's address (/workspace-mcp/<id>/<name>-mcp) names the project; ProjectPath put its id here.
+    project_id = headers.get(URL_PROJECT_HEADER) or headers.get(HEADER)
     if account["purpose"] == keys.AGENT:
         if project_id and project_id != account["project_id"]:
             raise HTTPException(404, "This project was not found, or you aren't on it.")
@@ -332,7 +334,7 @@ def delete_workspace_file(ctx: Context, workspace: WorkspaceName, path: FilePath
 
 @server.prompt(description="Run one of the project's Mula workspaces.")
 def run_workspace(workspace: str) -> str:
-    return (f"Run the Mula workspace \"{workspace}\" with the mula-workspaces tools: start_run, then follow its SKILL.md and "
+    return (f"Run the Mula workspace \"{workspace}\" with Mula's workspace tools: start_run, then follow its SKILL.md and "
             "each stage's CONTEXT.md in order, asking me for any user inputs, and save every stage's outputs with write_output.")
 
 
@@ -341,7 +343,7 @@ def build_workspace(workspace: str, goal: str = "") -> str:
     request = ""
     if goal:
         request = f" What I want: {goal}"
-    return (f"Build or edit the Mula workspace \"{workspace}\" with the mula-workspaces tools: create it with create_workspace if "
+    return (f"Build or edit the Mula workspace \"{workspace}\" with Mula's workspace tools: create it with create_workspace if "
             f"it doesn't exist, then start_run(kind=\"build\") and follow Mula's builder from read_harness_file(\"SKILL.md\"). "
             f"Finish when validate_workspace reports no errors.{request}")
 
@@ -388,7 +390,8 @@ class WorkspaceGateway:
         try:
             await run_in_threadpool(keys.resolve_key, authorization, True)
         except HTTPException as error:
-            await self.refuse(send, error.status_code, str(error.detail), self.challenge(error.status_code))
+            original = headers.get(URL_PATH_HEADER.encode(), b"").decode("latin-1")
+            await self.refuse(send, error.status_code, str(error.detail), self.challenge(error.status_code, original))
             return
         if self.app is None:
             await self.refuse(send, 503, "Mula's workspace tools are starting. Try again shortly.")
@@ -396,12 +399,12 @@ class WorkspaceGateway:
         await self.app(scope, receive, send)
 
     @staticmethod
-    def challenge(status: int) -> list:
+    def challenge(status: int, path: str = "") -> list:
         """On 401, where to find how to sign in (MCP authorization, RFC 9728): apps that only take a URL
-        start the OAuth flow from here."""
+        start the OAuth flow from here. A project's address points at its own metadata."""
         if status != 401:
             return []
-        value = f'Bearer resource_metadata="{oauth.resource_metadata_url()}", scope="{oauth.SCOPE}"'
+        value = f'Bearer resource_metadata="{oauth.resource_metadata_url(path)}", scope="{oauth.SCOPE}"'
         return [(b"www-authenticate", value.encode("latin-1"))]
 
     @staticmethod
@@ -416,16 +419,39 @@ gateway = WorkspaceGateway()
 MOUNT_PATH = "/workspace-mcp"
 
 
-class SlashlessPath:
-    """Serves /workspace-mcp (no trailing slash) as /workspace-mcp/. Many MCP clients drop the slash;
-    without this, Starlette would answer a redirect, which clients don't follow for a POST and which
-    behind Caddy would point at plain http."""
+# Set only by ProjectPath, from the address; a client's own copies are dropped first.
+URL_PROJECT_HEADER = "x-mula-url-project"
+URL_PATH_HEADER = "x-mula-url-path"
+
+
+class ProjectPath:
+    """Routes every form of the server's address to the one MCP endpoint at /workspace-mcp/:
+
+    - /workspace-mcp without the trailing slash (many clients drop it; Starlette would otherwise answer
+      a redirect, which clients don't follow for a POST and which behind Caddy would point at http);
+    - a project's address, /workspace-mcp/<id>/<name>-mcp, with or without the slash. The project id and
+      the address go along in two headers that only this class sets."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope.get("path") == MOUNT_PATH:
-            scope = {**scope, "path": MOUNT_PATH + "/", "raw_path": (MOUNT_PATH + "/").encode()}
+        if scope["type"] == "http":
+            scope = self.rewritten(scope)
         await self.app(scope, receive, send)
+
+    @staticmethod
+    def rewritten(scope):
+        path = scope.get("path", "")
+        if path != MOUNT_PATH and not path.startswith(MOUNT_PATH + "/"):
+            return scope
+        reserved = (URL_PROJECT_HEADER.encode(), URL_PATH_HEADER.encode())
+        headers = [(name, value) for name, value in scope.get("headers", []) if name.lower() not in reserved]
+        found = oauth.project_path(path)
+        if found is not None:
+            headers += [(reserved[0], found[0].encode()), (reserved[1], found[1].encode())]
+        elif path != MOUNT_PATH:
+            return {**scope, "headers": headers}
+        endpoint = MOUNT_PATH + "/"
+        return {**scope, "path": endpoint, "raw_path": endpoint.encode(), "headers": headers}
 

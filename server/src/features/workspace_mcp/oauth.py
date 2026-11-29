@@ -71,17 +71,66 @@ def base_url() -> str:
     return LOCAL_BASE
 
 
-def resource_url() -> str:
+# A project's own address: /workspace-mcp/<project id>/<project name>-mcp. The id decides the project
+# (two projects may share a name); the name part is only there to be readable, so renaming a project
+# never breaks a connection. The plain /workspace-mcp/ stays for keys that name their project otherwise.
+PROJECT_PATH = re.compile(r"/workspace-mcp/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/([a-z0-9-]{1,60}))?/?")
+
+
+def project_path(path: str | None) -> tuple[str, str] | None:
+    """(project id, the path without a trailing slash) for a project's address, else None."""
+    if not path:
+        return None
+    match = PROJECT_PATH.fullmatch(path)
+    if match is None:
+        return None
+    return match.group(1), path.rstrip("/")
+
+
+def project_url(project_id: str, name: str) -> str:
+    return f"{base_url()}{MCP_PATH}{project_id}/{name}"
+
+
+def resource_url(path: str | None = None) -> str:
+    """The resource an access token is for: a project's address, or the plain server address."""
+    found = project_path(path)
+    if found is not None:
+        return base_url() + found[1]
     return base_url() + MCP_PATH
 
 
-def resource_metadata_url() -> str:
-    return base_url() + "/.well-known/oauth-protected-resource" + MCP_PATH.rstrip("/")
+def resource_metadata_url(path: str | None = None) -> str:
+    found = project_path(path)
+    suffix = MCP_PATH.rstrip("/")
+    if found is not None:
+        suffix = found[1]
+    return base_url() + "/.well-known/oauth-protected-resource" + suffix
 
 
-def protected_resource_metadata() -> dict:
-    return {"resource": resource_url(), "authorization_servers": [base_url()], "scopes_supported": [SCOPE],
+def protected_resource_metadata(path: str | None = None) -> dict:
+    return {"resource": resource_url(path), "authorization_servers": [base_url()], "scopes_supported": [SCOPE],
             "bearer_methods_supported": ["header"], "resource_name": "Mula workspaces"}
+
+
+def resource_project(resource) -> str | None:
+    """The project an app's `resource` names (None for the plain address); OAuthError for another server."""
+    if not resource:
+        return None
+    if not isinstance(resource, str) or len(resource) > MAX_URI_CHARS:
+        raise OAuthError("invalid_target", "The app asked for a different server than this one.")
+    base = base_url()
+    if resource.rstrip("/") == (base + MCP_PATH).rstrip("/"):
+        return None
+    found = None
+    if resource.startswith(base):
+        found = project_path(resource[len(base):])
+    if found is None:
+        raise OAuthError("invalid_target", "The app asked for a different server than this one.")
+    with database() as db:
+        row = db.execute("SELECT id FROM projects WHERE id = %s AND archived_at IS NULL", (found[0],)).fetchone()
+    if row is None:
+        raise OAuthError("invalid_target", "The project in this connector's address wasn't found.")
+    return found[0]
 
 
 def authorization_server_metadata() -> dict:
@@ -187,18 +236,18 @@ def start_approval(params: dict) -> dict:
     challenge = params.get("code_challenge", "")
     if params.get("code_challenge_method") != "S256" or not CHALLENGE.fullmatch(challenge):
         raise OAuthError("invalid_request", "The app must use PKCE with S256.")
-    resource = params.get("resource")
-    if resource and resource.rstrip("/") != resource_url().rstrip("/"):
-        raise OAuthError("invalid_target", "The app asked for a different server than this one.")
+    # A connector added with a project's address may only be approved for that project.
+    project_id = resource_project(params.get("resource"))
     state = params.get("state")
     if state is not None and len(state) > MAX_STATE_CHARS:
         raise OAuthError("invalid_request", "The app's state value is too long.")
     approval_id = secrets.token_urlsafe(32)
     with database() as db:
         db.execute("DELETE FROM oauth_authorizations WHERE expires_at < now() - interval '1 day'")
-        db.execute("""INSERT INTO oauth_authorizations (id, client_id, redirect_uri, state, code_challenge, expires_at)
-                      VALUES (%s, %s, %s, %s, %s, %s)""",
-                   (approval_id, found["id"], redirect_uri, state, challenge, now() + timedelta(minutes=APPROVAL_MINUTES)))
+        db.execute("""INSERT INTO oauth_authorizations (id, client_id, redirect_uri, state, code_challenge, project_id, expires_at)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                   (approval_id, found["id"], redirect_uri, state, challenge, project_id,
+                    now() + timedelta(minutes=APPROVAL_MINUTES)))
     return {"id": approval_id, "client_name": found["name"]}
 
 

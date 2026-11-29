@@ -56,7 +56,7 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
   }
 
   let setup = "";
-  if (made) setup = setupFor(made.client, made.url, made.secret);
+  if (made) setup = setupFor(made.client, made.name, made.url, made.secret);
   let copyLabel = "Copy";
   if (copied) copyLabel = "Copied";
   let clientLabel = "agent";
@@ -74,13 +74,13 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
       {client !== CLAUDE_APP && <button className="ws-button" disabled={working} onClick={connect}>Connect {clientLabel}</button>}
     </div>}
     {!made && client === CLAUDE_APP && list && <div className="ws-agent-made">
-      <p>{whereToPaste(CLAUDE_APP)}</p>
+      <p>{whereToPaste(CLAUDE_APP, list.name)}</p>
       <pre className="ws-code">{list.url}</pre>
       <div className="ws-actions"><button className="ws-button" onClick={() => void copy(list.url)}>{copyLabel}</button></div>
       {list.url.startsWith("http://") && <p className="ws-muted">This Mula runs only on this computer, so the Claude app can&apos;t reach it. Use the hosted Mula for that.</p>}
     </div>}
     {made && <div className="ws-agent-made" role="status">
-      <p>{whereToPaste(made.client)}</p>
+      <p>{whereToPaste(made.client, made.name)}</p>
       <pre className="ws-code">{setup}</pre>
       <div className="ws-actions">
         <button className="ws-button" onClick={() => void copy(setup)}>{copyLabel}</button>
@@ -96,7 +96,7 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
           onClick={() => void act(() => disconnectAgent(projectId, connection.id))}>Disconnect</button>
       </li>)}
     </ul>}
-    {list && <p className="ws-muted">Server: <code>{list.url}</code>. As the owner or an editor your agent can also run and build workspaces; as a member it only reads them.</p>}
+    {list && <p className="ws-muted">Name: <code>{list.name}</code> · Server: <code>{list.url}</code>. As the owner or an editor your agent can also run and build workspaces; as a member it only reads them.</p>}
   </div>;
 }
 

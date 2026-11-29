@@ -20,13 +20,13 @@ An agent key opens **only this server, and only its own project**. It needs no p
 | POST | `/api/project/agent-connections` | `{client: claude-code\|codex\|other}` → 201 `{connection, secret, url, client}`; the secret appears only here. At most 10 per person per project |
 | DELETE | `/api/project/agent-connections/{id}` | Disconnects (revokes) |
 
-The address is `http://127.0.0.1:8000/workspace-mcp/` until `MULA_PUBLIC_URL` is set, then `<MULA_PUBLIC_URL>/workspace-mcp/`. The hosted Caddy config (`docker/Caddyfile.public`) passes `/workspace-mcp/*` on to the API, and the SDK's DNS-rebinding check also allows that host.
+Each project has its own address, `/workspace-mcp/<project id>/<project name>-mcp` (for example `/workspace-mcp/0b6f…/mula-mcp`), on `http://127.0.0.1:8000` until `MULA_PUBLIC_URL` is set, then on `<MULA_PUBLIC_URL>`. The id decides the project, so two projects with the same name never clash and renaming one never breaks a connection; the name part is only there to be readable. `tools.ProjectPath` serves every form at the one MCP endpoint and passes the id along in a header only it sets (a client's own copy is dropped). An agent key on another project's address is a 404. The plain `/workspace-mcp/` still works, with the project from the key or `X-Mula-Project`. The hosted Caddy config (`docker/Caddyfile.public`) passes `/workspace-mcp/*` on to the API, and the SDK's DNS-rebinding check also allows that host.
 
 ## Signing in with OAuth (apps that only take a URL)
 
-The Claude app's and claude.ai's **Add custom connector** take a name and a URL, with no headers, so the server also speaks MCP's OAuth (`oauth.py`, `oauth_routes.py`, migration `0014_mcp_oauth`). Paste `https://<host>/workspace-mcp/`, and the app:
+The Claude app's and claude.ai's **Add custom connector** take a name and a URL, with no headers, so the server also speaks MCP's OAuth (`oauth.py`, `oauth_routes.py`, migration `0014_mcp_oauth`). Paste the project's address from the Workspaces page, and the app:
 
-1. gets a 401 whose `WWW-Authenticate` names the protected-resource metadata (`/.well-known/oauth-protected-resource/workspace-mcp`), which names this server as the authorization server (`/.well-known/oauth-authorization-server`, issuer = the site root);
+1. gets a 401 whose `WWW-Authenticate` names the protected-resource metadata (`/.well-known/oauth-protected-resource` plus the address's path; for a project's address, the approval page then offers only that project), which names this server as the authorization server (`/.well-known/oauth-authorization-server`, issuer = the site root);
 2. registers itself (`POST /oauth/register`, dynamic client registration; redirect URIs must be HTTPS, or HTTP to localhost);
 3. opens `/oauth/authorize` with PKCE (S256 only). That page is plain HTML served by the API, because on the VPS only the API is public. The person signs in with their Mula username and password (the same 5-tries lock as the web sign-in, `auth.service.verify_password`), picks a project and presses **Allow**;
 4. swaps the one-time code (5 minutes, single use, PKCE-checked, redirect URI must match) for an access token at `POST /oauth/token`.

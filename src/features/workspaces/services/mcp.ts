@@ -5,10 +5,9 @@ import { PROJECT_HEADER, isProjectId } from "../../../common/services/project.ts
 
 export type AgentClient = "claude-code" | "codex" | "other";
 export type AgentConnection = { id: string; label: string; created: string; last_used: string | null; revoked_at: string | null };
-export type ConnectionList = { connections: AgentConnection[]; url: string; role: string };
-export type NewConnection = { connection: AgentConnection; secret: string; url: string; client: AgentClient };
+export type ConnectionList = { connections: AgentConnection[]; url: string; name: string; role: string };
+export type NewConnection = { connection: AgentConnection; secret: string; url: string; name: string; client: AgentClient };
 
-export const MCP_NAME = "mula-workspaces";
 // The Claude app (and claude.ai) signs in itself: you paste the server's URL and approve on Mula's
 // sign-in page (OAuth, server: workspace_mcp/oauth.py), so it needs no key from this page.
 export const CLAUDE_APP = "claude-app";
@@ -22,35 +21,38 @@ export const CLIENTS: { id: PanelChoice; label: string }[] = [
 
 // What the server sends; checked before it goes into a command someone will paste in a terminal.
 const SECRET = /^mula_agent_[A-Za-z0-9_-]{20,80}$/;
-const URL_PATTERN = /^https?:\/\/[A-Za-z0-9.:[\]-]+\/workspace-mcp\/$/;
+// The project's own address: /workspace-mcp/<project id>/<name>-mcp (the plain /workspace-mcp/ still works).
+const URL_PATTERN = /^https?:\/\/[A-Za-z0-9.:[\]-]+\/workspace-mcp\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z0-9-]{1,60})?$/;
+// The server's name for this project's connection, like mula-mcp (server: workspace_mcp/routes.py mcp_name).
+const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,44}$/;
 
-function checked(url: string, secret: string) {
-  if (!URL_PATTERN.test(url) || !SECRET.test(secret)) throw new Error("The server sent a connection Mula can't use.");
-  return { url, secret };
+function checked(name: string, url: string, secret: string) {
+  if (!NAME_PATTERN.test(name) || !URL_PATTERN.test(url) || !SECRET.test(secret)) throw new Error("The server sent a connection Mula can't use.");
+  return { name, url, secret };
 }
 
 /** The setup to paste for `client`. Claude Code gets one terminal command (user scope, so the key stays
  * out of project folders that might be committed); Codex gets lines for ~/.codex/config.toml; any other
  * client gets the common mcpServers JSON. */
-export function setupFor(client: AgentClient, url: string, secret: string) {
-  const safe = checked(url, secret);
+export function setupFor(client: AgentClient, name: string, url: string, secret: string) {
+  const safe = checked(name, url, secret);
   if (client === "claude-code") {
-    return `claude mcp add --scope user --transport http ${MCP_NAME} ${safe.url} --header "Authorization: Bearer ${safe.secret}"`;
+    return `claude mcp add --scope user --transport http ${safe.name} ${safe.url} --header "Authorization: Bearer ${safe.secret}"`;
   }
   if (client === "codex") {
     return [
-      `[mcp_servers.${MCP_NAME}]`,
+      `[mcp_servers.${safe.name}]`,
       `url = "${safe.url}"`,
       `http_headers = { "Authorization" = "Bearer ${safe.secret}" }`,
     ].join("\n");
   }
-  const config = { mcpServers: { [MCP_NAME]: { type: "http", url: safe.url, headers: { Authorization: `Bearer ${safe.secret}` } } } };
+  const config = { mcpServers: { [safe.name]: { type: "http", url: safe.url, headers: { Authorization: `Bearer ${safe.secret}` } } } };
   return JSON.stringify(config, null, 2);
 }
 
 /** Where to paste it, in a sentence. */
-export function whereToPaste(client: PanelChoice) {
-  if (client === CLAUDE_APP) return "In the Claude app or claude.ai: Settings → Connectors → Add custom connector. Name it Mula, paste this URL, then sign in to Mula and choose this project.";
+export function whereToPaste(client: PanelChoice, name: string) {
+  if (client === CLAUDE_APP) return `In the Claude app or claude.ai: Settings → Connectors → Add custom connector. Name it ${name}, paste this URL, then sign in to Mula and choose this project.`;
   if (client === "claude-code") return "Run this once in a terminal. Then start claude anywhere and type /mcp to see Mula connected.";
   if (client === "codex") return "Add these lines to ~/.codex/config.toml, then restart Codex.";
   return "Add this to your client's MCP settings (Cursor, Windsurf, VS Code and most others use this shape).";

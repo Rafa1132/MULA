@@ -12,8 +12,8 @@ from src.common import config
 from src.features.claude_code import service as claude_service
 from src.features.connect import lease
 from src.features.icm.tests.support import make_workspace
-from src.features.workspace_mcp import files, tools
 from src.main import app
+from src.features.workspace_mcp import files, routes, tools  # after src.main: routes needs the app's import order
 from tests.support.account_fixture import AccountFixture
 
 SAMPLE = "weekly-sales-report"
@@ -30,17 +30,17 @@ class McpCase(AccountFixture, unittest.TestCase):
         self.folder = claude_service.private_folder(self.project["id"])
         self.next_id = 0
 
-    def rpc(self, method, params, key=None, project=None):
+    def rpc(self, method, params, key=None, project=None, address="/workspace-mcp/", headers=None):
         self.next_id += 1
-        headers = {"Accept": ACCEPT, "Authorization": f"Bearer {key or self.key}"}
+        sent = {"Accept": ACCEPT, "Authorization": f"Bearer {key or self.key}", **(headers or {})}
         if project != "":
-            headers["X-Mula-Project"] = project or self.project["id"]
-        return self.mcp.post("/workspace-mcp/", json={"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params},
-                             headers=headers)
+            sent["X-Mula-Project"] = project or self.project["id"]
+        return self.mcp.post(address, json={"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params},
+                             headers=sent)
 
-    def call(self, tool, key=None, project=None, **arguments):
+    def call(self, tool, key=None, project=None, address="/workspace-mcp/", headers=None, **arguments):
         """(ok, text) for one tool call."""
-        response = self.rpc("tools/call", {"name": tool, "arguments": arguments}, key, project)
+        response = self.rpc("tools/call", {"name": tool, "arguments": arguments}, key, project, address, headers)
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()["result"]
         return not result.get("isError", False), result["content"][0]["text"]
@@ -220,7 +220,8 @@ class AgentConnectionTests(McpCase):
         self.add_sample()
         made = self.connect()
         self.assertTrue(made["secret"].startswith("mula_agent_"))
-        self.assertEqual((made["url"], made["connection"]["label"]), ("http://127.0.0.1:8000/workspace-mcp/", "Claude Code"))
+        address = f"http://127.0.0.1:8000/workspace-mcp/{self.project['id']}/test-business-mcp"
+        self.assertEqual((made["url"], made["connection"]["label"]), (address, "Claude Code"))
         listing = self.ok("list_workspaces", key=made["secret"], project="")
         self.assertEqual(listing["workspaces"][0]["name"], SAMPLE)
         listed = self.client.get("/api/project/agent-connections").json()
@@ -253,11 +254,53 @@ class AgentConnectionTests(McpCase):
         self.assertFalse(succeeded)
         self.assertIn("member of this project", text)
 
+    def test_the_connection_is_named_after_the_project(self):
+        self.assertEqual(self.connect()["name"], "test-business-mcp")
+        for name, expected in (("Mula", "mula-mcp"), ("Café Orders!!", "cafe-orders-mcp"), (None, "mula-mcp"), ("???", "mula-mcp"),
+                               ("Shop MCP", "shop-mcp")):
+            self.assertEqual(routes.mcp_name({"name": name}), expected, name)
+
     def test_the_hosted_address_is_used_once_there_is_one(self):
         with patch.object(config, "MULA_PUBLIC_URL", "https://mula.example.com"):
-            self.assertEqual(self.connect()["url"], "https://mula.example.com/workspace-mcp/")
+            self.assertEqual(self.connect()["url"], f"https://mula.example.com/workspace-mcp/{self.project['id']}/test-business-mcp")
             hosts = tools.transport_security().allowed_hosts
         self.assertIn("mula.example.com", hosts)
+
+
+class ProjectAddressTests(McpCase):
+    """/workspace-mcp/<project id>/<name>-mcp: the id picks the project, the name is only for reading."""
+
+    def address(self, project_id=None, name="test-business-mcp"):
+        return f"/workspace-mcp/{project_id or self.project['id']}/{name}"
+
+    def test_the_address_names_the_project_for_any_key(self):
+        self.add_sample()
+        agent = self.client.post("/api/project/agent-connections", json={"client": "codex"}).json()["secret"]
+        for key in (agent, self.key):
+            for path in (self.address(), self.address() + "/", self.address(name="renamed-later-mcp"), f"/workspace-mcp/{self.project['id']}"):
+                succeeded, text = self.call("list_workspaces", key=key, project="", address=path)
+                self.assertTrue(succeeded, f"{path}: {text}")
+                self.assertEqual(json.loads(text)["workspaces"][0]["name"], SAMPLE)
+
+    def test_an_agent_key_on_another_projects_address_is_not_found(self):
+        agent = self.client.post("/api/project/agent-connections", json={"client": "codex"}).json()["secret"]
+        _, other = self.switch_to_new_account("stranger", TestClient(app))
+        self.assertIn("not found", self.refused("list_workspaces", key=agent, project="", address=self.address(other["id"])))
+        self.assertIn("not found", self.refused("list_workspaces", project="", address=self.address(other["id"])),
+                      "a computer key isn't on that project either")
+
+    def test_a_client_cant_set_the_address_headers_itself(self):
+        # A stranger naming this project in the header ProjectPath sets must get no further than with no project.
+        stranger = TestClient(app)
+        self.switch_to_new_account("stranger", stranger)
+        key = stranger.post("/api/connect/keys", json={"label": "x"}).json()["secret"]
+        forged = {tools.URL_PROJECT_HEADER: self.project["id"]}
+        self.assertIn("X-Mula-Project", self.refused("list_workspaces", key=key, project="", headers=forged))
+
+    def test_other_paths_under_the_server_are_not_found(self):
+        for path in ("/workspace-mcp/not-a-project/x", f"/workspace-mcp/{self.project['id']}/a/b"):
+            response = self.rpc("tools/list", {}, address=path)
+            self.assertEqual(response.status_code, 404, path)
 
 
 class FileHelperTests(unittest.TestCase):

@@ -94,6 +94,15 @@ def protected_resource():
     return oauth.protected_resource_metadata()
 
 
+@router.get("/.well-known/oauth-protected-resource/workspace-mcp/{rest:path}")
+def project_resource(rest: str):
+    """A project's address (/workspace-mcp/<id>/<name>-mcp): the same document, naming that address."""
+    path = "/workspace-mcp/" + rest
+    if oauth.project_path(path) is None:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    return oauth.protected_resource_metadata(path)
+
+
 # Clients look for this in different places: at the root (RFC 8414), with the MCP path appended (the
 # MCP spec's path-aware lookup), or as OpenID configuration. All get the same document.
 @router.get("/.well-known/oauth-authorization-server")
@@ -101,7 +110,9 @@ def protected_resource():
 @router.get("/.well-known/oauth-authorization-server/workspace-mcp/")
 @router.get("/.well-known/openid-configuration")
 @router.get("/.well-known/openid-configuration/workspace-mcp")
-def authorization_server():
+@router.get("/.well-known/oauth-authorization-server/workspace-mcp/{rest:path}")
+@router.get("/.well-known/openid-configuration/workspace-mcp/{rest:path}")
+def authorization_server(rest: str = ""):
     return oauth.authorization_server_metadata()
 
 
@@ -159,7 +170,13 @@ def sign_in(approval_id: str, username: str = Form(max_length=64), password: str
     except HTTPException as error:
         return sign_in_page(approval_id, approval["client_name"], str(error.detail))
     oauth.signed_in(approval_id, account["id"])
-    return project_page(approval_id, approval["client_name"], account["username"], projects.projects_for(account["id"]))
+    found = projects.projects_for(account["id"])
+    if approval["project_id"] is not None:
+        # The connector was added with one project's address: only that project can be chosen.
+        found = [item for item in found if item["id"] == approval["project_id"]]
+        if not found:
+            return error_page("This connector is for a project you aren't on. Ask its owner to add you as a teammate.", 403)
+    return project_page(approval_id, approval["client_name"], account["username"], found)
 
 
 @router.post("/oauth/approvals/{approval_id}/decide")
@@ -172,6 +189,8 @@ def decide(approval_id: str, project_id: str = Form(max_length=64), decision: st
         return sign_in_page(approval_id, approval["client_name"], "Sign in first.")
     if decision != "approve":
         return RedirectResponse(oauth.deny(approval), status_code=303)
+    if approval["project_id"] is not None and project_id != approval["project_id"]:
+        return error_page("This connector is for a different project.", 403)
     # The project must still be one this person is on (they may have been removed meanwhile).
     if projects.member_project(approval["account_id"], project_id) is None:
         return error_page("That project wasn't found, or you aren't on it.", 404)

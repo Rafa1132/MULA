@@ -62,6 +62,18 @@ class DiscoveryTests(OAuthCase):
         self.assertEqual(server["code_challenge_methods_supported"], ["S256"])
         self.assertEqual(server["token_endpoint"], "http://127.0.0.1:8000/oauth/token")
 
+    def test_a_projects_address_points_to_its_own_resource_document(self):
+        path = f"/workspace-mcp/{self.project['id']}/test-business-mcp"
+        response = self.mcp.post(path, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                 headers={"Accept": "application/json, text/event-stream"})
+        self.assertEqual(response.status_code, 401)
+        expected = f"http://127.0.0.1:8000/.well-known/oauth-protected-resource{path}"
+        self.assertIn(f'resource_metadata="{expected}"', response.headers["www-authenticate"])
+        resource = self.mcp.get(f"/.well-known/oauth-protected-resource{path}").json()
+        self.assertEqual(resource["resource"], "http://127.0.0.1:8000" + path)
+        self.assertEqual(self.mcp.get(f"/.well-known/oauth-authorization-server{path}").status_code, 200)
+        self.assertEqual(self.mcp.get("/.well-known/oauth-protected-resource/workspace-mcp/nope/x").status_code, 404)
+
     def test_clients_find_it_without_the_trailing_slash_or_at_path_suffixed_addresses(self):
         response = self.mcp.post("/workspace-mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                  headers={"Accept": "application/json, text/event-stream"}, follow_redirects=False)
@@ -124,6 +136,44 @@ class FlowTests(OAuthCase):
         basic = base64.b64encode(f"{client['client_id']}:{client['client_secret']}".encode()).decode()
         ok = self.mcp.post("/oauth/token", data=form, headers={"Authorization": f"Basic {basic}"})
         self.assertEqual(ok.status_code, 200, ok.text)
+
+
+class ProjectAddressFlowTests(OAuthCase):
+    def resource(self, project_id):
+        return f"http://127.0.0.1:8000/workspace-mcp/{project_id}/test-business-mcp"
+
+    def test_a_connector_for_a_projects_address_only_offers_that_project(self):
+        self.add_sample()
+        client = self.register().json()
+        verifier, challenge = pkce()
+        page = self.authorize(client["client_id"], challenge, resource=self.resource(self.project["id"]))
+        approval = self.approval_id(page)
+        chosen = self.mcp.post(f"/oauth/approvals/{approval}/sign-in", data={"username": "owner", "password": PASSWORD})
+        self.assertEqual(chosen.text.count("<option"), 1)
+        wrong = self.mcp.post(f"/oauth/approvals/{approval}/decide",
+                              data={"project_id": "00000000-0000-0000-0000-000000000000", "decision": "approve"}, follow_redirects=False)
+        self.assertEqual(wrong.status_code, 403)
+        done = self.mcp.post(f"/oauth/approvals/{approval}/decide", data={"project_id": self.project["id"], "decision": "approve"},
+                             follow_redirects=False)
+        code = parse_qs(urlsplit(done.headers["location"]).query)["code"][0]
+        tokens = self.token(grant_type="authorization_code", code=code, redirect_uri=REDIRECT, client_id=client["client_id"],
+                            code_verifier=verifier)
+        self.assertEqual(tokens.status_code, 200, tokens.text)
+
+    def test_an_unknown_project_or_another_server_is_refused(self):
+        client = self.register().json()
+        unknown = self.authorize(client["client_id"], pkce()[1], resource=self.resource("00000000-0000-0000-0000-000000000000"))
+        self.assertIn("wasn&#x27;t found", unknown.text)
+        other = self.authorize(client["client_id"], pkce()[1], resource="https://evil.example/workspace-mcp/")
+        self.assertIn("different server", other.text)
+
+    def test_someone_off_the_project_cant_approve_its_address(self):
+        _, mine = self.switch_to_new_account("stranger", self.client)
+        client = self.register().json()
+        approval = self.approval_id(self.authorize(client["client_id"], pkce()[1], resource=self.resource(self.project["id"])))
+        page = self.mcp.post(f"/oauth/approvals/{approval}/sign-in", data={"username": "stranger", "password": PASSWORD})
+        self.assertEqual(page.status_code, 403)
+        self.assertIn("aren&#x27;t on", page.text)
 
 
 class RefusalTests(OAuthCase):
