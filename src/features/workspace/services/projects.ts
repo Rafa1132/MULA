@@ -7,7 +7,8 @@ export type Project = {
   display_name: string;
   // One line about the business, set when the project is created (by hand or from a proposal).
   description: string | null;
-  role: "owner" | "member";
+  // owner made it; editor and member are teammates it was shared with (features/workspaces/members.py).
+  role: "owner" | "editor" | "member";
   created_at: string;
 };
 

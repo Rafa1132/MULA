@@ -6,7 +6,8 @@ is keyed by its id (the database rows, `workspaces/<project>/` and the runtime p
 `mula-<project>`). An account can open a project only through a `project_members` row, checked by
 `access.current_project` on every project request.
 
-Each account has one workspace, which it owns; inviting teammates is not built yet. A workspace
+Each account has one workspace, which it owns. The owner can add teammates to a project by username
+(`members.py`). A workspace
 holds at most MAX_PROJECTS projects, whether they are made with "New project" or confirmed from
 the assistant's proposal.
 """

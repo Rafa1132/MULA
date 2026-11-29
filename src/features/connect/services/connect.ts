@@ -1,0 +1,99 @@
+// Mula Connect (server: features/connect): device keys for the helper on your computers, and a
+// project's switch for running Claude on each sender's own computer.
+import { PROJECT_HEADER, isProjectId } from "../../../common/services/project.ts";
+
+export type DeviceKey = { id: string; label: string; created: string; last_used: string | null; revoked_at: string | null };
+export type KeyList = { keys: DeviceKey[]; max_keys: number; online: boolean; server: string };
+
+// The server's own address goes into a pasted shell command, so only a plain http(s)://host[:port] is accepted.
+const SERVER_PATTERN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
+export type ProjectConnect = { enabled: boolean; online: boolean; role: string };
+
+export const LABEL_LIMIT = 60;
+
+/** The key's line in Settings: when it was last used, or that it is revoked. */
+export function keyStatus(key: DeviceKey, now: Date = new Date()) {
+  if (key.revoked_at) return "Revoked";
+  if (!key.last_used) return "Not used yet";
+  const minutes = Math.round((now.getTime() - new Date(key.last_used).getTime()) / 60_000);
+  if (minutes < 2) return "Active now";
+  if (minutes < 60) return `Last used ${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `Last used ${hours} hours ago`;
+  return `Last used ${new Date(key.last_used).toLocaleDateString()}`;
+}
+
+/** What to run on the computer, with the key in the environment, never on the command line. The
+ * key goes in its own line, so it isn't saved in the shell's history with the rest. */
+export function setupCommands(serverUrl: string) {
+  if (!SERVER_PATTERN.test(serverUrl)) throw new Error("The server sent an address Mula can't use.");
+  return [
+    "read -s MULA_CONNECT_KEY && export MULA_CONNECT_KEY",
+    `export MULA_URL=${serverUrl}`,
+    "server/.venv/bin/python server/scripts/mula_connect.py",
+  ].join("\n");
+}
+
+async function call(path: string, init: RequestInit, fallback: string, projectId?: string) {
+  const headers = new Headers(init.headers);
+  if (projectId !== undefined) {
+    if (!isProjectId(projectId)) throw new Error("That project wasn't found.");
+    headers.set(PROJECT_HEADER, projectId);
+  }
+  if (init.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { ...init, headers, cache: "no-store" });
+  if (response.ok) return response;
+  let detail = fallback;
+  try {
+    const failure = await response.json();
+    if (typeof failure.detail === "string") detail = failure.detail;
+  } catch {
+    // Not JSON (a proxy error page); the fallback says what failed.
+  }
+  throw new Error(detail);
+}
+
+export async function listKeys(): Promise<KeyList> {
+  const result = await (await call("/api/connect/keys", {}, "Couldn't load your connected computers.")).json();
+  if (!result || !Array.isArray(result.keys) || typeof result.server !== "string" || !SERVER_PATTERN.test(result.server)) {
+    throw new Error("The server sent keys Mula can't read.");
+  }
+  return result;
+}
+
+/** A new key; `secret` is shown this once. */
+export async function createKey(label: string): Promise<{ key: DeviceKey; secret: string }> {
+  const response = await call("/api/connect/keys", { method: "POST", body: JSON.stringify({ label }) }, "Couldn't make a key.");
+  return response.json();
+}
+
+export async function revokeKey(keyId: string): Promise<void> {
+  await call(`/api/connect/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" }, "Couldn't revoke that key.");
+}
+
+/** This computer's own Mula Connect, started by the local web app (server/local-helper.ts). */
+export type LocalConnect = { available: boolean; running: boolean; online: boolean; detail?: string };
+
+export async function readLocalConnect(): Promise<LocalConnect> {
+  return (await call("/api/local-connect", {}, "Couldn't check this computer's connection.")).json();
+}
+
+/** Connects this computer: reuses its saved key or makes one. `onlyIfSaved` never makes a new key. */
+export async function connectThisComputer(onlyIfSaved = false): Promise<LocalConnect> {
+  const response = await call("/api/local-connect", { method: "POST", body: JSON.stringify({ onlyIfSaved }) }, "Couldn't connect this computer.");
+  return response.json();
+}
+
+/** True for the server's refusal to send while the sender's helper is offline (connect/jobs.py). */
+export function needsConnect(message: string) {
+  return message.startsWith("Open Mula Connect on your computer");
+}
+
+export async function readProjectConnect(projectId: string): Promise<ProjectConnect> {
+  return (await call("/api/project/connect", {}, "Couldn't read where Claude runs.", projectId)).json();
+}
+
+export async function switchProjectConnect(projectId: string, enabled: boolean): Promise<ProjectConnect> {
+  const response = await call("/api/project/connect", { method: "PATCH", body: JSON.stringify({ enabled }) }, "Couldn't change where Claude runs.", projectId);
+  return response.json();
+}

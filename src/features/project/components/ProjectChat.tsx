@@ -9,20 +9,44 @@ import { Icon, Sidebar, ProjectSwitcher } from "@/common/components";
 import { CsvAttachment, readChatStream } from "@/features/operator";
 import type { AgentRequest, CsvFile } from "@/features/operator";
 import { ChatComposer, ChatMessages, ChatStage, ChatSuggestions, MAX_MESSAGE, useChatComposer } from "@/features/chat";
-import type { ChatLine } from "@/features/chat";
+import type { ChatLine, SlashCommand } from "@/features/chat";
+import { ClaudeBlocks, ClaudeStatus, answerPermission, applyEvent, blocksText, browserStorage, canChange, interruptChat, isBlockEvent, loadCommands, modelFromCommandResult, modelLabel, normalizeSaved, readMode, writeMode } from "@/features/claude";
+import type { ChatBlock, ModelOption, PermissionMode } from "@/features/claude";
+import type { ChatEvent } from "@/features/operator";
 import AgentRequestCard from "./AgentRequestCard";
 import { attachRequests, placeRequest } from "../services/requests";
 import { projectFetch } from "@/common/services/project";
+import { getChat, NEW_CHAT, watchChat } from "@/features/chats/services/chats";
+import type { ChatMessageRecord, WatchEvent } from "@/features/chats/types";
 import { useProjectId } from "@/common/hooks/useProjectId";
+import { ConnectThisComputer, needsConnect, useAutoConnect } from "@/features/connect";
 import { projectPath } from "@/common/services/project";
+import { displayName, workspaceChatHref, workspaceHref } from "@/features/workspaces/services/workspaces";
 
 type Message = {
+  // A Claude Code reply: its text, tool activity and permission cards in order (the Chats page).
+  blocks?: ChatBlock[];
   id: string;
   role: "user" | "assistant";
   text: string;
   note?: string;
   requests?: AgentRequest[];
+  // Who sent a user message in a shared project chat (features/workspaces/members).
+  author?: string;
 };
+
+/** A saved chat message as the page holds it. */
+function fromSaved(message: ChatMessageRecord): Message {
+  let author: string | undefined;
+  if (message.author) author = message.author;
+  return {
+    id: String(message.id), role: message.role, text: message.text, note: message.note ?? undefined, blocks: normalizeSaved(message.blocks), author,
+  };
+}
+
+// How long to wait before following a chat again after its live stream ends, growing up to the cap.
+const WATCH_RETRY_MS = 1000;
+const WATCH_RETRY_MAX_MS = 15000;
 
 // The project's orchestrating agent, as it is named in server/agents/operator.md.
 const AGENT_NAME = "Operator";
@@ -33,7 +57,26 @@ const suggestions = [
   { title: "Think through an idea", text: "I have a business idea. Help me think it through and decide where to begin." },
 ];
 
-export default function ProjectChat() {
+type Props = {
+  // Which chat this is, on the Chats page: a chat's id, or "new" for a draft that its first message
+  // creates. Left out, this is the project's single conversation (the hermes chat mode).
+  chatId?: string;
+  // A workspace's chat (features/workspaces): the workspace's name, and whether the chat runs it or
+  // builds/edits it. Its first message creates that chat; links and the address point at the
+  // workspace's pages.
+  workspace?: string;
+  kind?: "run" | "build";
+  // The starters an empty chat offers, instead of the Operator's.
+  starters?: { title: string; text: string }[];
+  // Shown above the composer (the workspace's stage strip).
+  banner?: React.ReactNode;
+  // After every reply, finished or not (the stage strip refreshes).
+  onReplyEnd?: () => void;
+  // When a draft becomes a real chat, with its id.
+  onChatCreated?: (chatId: string) => void;
+};
+
+export default function ProjectChat({ chatId, workspace, kind = "run", starters, banner, onReplyEnd, onChatCreated }: Props) {
   const projectId = useProjectId();
   const [account, setAccount] = useState<{ username: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,20 +86,162 @@ export default function ProjectChat() {
   const [readingCsv, setReadingCsv] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Ready when you are");
+  // Claude Code chat (the Chats page): the `/` menu, who may approve, where it works, how it treats edits.
+  const claudeMode = chatId !== undefined;
+  // In a project that runs Claude on each person's computer, a local Mula starts Mula Connect itself.
+  useAutoConnect(projectId, claudeMode && account !== null);
+  const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
+  const [role, setRole] = useState("");
+  const [folder, setFolderInfo] = useState<{ path: string; private: boolean } | null>(null);
+  const [model, setModel] = useState("");
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [mode, setMode] = useState<PermissionMode>("manual");
+  // Shared chats: the chat being followed live, and the teammate talking to Claude in it ("" when nobody
+  // else is). `remoteReply` is the id of the bubble their reply streams into.
+  const [watchId, setWatchId] = useState("");
+  const [remoteAuthor, setRemoteAuthor] = useState("");
+  const remoteReply = useRef<string | null>(null);
+  const watchHandler = useRef<(event: WatchEvent) => void>(() => undefined);
   const controller = useRef<AbortController | null>(null);
   const sessionId = useRef<string | null>(null);
+  // The chat messages are saved in: known up front for an existing chat, learned from the server
+  // for a draft once its first message has been sent.
+  const activeChat = useRef<string | null>(null);
+  const redirecting = useRef(false);
   const composer = useChatComposer();
   const busy = composer.busy;
 
   // The composer's mic, live conversation and Stop act on this chat. Registered after every render
   // so they always see the latest state.
   useEffect(() => {
-    composer.connect({ send: sendTurn, abort: () => controller.current?.abort() });
+    composer.connect({ send: sendTurn, abort: stopReply });
   });
   useEffect(() => () => {
     controller.current?.abort();
     composer.connect(null);
   }, []);
+
+  // The live stream calls the latest handler, so it always sees the current state.
+  useEffect(() => {
+    watchHandler.current = onWatch;
+  });
+
+  // Follow the open chat live: a teammate's message and Claude's reply appear as they happen. When the
+  // stream ends (a restart, a dropped connection) the saved chat is reloaded and it reconnects.
+  useEffect(() => {
+    if (!claudeMode || !watchId) return;
+    const abort = new AbortController();
+    let stopped = false;
+    async function follow() {
+      let delay = WATCH_RETRY_MS;
+      while (!stopped) {
+        try {
+          await watchChat(watchId, (event) => watchHandler.current(event), abort.signal);
+          delay = WATCH_RETRY_MS;
+        } catch {
+          // Offline, signed out or removed from the project: retry after a pause; the reload below says why if it fails.
+        }
+        if (stopped) return;
+        await reloadChat(watchId);
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, WATCH_RETRY_MAX_MS);
+      }
+    }
+    void follow();
+    return () => {
+      stopped = true;
+      abort.abort();
+    };
+  }, [watchId]);
+
+  // Stop. In a Claude Code chat this is Esc: the reply ends but the chat and its session stay. If it
+  // doesn't end on its own the connection is cut, which also stops Claude Code.
+  function stopReply() {
+    const abort = controller.current;
+    if (!abort) return;
+    const chat = activeChat.current;
+    if (claudeMode && chat) {
+      interruptChat(chat).catch(() => abort.abort());
+      window.setTimeout(() => { if (controller.current === abort) abort.abort(); }, 5000);
+      return;
+    }
+    abort.abort();
+  }
+
+  function chooseMode(next: PermissionMode) {
+    setMode(next);
+    writeMode(browserStorage(), next);
+  }
+
+  /** The saved chat, as stored, unless this page is sending a turn of its own right now. */
+  async function reloadChat(id: string) {
+    if (controller.current) return;
+    try {
+      const saved = await getChat(id);
+      if (controller.current) return;
+      setMessages(saved.messages.map(fromSaved));
+      let author = "";
+      if (saved.answering) author = saved.answering;
+      setRemoteAuthor(author);
+      if (!author) remoteReply.current = null;
+    } catch {
+      // Kept as it is; the next reconnect tries again.
+    }
+  }
+
+  /** A teammate's turn in this chat. This page's own turns come through its own reply stream instead. */
+  function onWatch(event: WatchEvent) {
+    if (controller.current) return;
+    if (event.type === "answering" && typeof event.author === "string") {
+      setRemoteAuthor(event.author);
+      setStatus(`${event.author} is talking to Claude…`);
+      return;
+    }
+    if (event.type === "turn_started" && typeof event.author === "string") {
+      const replyId = crypto.randomUUID();
+      remoteReply.current = replyId;
+      let text = "";
+      if (typeof event.text === "string") text = event.text;
+      setMessages((previous) => [
+        ...previous,
+        { id: crypto.randomUUID(), role: "user", text, author: event.author },
+        { id: replyId, role: "assistant", text: "" },
+      ]);
+      setRemoteAuthor(event.author);
+      setStatus(`${event.author} is talking to Claude…`);
+      return;
+    }
+    if (event.type === "turn_ended") {
+      if (!remoteAuthor && remoteReply.current === null) return;
+      remoteReply.current = null;
+      setRemoteAuthor("");
+      setStatus("Ready when you are");
+      // What was stored is the truth (ids, notes, the final blocks).
+      void reloadChat(watchId);
+      return;
+    }
+    const replyId = remoteReply.current;
+    if (replyId !== null && isBlockEvent(event.type)) applyClaude(replyId, event as unknown as ChatEvent);
+  }
+
+  function applyClaude(id: string, chunk: ChatEvent) {
+    setMessages((previous) => previous.map((message) => {
+      if (message.id !== id) return message;
+      const blocks = applyEvent(message.blocks ?? [], chunk);
+      return { ...message, blocks, text: blocksText(blocks) };
+    }));
+  }
+
+  async function answer(requestId: string, allow: boolean) {
+    const chat = activeChat.current;
+    if (!chat) return;
+    setError("");
+    try {
+      await answerPermission(chat, requestId, allow);
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  }
 
   function focusInput() {
     document.getElementById("message")?.focus();
@@ -172,7 +357,7 @@ export default function ProjectChat() {
 
   async function sendTurn(rawText: string, onToken?: (token: string) => void): Promise<boolean> {
     let text = rawText.trim();
-    if (controller.current || readingCsv || composer.dictation.isActive() || (!text && !attachment)) return false;
+    if (controller.current || readingCsv || remoteAuthor || composer.dictation.isActive() || (!text && !attachment)) return false;
     if (!text) text = "Summarize this CSV and highlight useful findings.";
     const attachedCsv = attachment;
     let attachmentNote: string | undefined;
@@ -197,6 +382,8 @@ export default function ProjectChat() {
     let reply = "";
     let firstToken = true;
     let completed = false;
+    // `/model <x>` changes the model from the next turn on, so the label is updated from its answer.
+    const switchedModel = claudeMode && /^\/model(\s|$)/.test(text);
     // "Go ahead" requests run as soon as the Operator's reply ends.
     const approvedInAdvance: string[] = [];
     const start = performance.now();
@@ -209,6 +396,10 @@ export default function ProjectChat() {
           message: text,
           stream: true,
           session_id: sessionId.current,
+          chat_id: activeChat.current ?? undefined,
+          permission_mode: claudeMode ? mode : undefined,
+          workspace,
+          kind,
           csv_file: attachedCsv,
         }),
         signal: abort.signal,
@@ -217,6 +408,15 @@ export default function ProjectChat() {
       if (!response.body) throw new Error("Streaming is unavailable in this browser.");
 
       await readChatStream(response.body, (chunk) => {
+        if (chunk.type === "session" && chunk.chat_id && !activeChat.current) {
+          // The draft became a real chat: later messages join it, and the address names it.
+          activeChat.current = chunk.chat_id;
+          let address = projectPath(projectId, `/chats/${chunk.chat_id}`);
+          if (workspace) address = workspaceChatHref(projectId, workspace, chunk.chat_id);
+          window.history.replaceState(null, "", address);
+          setWatchId(chunk.chat_id);
+          onChatCreated?.(chunk.chat_id);
+        }
         if (chunk.type === "memory") {
           const notes: string[] = [];
           if (chunk.note) notes.push(chunk.note);
@@ -232,12 +432,21 @@ export default function ProjectChat() {
             firstToken = false;
           }
           reply += chunk.content;
-          updateReply(replyId, reply);
+          if (claudeMode) applyClaude(replyId, chunk);
+          else updateReply(replyId, reply);
           if (!abort.signal.aborted) onToken?.(chunk.content);
         }
         if (chunk.type === "request" && chunk.request) {
           showRequest(replyId, chunk.request);
           if (chunk.request.approved_in_advance && chunk.request.status === "pending") approvedInAdvance.push(chunk.request.id);
+        }
+        if (claudeMode && isBlockEvent(chunk.type) && chunk.type !== "token") applyClaude(replyId, chunk);
+        if (chunk.type === "init" && chunk.model) setModel(chunk.model);
+        if (chunk.type === "permission_request") setStatus("Waiting for your approval");
+        if (chunk.type === "result" && chunk.subtype === "error_during_execution") updateReply(replyId, reply, "Stopped by you.");
+        if (chunk.type === "result" && switchedModel && chunk.text) {
+          const named = modelFromCommandResult(chunk.text);
+          if (named) setModel(named);
         }
         if (chunk.type === "done" && chunk.truncated) {
           updateReply(replyId, reply, "Reply reached its length limit. Ask for a shorter answer or a specific section.");
@@ -269,6 +478,7 @@ export default function ProjectChat() {
       if (controller.current === abort) {
         controller.current = null;
         composer.setBusy(false);
+        onReplyEnd?.();
         if (!onToken) requestAnimationFrame(focusInput);
         const next = approvedInAdvance[0];
         if (completed && next) void approveRequest(next);
@@ -285,17 +495,46 @@ export default function ProjectChat() {
     }
     if (!response.ok) throw new Error("Could not load your account. Check the backend and retry.");
     const user = await response.json();
-    const conversation = await projectFetch("/api/conversation", { cache: "no-store" });
-    if (!conversation.ok) throw new Error("Could not load your conversation. Please retry.");
-    const saved = await conversation.json();
-    sessionId.current = saved.session_id;
-    const loaded = saved.messages.map((message: Message) => ({ ...message, id: String(message.id) }));
-    setMessages(attachRequests(loaded, saved.requests ?? []));
+    if (chatId === undefined) {
+      // The single-conversation page. A project that runs the Chats page has no use for it.
+      const chats = await projectFetch("/api/chats", { cache: "no-store" });
+      if (chats.ok && (await chats.json()).runtime === "claude-code") {
+        redirecting.current = true;
+        window.location.replace(projectPath(projectId, "/chats"));
+        return;
+      }
+      const conversation = await projectFetch("/api/conversation", { cache: "no-store" });
+      if (!conversation.ok) throw new Error("Could not load your conversation. Please retry.");
+      const saved = await conversation.json();
+      sessionId.current = saved.session_id;
+      const loaded = saved.messages.map((message: Message) => ({ ...message, id: String(message.id) }));
+      setMessages(attachRequests(loaded, saved.requests ?? []));
+    } else if (chatId !== NEW_CHAT) {
+      const saved = await getChat(chatId);
+      activeChat.current = saved.id;
+      setMessages(saved.messages.map(fromSaved));
+      if (saved.answering) setRemoteAuthor(saved.answering);
+      setWatchId(saved.id);
+    }
     setAccount(user);
+    if (claudeMode) {
+      // Not awaited: starting Claude Code to list its commands takes a moment, and the chat works without the menu.
+      loadCommands().then((info) => {
+        setCommands(info.commands);
+        setModels(info.models);
+        setRole(info.role);
+        // The mode picked last in this browser carries over, within what this role may pick.
+        setMode(readMode(browserStorage(), info.role));
+        setFolderInfo(info.folder);
+      }).catch(() => undefined);
+    }
   }
 
   useEffect(() => {
-    loadAccount().catch((failure: Error) => setAccountError(failure.message)).finally(() => setLoading(false));
+    loadAccount().catch((failure: Error) => setAccountError(failure.message)).finally(() => {
+      // Keep the loading screen up while the browser moves on to the Chats page.
+      if (!redirecting.current) setLoading(false);
+    });
   }, []);
 
   async function signOut() {
@@ -326,28 +565,60 @@ export default function ProjectChat() {
     focusInput();
   }
 
-  const lines: ChatLine[] = messages.map((message) => ({ id: message.id, role: message.role, text: message.text, note: message.note }));
+  const lines: ChatLine[] = messages.map((message) => {
+    let body: React.ReactNode;
+    if (message.blocks) body = <ClaudeBlocks blocks={message.blocks} canAnswer={canChange(role)} onAnswer={(requestId, allow) => void answer(requestId, allow)} />;
+    // Teammates' lines are named; your own are not.
+    let author: string | undefined;
+    if (message.author && message.author !== account.username) author = message.author;
+    return { id: message.id, role: message.role, text: message.text, note: message.note, body, author };
+  });
   const requestsById = new Map(messages.map((message) => [message.id, message.requests ?? []]));
+  // A workspace's chat names the workspace and links back to it; other chats are the Operator's.
+  let speaker = AGENT_NAME;
+  let section: "workspace" | "workspaces" = "workspace";
+  let backHref = projectPath(projectId, "/chats");
+  let backLabel = "← All chats";
+  let offered = suggestions;
+  if (starters) offered = starters;
+  if (workspace) {
+    speaker = displayName(workspace);
+    section = "workspaces";
+    backHref = workspaceHref(projectId, workspace);
+    backLabel = `← ${speaker}`;
+  }
 
   return (
     <div className="app-shell">
-      <Sidebar active="workspace" username={account.username} onSignOut={signOut} busy={busy} />
+      <Sidebar active={section} username={account.username} onSignOut={signOut} busy={busy} />
 
       <main className="main-panel">
-        <ChatStage composer={composer} name={AGENT_NAME} title={`Chat with ${AGENT_NAME}`}
-          start={<div className="chat-phone-only"><ProjectSwitcher /></div>}
+        <ChatStage composer={composer} name={speaker} title={`Chat with ${speaker}`}
+          start={<>
+            {chatId !== undefined && <a className="text-button chat-all-link" href={backHref}>{backLabel}</a>}
+            <div className="chat-phone-only"><ProjectSwitcher /></div>
+          </>}
           end={<div className="chat-phone-only">
-            <a className="mobile-team-link" href={projectPath(projectId, "/agents")}>My agents</a>
+            <a className="mobile-team-link" href={projectPath(projectId, "/workspaces")}>Workspaces</a>
             <a className="mobile-team-link" href={projectPath(projectId, "/memory")}>Memory</a>
             <button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button>
           </div>}>
-          <ChatMessages lines={lines} speaker={AGENT_NAME} onPlay={composer.playReply} playable={composer.canPlay}
-            empty={<ChatSuggestions intro="Every beginning starts with a conversation." items={suggestions} onPick={suggest} disabled={busy} />}
+          <ChatMessages lines={lines} speaker={speaker} onPlay={composer.playReply} playable={composer.canPlay}
+            empty={<ChatSuggestions intro="Every beginning starts with a conversation." items={offered} onPick={suggest} disabled={busy} />}
             extra={(line) => (requestsById.get(line.id) ?? []).map((request) => <AgentRequestCard key={request.id} request={request} disabled={busy}
               onApprove={(id) => void approveRequest(id)} onDecline={(id) => void declineRequest(id)} />)} />
-          <ChatComposer composer={composer} inputId="message" label={`Message ${AGENT_NAME}`} placeholder={`Message ${AGENT_NAME}`} maxLength={MAX_MESSAGE}
-            blocked={readingCsv} sendsEmpty={attachment !== null} onSend={() => { void sendTurn(composer.draftValue.current); }}
-            above={error && <div className="error" role="alert">{error}</div>}
+          <ChatComposer composer={composer} inputId="message" label={`Message ${speaker}`} placeholder={`Message ${speaker}`} maxLength={MAX_MESSAGE}
+            blocked={readingCsv || remoteAuthor !== ""} sendsEmpty={attachment !== null} onSend={() => { void sendTurn(composer.draftValue.current); }}
+            commands={claudeMode ? commands : undefined}
+            above={<>
+              {banner}
+              {claudeMode && folder && <ClaudeStatus mode={mode} onMode={chooseMode} role={role} disabled={busy} folder={folder.path} isPrivate={folder.private} model={modelLabel(model, models)} />}
+              {remoteAuthor && <div className="chat-remote" role="status">{remoteAuthor} is talking to Claude. You can send once the reply ends.</div>}
+              {error && <div className="error" role="alert">
+                {error}
+                {needsConnect(error) && <ConnectThisComputer onConnected={() => setError("")} />}
+              </div>}
+            </>}
             wrap={(form) => <CsvAttachment value={attachment} onChange={setAttachment} onError={setError} onReading={setReadingCsv} disabled={busy || composer.live.state !== "off"}>{form}</CsvAttachment>} />
           <span className="sr-only" role="status">{status}</span>
         </ChatStage>

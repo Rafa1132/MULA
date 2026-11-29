@@ -5,24 +5,26 @@ import ProjectSwitcher from "./ProjectSwitcher";
 import { useProjectId } from "../hooks/useProjectId";
 import { projectPath } from "../services/project";
 
-type Section = "workspace" | "board" | "inbox" | "catalogue" | "apps" | "inventory" | "team" | "memory";
+type Section = "workspace" | "board" | "inbox" | "catalogue" | "apps" | "inventory" | "workspaces" | "memory";
 
 type Props = {
   // "workspace" is the project's chat, kept under its old name so callers don't change.
+  // "workspaces" is the ICM workspaces page (features/workspaces); Hermes mode shows My agents there.
   active: Section;
   username: string;
   onSignOut: () => void;
   busy?: boolean;
 };
 
-const ITEMS: { section: Section; path: string; icon: "home" | "board" | "inbox" | "catalogue" | "app" | "tool" | "team" | "memory"; label: string }[] = [
-  { section: "workspace", path: "", icon: "home", label: "Chat" },
+const ITEMS: { section: Section; path: string; icon: "home" | "board" | "inbox" | "catalogue" | "app" | "tool" | "folder" | "memory"; label: string }[] = [
+  // /chats opens the Chats page; a project that runs the single-conversation chat is sent on to it.
+  { section: "workspace", path: "/chats", icon: "home", label: "Chat" },
   { section: "board", path: "/board", icon: "board", label: "Board" },
   { section: "inbox", path: "/inbox", icon: "inbox", label: "Inbox" },
   { section: "catalogue", path: "/catalogue", icon: "catalogue", label: "Catalogue" },
   { section: "apps", path: "/apps", icon: "app", label: "My apps" },
   { section: "inventory", path: "/inventory", icon: "tool", label: "Inventory" },
-  { section: "team", path: "/agents", icon: "team", label: "My agents" },
+  { section: "workspaces", path: "/workspaces", icon: "folder", label: "Workspaces" },
   { section: "memory", path: "/memory", icon: "memory", label: "Memory" },
 ];
 

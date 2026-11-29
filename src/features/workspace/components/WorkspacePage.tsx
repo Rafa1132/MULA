@@ -137,10 +137,6 @@ export default function WorkspacePage() {
         <div className="workspace-section-head">
           <h3 id="workspace-projects-title">Projects</h3>
           <div className="workspace-section-actions">
-            {/* Placeholder only: inviting teammates to the workspace is not built yet. */}
-            <button type="button" className="coming-soon" aria-disabled="true" aria-label="Invite teammates: coming soon">
-              Invite teammates <span className="coming-soon-badge">Coming soon</span>
-            </button>
             {!creating && <button ref={newProjectButton} type="button" className="account-submit" onClick={() => setCreating(true)} disabled={busy || full}>
               New project
             </button>}

@@ -53,3 +53,9 @@ Limits are **50 KB, 500 rows, 40 columns, 2,000 characters per cell, and 24,000 
 - CSV rows live only in Hermes's conversation history and can be lost when Hermes compresses older messages.
 
 See `docs/architecture/mula-harness.md` for the full step-by-step trace.
+
+## Claude Code chat mode
+
+`MULA_CHAT_RUNTIME=claude-code` (default `hermes`) makes the project chat (`POST /api/agents/operator/chat`) a real Claude Code session per chat: see `features/claude_code/README.md` for how a turn works, the permission model, the working folder and the `/` menu. Start it with `./run-claude-chat.sh`, which also skips starting Hermes and Ollama (`scripts/run.py --no-hermes`; add `--with-hermes` to start them too), or set the variable before `./run.sh`, which still starts them; set it back to `hermes` (or unset it) to return.
+
+In this mode the Operator persona, Mula tools (and so `MULA_TOOLS_KEY` and tickets), memory and `/remember`, and requests to other agents are not involved, and ACP client turns still use the runtime. The Board, Forecasting and Customer Service are untouched and still need Hermes. `/ready` reports `claude-code` and fails with the login command when the CLI is missing or logged out. Every turn is a request on your Claude subscription.

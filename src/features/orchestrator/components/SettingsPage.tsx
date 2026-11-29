@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { MulaLogo } from "@/common/components";
 import { AccountForm } from "@/features/auth";
+import { ConnectComputers } from "@/features/connect";
 import AboutForm from "./AboutForm";
 import AssistantSettingsForm from "./AssistantSettingsForm";
 import PersonalityForm from "./PersonalityForm";
@@ -115,6 +116,12 @@ export default function SettingsPage() {
         <p>How your assistant talks to you.</p>
         <PersonalityForm initial={profile.personality} idPrefix="settings-personality" submitLabel="Save" busy={busy} onSave={savePersonalityChoices} />
         <SaveStatus status={personalityStatus} />
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-connect-title">
+        <h2 id="settings-connect-title">Connect a computer</h2>
+        <p>In projects that run Claude on each person&apos;s own computer, your messages run on yours, with your own Claude login, through Mula Connect. Make a key for each computer you use.</p>
+        <ConnectComputers />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-onboarding-title">

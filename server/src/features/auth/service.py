@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 from ..workspaces import service as workspaces
-from ...common.database import UniqueViolation, database  # noqa: F401  (database is shared through this module)
+from ...common.database import Jsonb, UniqueViolation, database  # noqa: F401  (database is shared through this module)
 
 from fastapi import Cookie, HTTPException
 
@@ -43,6 +43,20 @@ def create_account(username, password):
 
 
 def authenticate(username, password):
+    account = verify_password(username, password)
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with database() as db:
+        db.execute("DELETE FROM sessions WHERE expires <= %s", (now,))
+        db.execute("INSERT INTO sessions (token_hash, account_id, expires) VALUES (%s, %s, %s)",
+                   (token_hash(token), account["id"], now + SESSION_SECONDS))
+    return token, public_account(account)
+
+
+def verify_password(username, password):
+    """The account row for a correct username and password, without signing anyone in (the web app's
+    sign-in, and the coding-agent approval page in features/workspace_mcp). Five failures for one
+    username lock it for 15 minutes, whichever page they came from."""
     now = int(time.time())
     with database() as db:
         db.execute("DELETE FROM login_failures WHERE occurred < %s", (now - 900,))
@@ -60,13 +74,9 @@ def authenticate(username, password):
         with database() as db:
             db.execute("INSERT INTO login_failures (username, occurred) VALUES (%s, %s)", (username, now))
         raise HTTPException(401, "Incorrect username or password.")
-    token = secrets.token_urlsafe(32)
     with database() as db:
-        db.execute("DELETE FROM sessions WHERE expires <= %s", (now,))
         db.execute("DELETE FROM login_failures WHERE username = %s", (username,))
-        db.execute("INSERT INTO sessions (token_hash, account_id, expires) VALUES (%s, %s, %s)",
-                   (token_hash(token), account["id"], now + SESSION_SECONDS))
-    return token, public_account(account)
+    return account
 
 
 def public_account(account):
@@ -92,19 +102,37 @@ def logout(token):
 
 
 # The visible history of a project's conversations: the Operator's, and each agent's direct chat.
-def add_message(project_id, role, text, note=None, agent_id="operator"):
+def add_message(project_id, role, text, note=None, agent_id="operator", chat_id=None, author_account_id=None):
+    """`chat_id` names the chat (features/chats) the message belongs to; most messages have none.
+    `author_account_id` is who sent a user message in a shared chat (features/workspaces/members)."""
     with database() as db:
-        row = db.execute("INSERT INTO messages (project_id, role, text, note, agent_id) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                         (project_id, role, text, note, agent_id)).fetchone()
+        row = db.execute("""INSERT INTO messages (project_id, role, text, note, agent_id, chat_id, author_account_id)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                         (project_id, role, text, note, agent_id, chat_id, author_account_id)).fetchone()
         return row["id"]
 
 
-def save_reply(message_id, text, note):
+def save_reply(message_id, text, note, blocks=None):
+    """`blocks` is a Claude Code reply's saved activity (features/claude_code/blocks.py); other
+    replies leave it unset."""
     with database() as db:
-        db.execute("UPDATE messages SET text = %s, note = %s WHERE id = %s", (text, note, message_id))
+        if blocks is None:
+            db.execute("UPDATE messages SET text = %s, note = %s WHERE id = %s", (text, note, message_id))
+        else:
+            db.execute("UPDATE messages SET text = %s, note = %s, blocks = %s WHERE id = %s", (text, note, Jsonb(blocks), message_id))
 
 
 def history(project_id, agent_id="operator"):
     with database() as db:
         rows = db.execute("SELECT id, role, text, note FROM messages WHERE project_id = %s AND agent_id = %s ORDER BY id", (project_id, agent_id)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def history_for_chat(chat_id):
+    """One chat's messages, oldest first, with `author` (the sender's username, or None for replies and
+    older messages). The caller has already checked the chat is the project's."""
+    with database() as db:
+        rows = db.execute("""SELECT m.id, m.role, m.text, m.note, m.blocks, a.username AS author FROM messages m
+                             LEFT JOIN accounts a ON a.id = m.author_account_id
+                             WHERE m.chat_id = %s ORDER BY m.id""", (chat_id,)).fetchall()
     return [dict(row) for row in rows]

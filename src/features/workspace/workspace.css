@@ -63,3 +63,20 @@
 }
 /* The shared .text-button colour is the accent, 4.4:1 here; ink with an underline reads at full contrast. */
 .workspace-account .text-button { color: var(--ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Teammates on a project card (owner only). */
+.teammates { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.teammates h4 { font-size: 14px; margin: 0; }
+.teammates-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.teammates-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.teammates-list strong { overflow-wrap: anywhere; }
+.teammates-you, .teammates-role, .teammates-loading { font-size: 12px; opacity: .78; }
+.teammates-role { margin-left: auto; }
+.teammates-list select { margin-left: auto; }
+.teammates select, .teammates-add input { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--background); color: var(--ink); }
+.teammates-add { display: flex; flex-direction: column; gap: 6px; }
+.teammates-add label { font-size: 13px; }
+.teammates-add-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.teammates-add-row input { flex: 1 1 140px; min-width: 0; }
+.teammates-add small { font-size: 12px; line-height: 1.5; }
+.teammates-notice { margin: 0; font-size: 13px; }

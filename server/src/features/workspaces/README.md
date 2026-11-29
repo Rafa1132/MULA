@@ -25,9 +25,24 @@ A **workspace** is what an account signs into; it holds **projects**. Each proje
 |---|---|
 | `service.py` | Workspace and project records, names, membership, profile provisioning |
 | `access.py` | `current_project`, the project-scoping dependency |
+| `members.py` | Teammates: roles, adding by username, removing |
 | `routes.py` | The endpoints above |
 | `tests/test_workspaces.py` | Naming and Untitled, membership (400/404), per-project memory and conversation, migration backfill |
+| `tests/test_members.py` | Adding, roles, owner-only rules, removing and leaving |
+
+## Teammates (`members.py`)
+
+- **Roles** (`project_members.role`, migration `0011_project_teammates`): `owner` (made the project; manages teammates), `editor` (may let Claude Code change the project: Allow / Deny, file-changing modes, Auto) and `member` (sees the project and its chats; talks to Claude in Plan only mode). `members.can_change(project)` is the check the Claude Code routes use.
+- **Adding** is by Mula username (the teammate signs up first); no invite links or emails. The owner can't be demoted or removed, and a teammate can leave. Removing someone ends their access on their next request, since every project request checks membership.
+- A shared project appears in the teammate's own project list (`GET /api/projects`), with their role.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/project/members` | `{ members: [{account_id, username, role, you}], role }`, owner first. Any teammate |
+| POST | `/api/project/members` | `{ username, role: editor\|member }` → 201. Owner only; unknown username 404, already on it 409 |
+| PATCH | `/api/project/members/{account_id}` | `{ role }`. Owner only; the owner's own role 409 |
+| DELETE | `/api/project/members/{account_id}` | 204. The owner removes anyone else; anyone may remove themself (leave) |
 
 ## Not yet
 
-Inviting teammates (a `member` row exists in the schema; there is no invite flow) and a GitHub connection per project. Both are shown as "Coming soon" on `/workspace`. Archiving a project (`archived_at`) has no endpoint yet.
+Running teammates' turns on their own computers with their own Claude login, with the project's files synced from Mula (Mula Connect, planned), and a GitHub connection per project ("Coming soon" on `/workspace`). Archiving a project (`archived_at`) has no endpoint yet.

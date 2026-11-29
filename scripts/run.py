@@ -129,15 +129,21 @@ def launch(name, command, cwd, ready, stack, children, timeout=90):
 def main():
     parser = argparse.ArgumentParser(description="Run Mula with one command.")
     parser.add_argument("--no-open", action="store_true", help="Do not open a browser")
+    parser.add_argument("--no-hermes", action="store_true",
+                        help="Do not start Hermes or Ollama. For MULA_CHAT_RUNTIME=claude-code: the Board, "
+                             "Forecasting and Customer Service need Hermes and will be unavailable.")
     args = parser.parse_args()
     env_file = ROOT / "server/.env.hermes"
-    required = [env_file, ROOT / "server/.venv/bin/python",
-                ROOT / ".runtime/hermes-source/.hermes/bin/hermes",
-                ROOT / "node_modules/next/dist/bin/next"]
+    required = [env_file, ROOT / "server/.venv/bin/python", ROOT / "node_modules/next/dist/bin/next"]
+    executables = ["node"]
+    if not args.no_hermes:
+        # Hermes and the local model it uses are only needed when something still runs on them.
+        required.append(ROOT / ".runtime/hermes-source/.hermes/bin/hermes")
+        executables.append("ollama")
     for path in required:
         if not path.exists():
             raise RuntimeError(f"Setup is missing: {path}. Follow server/README.md first.")
-    for executable in ("node", "ollama"):
+    for executable in executables:
         if shutil.which(executable) is None:
             raise RuntimeError(f"{executable} is not available in this Terminal's PATH.")
     # This launcher is for local development, so sign-up accepts any non-empty username and
@@ -148,15 +154,16 @@ def main():
     settings.update(os.environ)
     hermes = (settings.get("HERMES_BASE_URL") or "http://127.0.0.1:8642").rstrip("/")
     key = settings.get("HERMES_API_KEY")
-    if not key:
+    if not key and not args.no_hermes:
         raise RuntimeError("Hermes API key is missing. Follow server/README.md.")
     headers = {"Authorization": f"Bearer {key}"}
     LOGS.mkdir(parents=True, exist_ok=True)
     children = []
     try:
         with ExitStack() as stack:
-            launch("Ollama", ["ollama", "serve"], ROOT,
-                   lambda: responds("http://127.0.0.1:11434/api/tags"), stack, children)
+            if not args.no_hermes:
+                launch("Ollama", ["ollama", "serve"], ROOT,
+                       lambda: responds("http://127.0.0.1:11434/api/tags"), stack, children)
             ensure_database(settings.get("MULA_DATABASE_URL", ""))
             # The server starts before Hermes: Hermes connects to the server's agent tools
             # (/mcp) once at startup and stops trying after three failed attempts, which would
@@ -165,8 +172,11 @@ def main():
             launch("Server", [str(ROOT / "server/.venv/bin/python"), "-m", "uvicorn", "src.main:app",
                    "--host", "127.0.0.1", "--port", "8000", "--env-file", str(env_file)],
                    ROOT / "server", server_ready, stack, children)
-            launch("Hermes", ["bash", str(ROOT / "server/scripts/start_hermes.sh")], ROOT,
-                   lambda: responds(f"{hermes}/v1/capabilities", headers=headers), stack, children)
+            if args.no_hermes:
+                print("Hermes and Ollama are not started (--no-hermes): the Board, Forecasting and Customer Service are unavailable.", flush=True)
+            else:
+                launch("Hermes", ["bash", str(ROOT / "server/scripts/start_hermes.sh")], ROOT,
+                       lambda: responds(f"{hermes}/v1/capabilities", headers=headers), stack, children)
             launch("Client", ["node", str(ROOT / "node_modules/next/dist/bin/next"),
                    "dev", "--hostname", "127.0.0.1", "--port", "3000"], ROOT,
                    lambda: responds("http://127.0.0.1:3000/") and

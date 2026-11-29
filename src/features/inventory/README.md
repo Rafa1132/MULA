@@ -1,5 +1,7 @@
 # Inventory (client)
 
+> **Claude Code mode** (`MULA_CHAT_RUNTIME=claude-code`): the Inventory route shows `WorkspaceInventoryPage` from `features/workspaces` instead: the ICM workspaces saved in your Mula account, with Add to this project, Download .zip and Upload .zip. Everything below describes the Hermes-mode page, which is unchanged. In Claude Code mode the CLI cards and the WhatsApp card are not shown; their APIs stay.
+
 The **Inventory** page (`/projects/<id>/inventory`, and `/inventory` for the first project). It is the one list of everything a project (a *workspace*) owns or has installed, and the only source the **Add agent** form in My agents (`features/team`) picks from.
 
 ## What it lists

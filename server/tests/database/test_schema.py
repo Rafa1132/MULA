@@ -15,11 +15,11 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
             version = db.execute("SELECT version_num FROM alembic_version").fetchall()
             tables = {row["table_name"] for row in db.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (self.schema,))}
-        self.assertEqual([row["version_num"] for row in version], ["0006_customer_service"])
+        self.assertEqual([row["version_num"] for row in version], ["0014_mcp_oauth"])
         self.assertTrue({"accounts", "sessions", "messages", "login_failures", "agent_settings", "agent_map_positions",
                          "forecast_runs", "agent_tickets", "agent_requests", "workspaces", "workspace_members",
                          "projects", "project_members", "onboarding", "orchestrator_messages",
-                         "assistant_tickets", "project_proposals", "agent_links", "client_keys"} <= tables)
+                         "assistant_tickets", "project_proposals", "agent_links", "client_keys", "chats"} <= tables)
 
     def test_saved_delegations_become_links(self):
         """0005 copies each project's Operator delegation into its link to Forecasting."""
@@ -38,6 +38,41 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         # A project that never chose keeps the default from the agent file: no row.
         self.assertEqual([tuple(row.values()) for row in links], [("p1", "operator", "forecasting", "auto")])
         self.assertEqual(toolsets, [])
+
+    def test_existing_operator_history_becomes_one_chat_per_project(self):
+        """0007 gives each project's Operator messages a chat; other agents' messages stay chatless."""
+        database.downgrade(database.DATABASE_URL, self.schema, "0006_customer_service")
+        with database.database() as db:
+            db.execute("INSERT INTO accounts (id, username, salt, password_hash, conversation_id) VALUES ('a1', 'one', 's', 'h', 'c1')")
+            db.execute("INSERT INTO workspaces (id, owner_account_id) VALUES ('w1', 'a1')")
+            for project in ("p1", "p2", "p3"):
+                db.execute("INSERT INTO projects (id, workspace_id, conversation_id) VALUES (%s, 'w1', %s)", (project, "c-" + project))
+            for project, role, text, agent in (("p1", "user", "  Plan   my\nday  ", "operator"), ("p1", "assistant", "Sure", "operator"),
+                                               ("p1", "user", "Ask about sales", "forecasting"), ("p2", "assistant", "Hello", "operator")):
+                db.execute("INSERT INTO messages (project_id, role, text, agent_id) VALUES (%s, %s, %s, %s)", (project, role, text, agent))
+        database.migrate()
+        with database.database() as db:
+            chats = db.execute("SELECT project_id, title FROM chats ORDER BY project_id").fetchall()
+            linked = db.execute("SELECT project_id, agent_id, chat_id IS NOT NULL AS has_chat FROM messages ORDER BY id").fetchall()
+        # p2 has no user message to title it by, p3 has no messages and so no chat.
+        self.assertEqual([tuple(row.values()) for row in chats], [("p1", "Plan my day"), ("p2", "Chat")])
+        self.assertEqual([tuple(row.values()) for row in linked], [("p1", "operator", True), ("p1", "operator", True),
+                                                                    ("p1", "forecasting", False), ("p2", "operator", True)])
+        database.downgrade(database.DATABASE_URL, self.schema, "0006_customer_service")
+        with database.database() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM messages").fetchone()["n"], 4)
+
+    def test_claude_session_columns_are_nullable_and_removable(self):
+        with database.database() as db:
+            columns = {(row["table_name"], row["column_name"]): row["is_nullable"] for row in db.execute(
+                "SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = %s", (self.schema,))}
+        for key in (("chats", "claude_session_id"), ("messages", "blocks"), ("projects", "working_dir")):
+            self.assertEqual(columns[key], "YES", key)
+        database.downgrade(database.DATABASE_URL, self.schema, "0007_chats")
+        with database.database() as db:
+            left = {(row["table_name"], row["column_name"]) for row in db.execute(
+                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = %s", (self.schema,))}
+        self.assertFalse({("chats", "claude_session_id"), ("messages", "blocks"), ("projects", "working_dir")} & left)
 
     def test_foreign_keys_and_identity_columns(self):
         with database.database() as db:

@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { Icon } from "@/common/components";
 import { projectPath } from "@/common/services/project";
 import type { Project } from "../services/projects";
+import TeammatesPanel from "./TeammatesPanel";
 
 type Props = {
   project: Project;
@@ -12,9 +13,13 @@ type Props = {
   onRename: (project: Project, name: string) => Promise<string>;
 };
 
-/** One project: its name (the link to open it), rename for owners, and the GitHub placeholder. */
+/** One project: its name (the link to open it), rename and teammates for owners, and the GitHub placeholder. */
 export default function ProjectCard({ project, busy, onRename }: Props) {
   const [renaming, setRenaming] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const teammatesButton = useRef<HTMLButtonElement>(null);
+  // Set when the teammates panel closes, so focus goes back to its button once that is shown again.
+  const returnToTeammates = useRef(false);
   const [name, setName] = useState(project.name ?? "");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -32,6 +37,12 @@ export default function ProjectCard({ project, busy, onRename }: Props) {
     returnFocus.current = false;
     renameButton.current?.focus();
   }, [renaming, busy]);
+
+  useEffect(() => {
+    if (sharing || !returnToTeammates.current) return;
+    returnToTeammates.current = false;
+    teammatesButton.current?.focus();
+  }, [sharing]);
 
   function close() {
     setRenaming(false);
@@ -69,11 +80,15 @@ export default function ProjectCard({ project, busy, onRename }: Props) {
       </div>
     </form>}
     {!renaming && project.description && <p className="project-card-description">{project.description}</p>}
-    <p className="project-card-meta">Created {new Date(project.created_at).toLocaleDateString()}{project.role === "member" && " · Shared with you"}</p>
-    {!renaming && <div className="project-card-actions">
+    <p className="project-card-meta">Created {new Date(project.created_at).toLocaleDateString()}{project.role !== "owner" && ` · Shared with you as ${project.role}`}</p>
+    {sharing && <TeammatesPanel projectId={project.id} projectName={project.display_name}
+      onClose={() => { returnToTeammates.current = true; setSharing(false); }} />}
+    {!renaming && !sharing && <div className="project-card-actions">
       <a className="account-submit project-open" href={projectPath(project.id)} aria-label={`Open ${project.display_name}`}>Open</a>
       {project.role === "owner" && <button ref={renameButton} type="button" className="account-toggle" onClick={() => setRenaming(true)} disabled={busy}
         aria-label={`Rename ${project.display_name}`}>Rename</button>}
+      {project.role === "owner" && <button ref={teammatesButton} type="button" className="account-toggle" onClick={() => setSharing(true)} disabled={busy}
+        aria-label={`Teammates on ${project.display_name}`}>Teammates</button>}
       {/* Placeholder only: connecting a GitHub repository per project is not built yet. */}
       <button type="button" className="coming-soon" aria-disabled="true" aria-label={`Connect GitHub to ${project.display_name}: coming soon`}>
         GitHub <span className="coming-soon-badge">Coming soon</span>

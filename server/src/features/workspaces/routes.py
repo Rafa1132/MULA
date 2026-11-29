@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth import accounts
-from . import service
+from . import members, service
 from .access import current_project
 
 router = APIRouter(prefix="/api")
@@ -44,3 +44,38 @@ def rename_project(project_id: str, request: ProjectRequest, account: dict = Dep
 def project(project: dict = Depends(current_project)):
     """The project this request is for (from the X-Mula-Project header)."""
     return {"id": project["id"], "name": project["name"], "display_name": project["display_name"], "role": project["role"]}
+
+
+class NewMember(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    username: str = Field(min_length=1, max_length=members.MAX_USERNAME * 2)
+    role: str = Field(max_length=20)
+
+
+class RoleChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    role: str = Field(max_length=20)
+
+
+# Account ids are uuid4 text (features/auth); checked so a bad id is a 422, not a lookup.
+ACCOUNT_ID = r"^[0-9a-f-]{36}$"
+
+
+@router.get("/project/members")
+def list_members(project: dict = Depends(current_project)):
+    return {"members": members.list_members(project), "role": project["role"]}
+
+
+@router.post("/project/members", status_code=201)
+def add_member(request: NewMember, project: dict = Depends(current_project)):
+    return members.add_member(project, request.username, request.role)
+
+
+@router.patch("/project/members/{account_id}")
+def change_role(request: RoleChange, account_id: str = Path(pattern=ACCOUNT_ID), project: dict = Depends(current_project)):
+    return members.change_role(project, account_id, request.role)
+
+
+@router.delete("/project/members/{account_id}", status_code=204)
+def remove_member(account_id: str = Path(pattern=ACCOUNT_ID), project: dict = Depends(current_project)):
+    members.remove_member(project, account_id)

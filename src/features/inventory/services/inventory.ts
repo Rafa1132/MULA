@@ -11,6 +11,7 @@ import type { InventoryFilter, InventoryItem, InventoryStatus, InventoryType, Si
 import { projectFetch, projectPath } from "../../../common/services/project.ts";
 import { toolInfo, toolsetInfo } from "../../team/services/tools.ts";
 import type { WhatsAppStatus } from "./whatsapp.ts";
+import type { CliBackend, CliState } from "../../cli-runs/types.ts";
 
 // The parts of a /api/team agent the inventory reads. Kept local so this feature doesn't depend on
 // the whole team Agent type.
@@ -39,8 +40,20 @@ export const TYPE_LABELS: Record<InventoryType, string> = { tool: "Tools", skill
 export const WHATSAPP_ITEM = "connector:whatsapp";
 export const KNOWLEDGE_ITEM = "knowledge:base";
 
-/** What listInventory read besides /api/team. null means that read failed. */
-export type ChannelState = { whatsapp: WhatsAppStatus | null; knowledgeEntries: number | null };
+/** The CLI backends that get a connector card. The generic command is a task-form option only. */
+export const CLI_CONNECTORS = ["claude-code", "codex"] as const;
+export function cliItemId(name: string) {
+  return `connector:${name}`;
+}
+export function isCliItem(id: string) {
+  return CLI_CONNECTORS.some((name) => cliItemId(name) === id);
+}
+
+/**
+ * What listInventory read besides /api/team. null means that read failed. `cli` is left out by
+ * callers that don't show the CLI connectors; null means the backend list couldn't be read.
+ */
+export type ChannelState = { whatsapp: WhatsAppStatus | null; knowledgeEntries: number | null; cli?: CliBackend[] | null };
 export const STATUS_ORDER: InventoryStatus[] = ["installed", "connected", "needs_setup", "error"];
 export const STATUS_LABELS: Record<InventoryStatus, string> = { installed: "Installed", connected: "Connected", needs_setup: "Needs setup", error: "Error" };
 export const SOURCE_LABELS: Record<InventoryItem["source"], string> = { "built-in": "Built-in", marketplace: "Marketplace", custom: "Custom" };
@@ -189,9 +202,45 @@ function knowledgeItem(entries: number | null, workspaceId: string): InventoryIt
   return item(workspaceId, { ...fields, status: "installed", description });
 }
 
-/** The WhatsApp connection and the knowledge base as inventory items. Pure, so it can be tested. */
+const CLI_DESCRIPTIONS: Record<string, string> = {
+  "claude-code": "Runs one task at a time in its own folder, read-only unless you approve writing. Uses your own Claude login.",
+  codex: "Runs one task at a time in its own folder, read-only unless you approve writing. Uses your own Codex login.",
+};
+const CLI_LABELS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex CLI" };
+
+// installed = on this computer; connected = installed and logged in.
+const CLI_STATUS: Record<CliState, InventoryStatus> = { needs_setup: "needs_setup", installed: "installed", logged_in: "connected", error: "error" };
+
+function cliItem(name: string, backend: CliBackend | undefined, readFailed: boolean, workspaceId: string): InventoryItem {
+  const fields = {
+    id: cliItemId(name), name: CLI_LABELS[name] ?? name, type: "connector" as const, source: "built-in" as const,
+    description: CLI_DESCRIPTIONS[name] ?? "Runs one task at a time in its own folder.",
+    // An approved write run can change files, so agents that use this need the owner's approval.
+    sideEffects: ["changes_data" as const],
+  };
+  if (!backend) {
+    let setupHint = "This server doesn't list this CLI.";
+    if (readFailed) setupHint = "Mula couldn't read the CLI status. Reload the page to try again.";
+    return item(workspaceId, { ...fields, status: "error", setupHint });
+  }
+  let setupHint = "";
+  if (!backend.ready) {
+    setupHint = backend.detail;
+    if (backend.command) setupHint = `${backend.detail} Run: ${backend.command}`;
+  }
+  return item(workspaceId, { ...fields, status: CLI_STATUS[backend.state], setupHint });
+}
+
+/** One connector card per CLI in CLI_CONNECTORS. Pure, so it can be tested. */
+export function cliItems(backends: CliBackend[] | null, workspaceId: string): InventoryItem[] {
+  return CLI_CONNECTORS.map((name) => cliItem(name, backends?.find((backend) => backend.name === name), backends === null, workspaceId));
+}
+
+/** The WhatsApp connection, the knowledge base and (when read) the CLI connectors as inventory items. Pure, so it can be tested. */
 export function channelItems(state: ChannelState, workspaceId: string): InventoryItem[] {
-  return [whatsappItem(state.whatsapp, workspaceId), knowledgeItem(state.knowledgeEntries, workspaceId)];
+  const items = [whatsappItem(state.whatsapp, workspaceId), knowledgeItem(state.knowledgeEntries, workspaceId)];
+  if (state.cli !== undefined) items.push(...cliItems(state.cli, workspaceId));
+  return items;
 }
 
 /**
@@ -273,10 +322,12 @@ async function readChannels(signal?: AbortSignal): Promise<ChannelState> {
       return null;
     }
   }
-  const [whatsapp, knowledge] = await Promise.all([read("/api/channels/whatsapp"), read("/api/knowledge")]);
+  const [whatsapp, knowledge, cli] = await Promise.all([read("/api/channels/whatsapp"), read("/api/knowledge"), read("/api/cli/backends")]);
   let knowledgeEntries: number | null = null;
   if (knowledge && Array.isArray(knowledge.entries)) knowledgeEntries = knowledge.entries.length;
   let status: WhatsAppStatus | null = null;
   if (whatsapp && typeof whatsapp.connected === "boolean") status = whatsapp;
-  return { whatsapp: status, knowledgeEntries };
+  let backends: CliBackend[] | null = null;
+  if (cli && Array.isArray(cli.backends)) backends = cli.backends;
+  return { whatsapp: status, knowledgeEntries, cli: backends };
 }

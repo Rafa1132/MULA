@@ -128,7 +128,9 @@ async function main() {
   // LARAS_BACKEND_URL is where the frontend's proxy sends /api calls (common/services/server-proxy.ts).
   // Set only for this process, so no file in the repo changes.
   const child = spawn(process.execPath, [nextBin, "dev", "--hostname", "127.0.0.1", "--port", "3000"], {
-    cwd: projectDir, env: { ...process.env, LARAS_BACKEND_URL: remoteUrl }, stdio: ["ignore", "pipe", "pipe"],
+    // MULA_LOCAL_CONNECT: this web app runs on this computer, so it may start Mula Connect here
+    // ("Connect this computer", features/connect/server/local-helper.ts).
+    cwd: projectDir, env: { ...process.env, LARAS_BACKEND_URL: remoteUrl, MULA_LOCAL_CONNECT: "true" }, stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.pipe(log);
   child.stderr.pipe(log);

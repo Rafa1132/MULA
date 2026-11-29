@@ -1,0 +1,40 @@
+# Mula Connect
+
+In a project whose owner turns Connect on, each Claude Code turn runs on the **sender's own computer**, with their own Claude login, on a synced copy of the project's files. The Mula server stays the shared place: accounts, projects, chats (live for everyone, `chats/live.py`) and the **master copy of the files** (the project's working folder, `claude_code/service.working_folder`).
+
+## Pieces
+
+- `keys.py`: **device keys** (`mula_connect_…`), made in Settings, shown once, stored as a SHA-256 hash. At most 10 active per person; revocable. A key acts as its account for the helper's routes only, never for the web app.
+- `files.py`: the master copy's **manifest** (path, size, sha256 and a `version` hashed over all of them) and **batch changes** applied only against the current version (409 if anyone changed the files since). Relative paths only; no `..`, no symbolic links (never followed, never synced); `.git`, `node_modules` and similar folders are skipped; 5 MB per file, 5,000 files, 10 MB per batch. Writes are atomic (temporary file, then rename).
+- `lease.py`: **one change at a time per project**. A turn that may change files (any mode but Plan only) leases the project to its **job**; a second sender gets 409 ("owner is changing this project's files…"), checked before anything is saved. The helper's activity renews it, and renewing takes a lapsed lease back if nobody else took it; it expires after 120 s without. Because it belongs to the job, an older job of the same person and chat ending late can't free it.
+- `jobs.py`: a turn becomes a **job** for the sender's helper and a `RemoteTurn` on the server, which looks like `runner.Turn` (events, decide, interrupt, release, cancel) and sits in `runner.LIVE`, so "still answering", interrupt, Allow / Deny and the kill switch work unchanged. Events from the helper are checked field by field before they reach the chat. The chat is busy until the reply ends; the job (and its lease) lasts until the helper calls finish, after uploading the files. A job is handed only to a helper whose poll is still connected (a helper that quit mid-poll would otherwise swallow it). A job nobody picks up in 30 s, or whose helper goes silent for 90 s, fails with a message in the chat. In memory: one server process.
+- `sessions.py`: Claude's **session file** for each chat, uploaded after every turn and handed to the next computer to resume. A chat that last ran on the server offers the server's own session file.
+- `projects.py`: the owner's switch (`projects.connect_enabled`).
+
+## Routes
+
+Signed in (web app): `GET/POST /api/connect/keys`, `DELETE /api/connect/keys/{id}`, `GET/PATCH /api/project/connect` (PATCH: owner only).
+
+Device key (`Authorization: Bearer …`, project in `X-Mula-Project`, membership and the switch checked every time): `GET /api/connect/me`, `GET /api/connect/jobs` (long-poll), `POST /api/connect/jobs/{id}/events`, `GET /api/connect/jobs/{id}/commands` (long-poll: answer, interrupt, stop), `POST /api/connect/jobs/{id}/finish`, `GET /api/connect/files/manifest`, `GET /api/connect/files/content?path=`, `POST /api/connect/files/changes` (only during your own turn, holding the lease), `GET/PUT /api/connect/sessions/{chat}` (PUT only by the turn that ran).
+
+## Rules
+
+- A turn goes to the **sender's** helper. If it isn't running, the send is refused before anything is saved ("Open Mula Connect on your computer to send"). It never runs on someone else's machine.
+- Only the **sender** answers Allow / Deny on their turn: it's their computer.
+- Members still talk in Plan only; Plan only turns take no lease and upload nothing.
+
+## The helper
+
+`server/scripts/mula_connect.py` (stdlib + httpx). It reads `MULA_CONNECT_KEY` and `MULA_URL` from its environment (never arguments) and keeps each project's mirror in `~/MulaConnect/projects/<id>/files` (`MULA_CONNECT_HOME`). For each job: pull what differs, restore the chat's session (if it can't, start fresh with a note), run `claude` through the same `runner.Turn` as the server, stream events in small batches, upload what changed, save the session, then send the result and finish. Up to 4 turns at once (different chats). A revoked key stops it.
+
+## Tests
+
+`tests/test_connect.py` (keys, switch, files, lease, a whole remote turn over HTTP on one event loop) and `tests/test_helper.py` (the real helper against the app, with the stand-in `claude`). No network, model or login.
+
+## Tried live (2026-11-29)
+
+Two helpers with separate folders on one Mac, real Claude Code: the owner's turn wrote a file on helper A; the teammate's next turn in the same chat ran on helper B, resumed the conversation (quoted the first message exactly), edited the file and uploaded it; helper A's next turn pulled that edit. Also: only the sender could answer a prompt; the lease, offline and revoked-key refusals; a helper killed mid-poll didn't take the next job. Both helpers shared one Claude login, so separate logins on separate computers are still untried.
+
+## Not yet
+
+Large binary projects sync whole files; there is no partial or resumable upload.
