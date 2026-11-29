@@ -1,13 +1,7 @@
-# Public HTTPS in front of Mula on the VPS (docker-compose.vps.yml, profile "public").
-# Caddy gets and renews the certificates on its own. Two addresses:
-#
-# - MULA_PUBLIC_HOST: the backend. The API (for web apps that people run on their own computers and
-#   point at the VPS), the health check, and the workspace MCP server with its OAuth sign-in. Any other
-#   path is sent on to the web app's address. The runtime's tool endpoint (/mcp) is refused and stays
-#   on the VPS's loopback.
-# - MULA_WEB_HOST: the web app (landing page, sign-up, the app itself), every path. It has its own
-#   address because its /api/* routes are its own (they forward to the backend under other paths, such
-#   as /api/chat), so they can't share the backend's /api/*.
+# Public HTTPS in front of the VPS backend (docker-compose.vps.yml, profile "public").
+# Caddy gets and renews the certificate on its own. Only the frontend's API and the health check are
+# passed on, plus the workspace MCP server for coding agents; the runtime's tool endpoint (/mcp) and
+# everything else stay on the VPS's loopback.
 {$MULA_PUBLIC_HOST} {
 	encode gzip
 
@@ -22,32 +16,9 @@
 		reverse_proxy 127.0.0.1:8000
 	}
 
-	# Mula's runtime tools; only the backend's own runtime may call them.
-	@runtime path /mcp /mcp/*
-	handle @runtime {
+	handle {
 		respond "Not found" 404
 	}
-
-	# Everything else (the landing page, a sign-up link) lives at the web app's address.
-	handle {
-		redir https://{$MULA_WEB_HOST}{uri} 302
-	}
-
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		-Server
-	}
-}
-
-{$MULA_WEB_HOST} {
-	encode gzip
-
-	# The web app's own proxy bounds uploads at 5 MB (common/services/server-proxy.ts).
-	request_body {
-		max_size 6MB
-	}
-	reverse_proxy 127.0.0.1:3000
 
 	header {
 		Strict-Transport-Security "max-age=31536000"
