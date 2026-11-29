@@ -80,7 +80,23 @@ def write_text(root: Path, raw: str, content: str, limit: int) -> None:
 
 
 def delete_file(root: Path, raw: str) -> None:
-    existing_file(root, raw).unlink()
+    """Deletes the file, then any folders that are left empty, up to (not including) `root`.
+
+    An empty folder still counts in a workspace: an empty stages/01-old/ is a stage without a
+    contract, and the agent has no tool to remove folders. rmdir only removes an empty folder."""
+    target = existing_file(root, raw)
+    target.unlink()
+    remove_empty_folders(root, target.parent)
+
+
+def remove_empty_folders(root: Path, folder: Path) -> None:
+    top = root.resolve()
+    current = folder
+    while current.resolve() != top and top in current.resolve().parents:
+        if current.is_symlink() or any(current.iterdir()):
+            return
+        current.rmdir()
+        current = current.parent
 
 
 def list_files(root: Path) -> list[str]:

@@ -175,6 +175,22 @@ class BuildTests(McpCase):
         self.assertFalse((self.folder / ".claude/skills/new-flow/shared/voice.md").exists())
         self.assertIn("already exists", self.refused("create_workspace", name="new-flow"))
 
+    def test_deleting_a_stages_last_file_removes_the_empty_stage(self):
+        # Renaming a stage is write-new then delete-old; an empty old folder would still count as a stage.
+        self.ok("create_workspace", name="new-flow")
+        workspace = self.folder / ".claude/skills/new-flow"
+        self.ok("write_workspace_file", workspace="new-flow", path="stages/01-old/references/a.md", content="x")
+        self.ok("write_workspace_file", workspace="new-flow", path="stages/01-old/CONTEXT.md", content="x")
+        self.ok("write_workspace_file", workspace="new-flow", path="shared/keep.md", content="x")
+        self.ok("delete_workspace_file", workspace="new-flow", path="stages/01-old/references/a.md")
+        self.assertTrue((workspace / "stages/01-old").is_dir(), "a folder that still holds a file stays")
+        deleted = self.ok("delete_workspace_file", workspace="new-flow", path="stages/01-old/CONTEXT.md")
+        self.assertFalse((workspace / "stages").exists(), "empty folders go, all the way up")
+        self.assertNotIn("missing-contract", [issue["check"] for issue in deleted["issues"]])
+        self.assertTrue((workspace / "shared/keep.md").is_file())
+        self.ok("delete_workspace_file", workspace="new-flow", path="shared/keep.md")
+        self.assertTrue((workspace / "SKILL.md").is_file(), "the workspace folder itself is never removed")
+
     def test_files_are_capped(self):
         self.ok("create_workspace", name="new-flow")
         big = "x" * (files.MAX_WORKSPACE_FILE_BYTES + 1)
