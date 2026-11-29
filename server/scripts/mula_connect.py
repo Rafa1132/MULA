@@ -288,11 +288,14 @@ class Helper:
     async def restore_session(self, project_id: str, chat_id: str, session_id: str, folder: Path) -> tuple[bool, bool]:
         """Puts the chat's session where this computer's Claude Code looks. Returns (restored, moved):
         moved when it last ran in another folder, so Claude is told where the files are now."""
+        target = session_file(folder, session_id)
         try:
             response = await self.call("GET", f"/api/connect/sessions/{chat_id}", project_id)
         except MulaError:
-            return False, False
-        target = session_file(folder, session_id)
+            # Mula has no copy (for example, the server lost it in a restart), but this computer
+            # still has its own from an earlier turn: resume that one. Starting it as a new session
+            # instead would fail, because Claude Code refuses an id that already has a file.
+            return target.is_file(), False
         write_atomically(target, with_cwd(response.content, folder))
         previous = first_cwd(response.content)
         return True, previous is not None and previous != str(folder)

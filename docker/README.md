@@ -32,6 +32,8 @@ Don't run `./run.sh` and the Docker app at the same time: both use port 3000.
   first start. After changing `server/hermes/revision.txt`, remove it so the new Hermes is used:
   `docker compose --profile app down && docker volume rm mula_mula-hermes`.
 - `mula-workspaces`: each project's memory store and notes vault.
+- `mula-connect-sessions`: Mula Connect's copy of each chat's Claude session, so the next turn (on any
+  teammate's computer) remembers the chat after the api container is rebuilt.
 
 Secrets are read at run time from `server/.env.hermes`; no image contains them.
 

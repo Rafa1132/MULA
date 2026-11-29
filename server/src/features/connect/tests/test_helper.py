@@ -74,6 +74,36 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(mula_connect.first_cwd(data), "/Users/sari/MulaConnect/p/files", "where it last ran, to tell Claude it moved")
 
 
+class RestoreSessionTests(unittest.IsolatedAsyncioTestCase):
+    """Mula has no copy of the chat's session (a server restart lost it)."""
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        home_patch = patch.object(Path, "home", lambda: self.root / "home")
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
+        self.helper = mula_connect.Helper(httpx.AsyncClient(), self.root / "connect-home")
+        self.addAsyncCleanup(self.helper.close)
+
+        async def no_saved_session(*args, **kwargs):
+            raise mula_connect.MulaError("There is no saved session for this chat yet.", 404)
+
+        self.helper.call = no_saved_session
+        self.folder = self.root / "files"
+
+    async def test_this_computers_own_copy_is_resumed(self):
+        local = mula_connect.session_file(self.folder, "s-1")
+        local.parent.mkdir(parents=True)
+        local.write_text('{"type": "user"}\n')
+        self.assertEqual(await self.helper.restore_session("p", "c", "s-1", self.folder), (True, False))
+        self.assertEqual(local.read_text(), '{"type": "user"}\n', "left as it was")
+
+    async def test_without_any_copy_the_turn_starts_fresh(self):
+        self.assertEqual(await self.helper.restore_session("p", "c", "s-1", self.folder), (False, False))
+
+
 class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir),
