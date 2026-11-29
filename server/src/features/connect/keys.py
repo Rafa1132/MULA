@@ -20,6 +20,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from ...common.database import database
+from . import linking
 
 KEY_PREFIX = "mula_connect_"
 AGENT_KEY_PREFIX = "mula_agent_"
@@ -63,7 +64,8 @@ def list_keys(account_id: str) -> list[dict]:
     return [public_key(row) for row in rows]
 
 
-def insert_key(account_id: str, label: str, purpose: str, project_id: str | None, limit: int, full: str) -> tuple[dict, str]:
+def insert_key(account_id: str, label: str, purpose: str, project_id: str | None, limit: int, full: str,
+               agent: str | None = None) -> tuple[dict, str]:
     """Stores a new key's hash, unless the person already has `limit` active keys of this kind
     (for this project, for an agent key). Returns (what the page shows, the key, shown this once)."""
     prefix = KEY_PREFIX
@@ -78,9 +80,9 @@ def insert_key(account_id: str, label: str, purpose: str, project_id: str | None
                             (account_id, purpose, project_id)).fetchone()["active"]
         if active >= limit:
             raise HTTPException(409, full)
-        row = db.execute("""INSERT INTO connect_keys (id, account_id, key_hash, label, purpose, project_id)
-                            VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
-                         (str(uuid4()), account_id, key_hash(key), label, purpose, project_id)).fetchone()
+        row = db.execute("""INSERT INTO connect_keys (id, account_id, key_hash, label, purpose, project_id, agent)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+                         (str(uuid4()), account_id, key_hash(key), label, purpose, project_id, agent)).fetchone()
     return public_key(row), key
 
 
@@ -115,8 +117,15 @@ def list_agent_keys(account_id: str, project_id: str) -> list[dict]:
 
 
 def create_agent_key(account_id: str, project_id: str, label: str) -> tuple[dict, str]:
-    return insert_key(account_id, clean_label(label), AGENT, project_id, MAX_AGENT_KEYS,
-                      f"You already have {MAX_AGENT_KEYS} coding agents connected to this project. Disconnect one first.")
+    """A connection for an MCP client. One for Claude or ChatGPT (from the app's name) is refused until
+    that agent is linked to the account (linking.py), and remembers its agent so its tools stop if the
+    link is removed. Any other app's key needs no particular agent."""
+    label = clean_label(label)
+    agent = linking.agent_for_client(label)
+    if agent is not None and not linking.is_linked(account_id, agent):
+        raise HTTPException(409, linking.not_linked_reason(agent))
+    return insert_key(account_id, label, AGENT, project_id, MAX_AGENT_KEYS,
+                      f"You already have {MAX_AGENT_KEYS} coding agents connected to this project. Disconnect one first.", agent)
 
 
 def revoke_agent_key(account_id: str, project_id: str, key_id: str) -> dict:
@@ -139,7 +148,7 @@ def resolve_key(authorization: str | None, allow_agent: bool = False) -> dict:
         raise refused
     digest = key_hash(key)
     with database() as db:
-        row = db.execute("""SELECT k.id, k.key_hash, k.revoked_at, k.purpose, k.project_id, a.id AS account_id, a.username
+        row = db.execute("""SELECT k.id, k.key_hash, k.revoked_at, k.purpose, k.project_id, k.agent, a.id AS account_id, a.username
                             FROM connect_keys k JOIN accounts a ON a.id = k.account_id WHERE k.key_hash = %s""", (digest,)).fetchone()
         # The lookup is by hash; compare again in constant time so timing never confirms a near miss.
         if row is None or not hmac.compare_digest(row["key_hash"], digest) or row["revoked_at"] is not None:
@@ -148,4 +157,4 @@ def resolve_key(authorization: str | None, allow_agent: bool = False) -> dict:
             raise refused
         db.execute("UPDATE connect_keys SET last_used = now() WHERE id = %s", (row["id"],))
     return {"key_id": row["id"], "id": row["account_id"], "username": row["username"], "purpose": row["purpose"],
-            "project_id": row["project_id"]}
+            "project_id": row["project_id"], "agent": row["agent"]}

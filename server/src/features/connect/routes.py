@@ -21,7 +21,7 @@ from ..chats.routes import CHAT_ID
 from ..claude_code import service as claude_service
 from ..workspaces import service as workspaces
 from ..workspaces.access import HEADER, current_project
-from . import agents, files, jobs, keys, projects, sessions
+from . import agents, files, jobs, keys, linking, projects, sessions
 
 router = APIRouter(prefix="/api")
 
@@ -46,6 +46,14 @@ class ConnectSwitch(BaseModel):
 class AgentChoice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     agent: str = Field(max_length=20)
+
+
+class IdentityReport(BaseModel):
+    """Which Claude and ChatGPT logins the helper's computer is signed in to; checked further in
+    linking.checked_report."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    claude: dict | None = None
+    codex: dict | None = None
 
 
 class EventBatch(BaseModel):
@@ -98,6 +106,26 @@ def coding_agent(project: dict = Depends(current_project)):
 @router.put("/project/coding-agent")
 def choose_coding_agent(request: AgentChoice, project: dict = Depends(current_project)):
     return agents.choose(project, request.agent)
+
+
+@router.get("/me/linked-agents")
+def linked_agents(account: dict = Depends(accounts.current_account)):
+    """Settings → Coding agents: your linked Claude and ChatGPT logins."""
+    return linking.view(account["id"], jobs.is_online(account["id"]))
+
+
+@router.post("/me/linked-agents/{agent}")
+def link_agent(agent: str = Path(max_length=20), account: dict = Depends(accounts.current_account)):
+    """Links the login your Mula Connect helper reports for this agent (Claude or ChatGPT)."""
+    helper = jobs.helper_for(account["id"])
+    linking.link(account["id"], agent, jobs.is_online(account["id"]), helper.identities)
+    return linking.view(account["id"], jobs.is_online(account["id"]))
+
+
+@router.delete("/me/linked-agents/{agent}")
+def unlink_agent(agent: str = Path(max_length=20), account: dict = Depends(accounts.current_account)):
+    linking.unlink(account["id"], agent)
+    return linking.view(account["id"], jobs.is_online(account["id"]))
 
 
 # --- the helper ----------------------------------------------------------------------------------
@@ -245,4 +273,12 @@ async def put_session(chat_id: str, request: Request, project: dict = Depends(de
     if not any(turn.account_id == project["account_id"] and turn.chat_id == chat_id for turn in jobs.JOBS.values()):
         raise HTTPException(409, "A chat's session can only be uploaded by the turn that ran it.")
     sessions.save(project["id"], chat_id, await capped_body(request, sessions.MAX_SESSION_BYTES))
+    return Response(status_code=204)
+
+
+@router.post("/connect/identities", status_code=204)
+def report_identities(request: IdentityReport, account: dict = Depends(device)):
+    """The helper says which Claude and ChatGPT logins its computer is signed in to: fingerprints and
+    masked labels only (connect/identities.py), never an email or a token."""
+    jobs.helper_for(account["id"]).identities = linking.checked_report(request.model_dump())
     return Response(status_code=204)

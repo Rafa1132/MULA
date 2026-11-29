@@ -29,3 +29,9 @@
 .agent-choice[aria-pressed="true"] { border-color: currentColor; }
 .agent-choice:disabled { cursor: not-allowed; opacity: .55; }
 .agent-choice span, .agent-choice small { font-size: 12px; }
+.linked-agents { display: grid; gap: 8px; }
+.linked-agents p { margin: 0; font-size: 13px; }
+.linked-agents-offline { color: var(--muted, #6b6b6b); }
+.linked-agents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.linked-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.linked-agents li span { font-size: 13px; color: var(--muted, #6b6b6b); }

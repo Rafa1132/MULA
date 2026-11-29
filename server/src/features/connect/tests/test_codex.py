@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from src.features.connect import codex, jobs
 from src.features.connect.tests.test_connect import ConnectCase
+from tests.support.linked_agents import FINGERPRINTS, LABELS, link_agent
 
 FAKE = Path(__file__).with_name("fake_codex.py")
 THREAD = "01a2279f-58cb-71f0-a61a-3dd7f3b5bd75"
@@ -184,6 +185,7 @@ class ServerTests(ConnectCase, unittest.TestCase):
         super().setUp()
         self.switch_on()
         self.pick_agent(self.account["id"], "codex")
+        link_agent(self.account["id"], "codex")
 
     def send(self, **fields):
         return self.client.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, **fields})

@@ -29,7 +29,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from ..claude_code import runner
-from . import lease
+from . import lease, linking
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +91,9 @@ class Helper:
         # What the person's computer said it can run on its last poll. A helper from before coding
         # agents says nothing, and could only ever run Claude Code.
         self.agents: tuple[str, ...] = ("claude",)
+        # Which Claude and ChatGPT logins the computer is signed in to (linking.checked_report): a
+        # fingerprint and a masked label each, or why it can't tell. Empty until the helper reports.
+        self.identities: dict = {}
 
     def online(self) -> bool:
         return self.polling > 0 or time.monotonic() - self.last_seen < ONLINE_SECONDS
@@ -294,8 +297,14 @@ def precheck(project: dict, chat_id: str | None, mode: str, agent: str = "claude
     coding agent, the chat isn't answering, and (for a turn that may change files) nobody holds the project."""
     if not is_online(project["account_id"]):
         raise JobError("Open Mula Connect on your computer to send. This project runs Claude on each person's own computer.", 409)
-    if agent not in helper_for(project["account_id"]).agents:
+    helper = helper_for(project["account_id"])
+    if agent not in helper.agents:
         raise JobError(MISSING_AGENT[agent], 409)
+    if agent in linking.AGENTS:
+        # Claude and ChatGPT answer only with the login linked to this Mula account.
+        problem = linking.same_login_problem(project["account_id"], agent, helper.identities)
+        if problem is not None:
+            raise JobError(problem, 409)
     if chat_id is not None and runner.live_turn(chat_id) is not None:
         raise JobError("This chat is still answering. Wait for it, or stop it first.", 409)
     if changes_files(agent, mode):

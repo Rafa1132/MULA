@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentHint, agentLabel, keyStatus, needsAgent, setupCommands } from "../services/connect.ts";
+import { agentHint, agentLabel, keyStatus, linkStatus, needsAgent, setupCommands } from "../services/connect.ts";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const key = (fields) => ({ id: "k", label: "Laptop", created: "2026-11-01T00:00:00Z", last_used: null, revoked_at: null, ...fields });
@@ -43,4 +43,11 @@ test("only ChatGPT gets a reminder that Manual and Plan run it read-only", () =>
   assert.match(agentHint({ agent: "codex", choices }), /Accept edits or Auto/);
   assert.equal(agentHint({ agent: "claude", choices }), "");
   assert.equal(agentHint(null), "");
+});
+
+test("a coding agent's line in Settings shows the masked login once linked", () => {
+  const agent = { id: "claude", name: "Claude", linked: false, login: null, linked_at: null };
+  assert.equal(linkStatus(agent), "Not linked");
+  assert.equal(linkStatus({ ...agent, linked: true, login: "ra…@gmail.com (Claude Pro)" }), "Linked: ra…@gmail.com (Claude Pro)");
+  assert.equal(linkStatus({ ...agent, linked: true }), "Linked");
 });

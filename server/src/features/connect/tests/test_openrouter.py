@@ -73,7 +73,8 @@ class ChoosingTests(AgentCase, unittest.TestCase):
         self.assertEqual((by_id["claude"]["label"], by_id["codex"]["label"]), ("Claude", "ChatGPT"))
         self.assertTrue(by_id["claude"]["available"])
         self.assertTrue(by_id["openrouter"]["available"], "the owner may always use their own credit")
-        self.assertTrue(by_id["codex"]["available"], "ChatGPT runs Codex on your computer")
+        self.assertFalse(by_id["codex"]["available"], "ChatGPT needs its login linked first")
+        self.assertEqual(by_id["codex"]["reason"], "Add ChatGPT in Settings → Coding agents first.")
         self.assertEqual(self.choose("openrouter").json()["agent"], "openrouter")
         self.assertEqual(self.client.get("/api/project/coding-agent").json()["agent"], "openrouter")
 

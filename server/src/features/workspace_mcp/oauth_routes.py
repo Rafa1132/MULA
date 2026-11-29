@@ -13,6 +13,7 @@ from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from ..auth import service as accounts
+from ..connect import linking
 from ..workspaces import service as projects
 from . import oauth
 
@@ -194,7 +195,20 @@ def sign_in(approval_id: str, username: str = Form(max_length=64), password: str
         found = [item for item in found if item["id"] == approval["project_id"]]
         if not found:
             return error_page("This connector is for a project you aren't on. Ask its owner to add you as a teammate.", 403)
+    # Membership first, as on tool calls: someone off the project learns nothing about links.
+    refused = unlinked_agent_page(account["id"], approval["client_name"])
+    if refused is not None:
+        return refused
     return project_page(approval_id, approval["client_name"], account["username"], found)
+
+
+def unlinked_agent_page(account_id: str, client_name: str) -> HTMLResponse | None:
+    """A Claude or ChatGPT app may connect only once that agent is linked to the account
+    (connect/linking.py); the page says what to do. Other apps go on to Allow."""
+    agent = linking.agent_for_client(client_name)
+    if agent is None or linking.is_linked(account_id, agent):
+        return None
+    return error_page(f"{linking.not_linked_reason(agent)} Then add this connector again.", 403)
 
 
 @router.post("/oauth/approvals/{approval_id}/decide")
@@ -212,6 +226,9 @@ def decide(approval_id: str, project_id: str = Form(max_length=64), decision: st
     # The project must still be one this person is on (they may have been removed meanwhile).
     if projects.member_project(approval["account_id"], project_id) is None:
         return error_page("That project wasn't found, or you aren't on it.", 404)
+    refused = unlinked_agent_page(approval["account_id"], approval["client_name"])
+    if refused is not None:
+        return refused
     try:
         target = oauth.approve(approval, project_id)
     except oauth.OAuthError as error:

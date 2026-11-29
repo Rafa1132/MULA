@@ -17,6 +17,7 @@ from src.features.icm.tests.support import make_workspace
 from src.main import app
 from src.features.workspace_mcp import files, routes, tools  # after src.main: routes needs the app's import order
 from tests.support.account_fixture import AccountFixture
+from tests.support.linked_agents import link_agent
 
 SAMPLE = "weekly-sales-report"
 ACCEPT = "application/json, text/event-stream"
@@ -29,6 +30,9 @@ class McpCase(AccountFixture, unittest.TestCase):
         # The SDK only accepts a localhost Host header (DNS rebinding protection).
         self.mcp = self.enterContext(TestClient(app, base_url="http://127.0.0.1:8000"))
         self.key = self.client.post("/api/connect/keys", json={"label": "laptop"}).json()["secret"]
+        # MCP tools need a linked agent (connect/linking.py); the linking tests unlink it themselves.
+        link_agent(self.account["id"], "claude")
+        link_agent(self.account["id"], "codex")
         self.folder = claude_service.private_folder(self.project["id"])
         self.next_id = 0
 
@@ -69,6 +73,7 @@ class McpCase(AccountFixture, unittest.TestCase):
         self.assertEqual(other.post("/api/auth/signup", json={"username": "sari", "password": "long-password-123"}).status_code, 201)
         added = self.client.post("/api/project/members", json={"username": "sari", "role": role})
         self.assertEqual(added.status_code, 201, added.text)
+        link_agent(added.json()["account_id"], "claude")
         return other.post("/api/connect/keys", json={"label": "sari's laptop"}).json()["secret"]
 
 

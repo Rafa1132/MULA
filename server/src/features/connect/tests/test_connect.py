@@ -23,6 +23,7 @@ from src.features.cli_adapters import service as cli_service
 from src.features.connect import files, jobs, lease
 from src.main import app
 from tests.support.account_fixture import AccountFixture
+from tests.support.linked_agents import link_agent
 
 
 def b64(text: str) -> str:
@@ -127,8 +128,10 @@ class ConnectCase(AccountFixture):
         self.addCleanup(runner.LIVE.clear)
         self.addCleanup(jobs.HELPERS.clear)
         self.addCleanup(jobs.JOBS.clear)
-        # Sends in a Connect project need a chosen coding agent (agents.py); these tests are about Claude.
+        # Sends in a Connect project need a chosen coding agent (agents.py) and, for Claude, its login
+        # linked to the account (linking.py); these tests are about Claude.
         self.pick_agent(self.account["id"], "claude")
+        link_agent(self.account["id"], "claude")
 
     def pick_agent(self, account_id, agent):
         with accounts.database() as db:
@@ -157,6 +160,7 @@ class ConnectCase(AccountFixture):
             db.execute("INSERT INTO project_members (project_id, account_id, role) VALUES (%s, %s, %s)", (self.project["id"], account["id"], role))
         client.headers["X-Mula-Project"] = self.project["id"]
         self.pick_agent(account["id"], "claude")
+        link_agent(account["id"], "claude")
         return client, account
 
 

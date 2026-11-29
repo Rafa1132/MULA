@@ -33,7 +33,7 @@ from ..chats import service as chats
 from ..chats.routes import CHAT_ID, answering
 from ..claude_code import commands
 from ..claude_code import service as claude_service
-from ..connect import keys, lease
+from ..connect import keys, lease, linking
 from ..icm import workspaces as icm
 from ..icm.install import HARNESS, SKILLS
 from ..workspaces import members
@@ -90,6 +90,9 @@ def caller_project(ctx: Context) -> dict:
     row = projects.member_project(account["id"], project_id)
     if row is None:
         raise HTTPException(404, "This project was not found, or you aren't on it.")
+    # The connection's agent must be linked to the account (connect/linking.py), on every call, so
+    # removing the link stops its tools at once.
+    linking.require_mcp_access(account["id"], account["agent"])
     return {"id": row["id"], "role": row["role"], "account_id": account["id"], "username": account["username"]}
 
 

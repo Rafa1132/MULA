@@ -61,6 +61,38 @@ export async function listKeys(): Promise<KeyList> {
   return result;
 }
 
+/** One agent in Settings → Coding agents (server: connect/linking.py). `login` is a masked label. */
+export type LinkedAgent = { id: "claude" | "codex"; name: string; linked: boolean; login: string | null; linked_at: string | null };
+export type LinkedAgents = { agents: LinkedAgent[]; online: boolean };
+
+function checkedLinks(result: unknown): LinkedAgents {
+  const value = result as LinkedAgents;
+  if (!value || !Array.isArray(value.agents) || typeof value.online !== "boolean") {
+    throw new Error("The server sent coding agents Mula can't read.");
+  }
+  return value;
+}
+
+export async function readLinkedAgents(): Promise<LinkedAgents> {
+  return checkedLinks(await (await call("/api/me/linked-agents", {}, "Couldn't load your coding agents.")).json());
+}
+
+/** Links the login your Mula Connect helper reports for this agent. */
+export async function linkAgent(agent: LinkedAgent["id"]): Promise<LinkedAgents> {
+  return checkedLinks(await (await call(`/api/me/linked-agents/${agent}`, { method: "POST" }, "Couldn't add it.")).json());
+}
+
+export async function unlinkAgent(agent: LinkedAgent["id"]): Promise<LinkedAgents> {
+  return checkedLinks(await (await call(`/api/me/linked-agents/${agent}`, { method: "DELETE" }, "Couldn't remove it.")).json());
+}
+
+/** The line under a linked or unlinked agent in Settings. */
+export function linkStatus(agent: LinkedAgent) {
+  if (agent.linked && agent.login) return `Linked: ${agent.login}`;
+  if (agent.linked) return "Linked";
+  return "Not linked";
+}
+
 /** A new key; `secret` is shown this once. */
 export async function createKey(label: string): Promise<{ key: DeviceKey; secret: string }> {
   const response = await call("/api/connect/keys", { method: "POST", body: JSON.stringify({ label }) }, "Couldn't make a key.");

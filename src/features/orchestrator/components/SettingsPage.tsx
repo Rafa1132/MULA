@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { MulaLogo } from "@/common/components";
 import { AccountForm } from "@/features/auth";
-import { ConnectComputers } from "@/features/connect";
+import { ConnectComputers, LinkedAgents } from "@/features/connect";
 import AboutForm from "./AboutForm";
 import AssistantSettingsForm from "./AssistantSettingsForm";
 import PersonalityForm from "./PersonalityForm";
@@ -122,6 +122,11 @@ export default function SettingsPage() {
         <h2 id="settings-connect-title">Connect a computer</h2>
         <p>In projects that run Claude on each person&apos;s own computer, your messages run on yours, with your own Claude login, through Mula Connect. Make a key for each computer you use.</p>
         <ConnectComputers />
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-agents-title">
+        <h2 id="settings-agents-title">Coding agents</h2>
+        <LinkedAgents />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-onboarding-title">

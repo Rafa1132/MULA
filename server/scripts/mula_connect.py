@@ -40,13 +40,15 @@ import httpx
 # would on the server: same arguments, same permission modes, never a bypass.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.features.claude_code import runner  # noqa: E402
-from src.features.connect import chat_models, codex, files  # noqa: E402
+from src.features.connect import chat_models, codex, files, identities  # noqa: E402
 from src.features.connect.sessions import claude_folder_name  # noqa: E402
 
 DEFAULT_URL = "http://127.0.0.1:8000"
 # Longer than the server's long-polls (25 s), so an empty poll ends on the server's side.
 TIMEOUT = httpx.Timeout(60, connect=10)
 MAX_RETRY_SECONDS = 30
+# How often the helper tells Mula which Claude and ChatGPT logins this computer uses (linking).
+IDENTITY_SECONDS = 30
 # Turns this computer runs at once (in different chats).
 MAX_RUNNING = 4
 # Events are sent in small batches: a reply streams as hundreds of tokens.
@@ -169,6 +171,8 @@ class Helper:
         # Ollama gets a client of its own, so the device key never goes anywhere but Mula.
         self.ollama_url = ollama_url.rstrip("/")
         self.local = httpx.AsyncClient(timeout=LOCAL_TIMEOUT)
+        # When the logins were last reported (the event loop's clock); None until the first time.
+        self.identities_reported: float | None = None
 
     # --- folders -----------------------------------------------------------------------------
 
@@ -198,6 +202,7 @@ class Helper:
         log(f"connected as {me['username']}; waiting for your messages in Mula (Ctrl+C to stop)")
         delay = 1
         while True:
+            await self.report_identities_if_due()
             try:
                 agents = await self.agents()
                 job = (await self.call("GET", "/api/connect/jobs", headers={"X-Mula-Agents": ",".join(agents)})).json()["job"]
@@ -225,6 +230,24 @@ class Helper:
             task.add_done_callback(self.running.discard)
 
     # --- what this computer can run -----------------------------------------------------------
+
+    async def identities(self) -> dict:
+        """Which Claude and ChatGPT logins this computer uses: fingerprints and masked labels only
+        (connect/identities.py)."""
+        return {"claude": await identities.claude_identity(),
+                "codex": identities.codex_identity(identities.codex_home(codex.environment()))}
+
+    async def report_identities_if_due(self) -> None:
+        """Tells Mula on start and every IDENTITY_SECONDS, so linking an agent in Settings and the
+        check before each Claude or ChatGPT turn see the login this computer uses now."""
+        loop = asyncio.get_running_loop()
+        if self.identities_reported is not None and loop.time() - self.identities_reported < IDENTITY_SECONDS:
+            return
+        self.identities_reported = loop.time()
+        try:
+            await self.call("POST", "/api/connect/identities", json=await self.identities())
+        except (httpx.HTTPError, MulaError) as error:
+            log(f"couldn't tell Mula which Claude and ChatGPT logins this computer uses: {error}")
 
     async def agents(self) -> list[str]:
         """The coding agents this computer can run, told to Mula on every poll. Claude Code is always

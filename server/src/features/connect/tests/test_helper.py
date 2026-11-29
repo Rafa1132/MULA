@@ -18,7 +18,8 @@ from src.common import config
 from src.features.claude_code import runner, service as claude_service
 from src.features.claude_code.tests.test_runner import install_fake_claude
 from src.features.cli_adapters import service as cli_service
-from src.features.connect import jobs
+from src.features.connect import identities, jobs
+from tests.support.linked_agents import FINGERPRINTS, LABELS, link_agent
 from src.features.connect.tests.test_codex import calls, install_fake_codex
 from src.main import app
 from tests.support.account_fixture import AccountFixture
@@ -114,6 +115,18 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patcher.stop)
         install_fake_claude(self, self.data_dir)
         self.codex_home = install_fake_codex(self, self.data_dir / "codex")
+        # "This computer" is signed in to the logins linked below (connect/identities.py reads real ones).
+        logins = {agent: {"fingerprint": FINGERPRINTS[agent], "label": LABELS[agent]} for agent in FINGERPRINTS}
+
+        async def claude_login():
+            return logins["claude"]
+
+        for patcher in (patch.object(identities, "claude_identity", claude_login),
+                        patch.object(identities, "codex_identity", lambda home: logins["codex"])):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for agent in FINGERPRINTS:
+            link_agent(self.account["id"], agent)
         for registry in (runner.LIVE, jobs.HELPERS, jobs.JOBS):
             self.addCleanup(registry.clear)
         self.assertEqual(self.client.patch("/api/project/connect", json={"enabled": True}).status_code, 200)
