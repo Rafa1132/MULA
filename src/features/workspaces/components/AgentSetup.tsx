@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ConnectionList, NewConnection, PanelChoice } from "../services/mcp";
-import { CLAUDE_APP, CLIENTS, claudeAppConnector, connectAgent, connectorTag, disconnectAgent, listConnections, setupFor, whereToPaste } from "../services/mcp";
+import { CLAUDE_APP, CLIENTS, claudeAppConnector, isSignInApp, connectAgent, connectorTag, disconnectAgent, listConnections, setupFor, whereToPaste } from "../services/mcp";
 
 /**
  * Connect a coding agent: pick the agent, press Connect, paste what appears. Behind it Mula makes a key
@@ -40,8 +40,8 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
   }
 
   function connect() {
-    // The Claude app needs no key from here; the button isn't shown for it.
-    if (client === CLAUDE_APP) return;
+    // Apps with their own sign-in need no key from here; the button isn't shown for them.
+    if (isSignInApp(client)) return;
     const chosen = client;
     void act(async () => {
       setCopied(false);
@@ -77,23 +77,23 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
 
   return <div className="ws-panel" role="region" aria-label="Connect a coding agent">
     <div className="ws-panel-head"><strong>Connect a coding agent</strong><button className="text-button" onClick={onClose}>Close</button></div>
-    <p>Let Claude Code, Codex or another agent use this project&apos;s workspaces. Pick it, press Connect, and paste what appears.</p>
+    <p>Let any AI app that speaks MCP use this project&apos;s workspaces and chats: Claude, ChatGPT, Codex, Cursor, VS Code, Gemini and more. Pick it, press Connect, and paste what appears.</p>
     {!made && <div className="ws-agent-pick">
       <div className="ws-agent-clients" role="radiogroup" aria-label="Which agent">
         {CLIENTS.map((item) => <button key={item.id} type="button" role="radio" aria-checked={client === item.id}
           className="ws-chip" onClick={() => { setClient(item.id); setCopied(false); }}>{item.label}</button>)}
       </div>
-      {client !== CLAUDE_APP && <button className="ws-button" disabled={working} onClick={connect}>Connect {clientLabel}</button>}
+      {!isSignInApp(client) && <button className="ws-button" disabled={working} onClick={connect}>Connect {clientLabel}</button>}
     </div>}
-    {!made && client === CLAUDE_APP && list && claudeApp && <div className="ws-agent-made">
-      <p>{whereToPaste(CLAUDE_APP, claudeApp.name)}</p>
+    {!made && isSignInApp(client) && list && claudeApp && <div className="ws-agent-made">
+      <p>{whereToPaste(client, claudeApp.name)}</p>
       <pre className="ws-code">{claudeApp.url}</pre>
       <div className="ws-actions">
         <button className="ws-button" onClick={() => void copy(claudeApp.url)}>{copyLabel}</button>
         <button className="text-button" onClick={() => { setTag(connectorTag()); setCopied(false); }}>New address</button>
       </div>
-      <p className="ws-muted">Each address is new to the Claude app, so it never says it already exists; they all open this project.</p>
-      {list.url.startsWith("http://") && <p className="ws-muted">This Mula runs only on this computer, so the Claude app can&apos;t reach it. Use the hosted Mula for that.</p>}
+      <p className="ws-muted">Each address is new to the app, so it never says it already exists; they all open this project. Any other app that signs in to MCP servers works with this address too.</p>
+      {list.url.startsWith("http://") && <p className="ws-muted">This Mula runs only on this computer, so apps that sign in online can&apos;t reach it. Use the hosted Mula for that.</p>}
     </div>}
     {made && <div className="ws-agent-made" role="status">
       <p>{whereToPaste(made.client, made.name)}</p>

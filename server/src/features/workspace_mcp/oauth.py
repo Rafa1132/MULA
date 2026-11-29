@@ -147,18 +147,31 @@ def authorization_server_metadata() -> dict:
 
 # --- registration ------------------------------------------------------------------------------
 
+# A desktop app's own address (RFC 8252 private-use scheme: cursor://…, vscode://…, com.example.app:/…).
+APP_SCHEME = re.compile(r"[a-z][a-z0-9+.-]{1,63}")
+# Schemes a browser would run or read locally instead of handing to an app: never a redirect.
+UNSAFE_SCHEMES = {"javascript", "data", "file", "vbscript", "about", "blob", "filesystem", "view-source", "ws", "wss", "ftp"}
+
+
 def checked_redirect_uri(raw) -> str:
-    """HTTPS anywhere, or plain HTTP to this computer (Claude Code and Codex listen on a local port)."""
+    """HTTPS anywhere, plain HTTP to this computer (Claude Code and Codex listen on a local port), or a
+    desktop app's own scheme (Cursor, VS Code and other native apps, RFC 8252). PKCE is required for
+    every app, so a code sent to an address someone else registered is useless without its verifier."""
     if not isinstance(raw, str) or not raw or len(raw) > MAX_URI_CHARS:
         raise OAuthError("invalid_redirect_uri", "Each redirect URI must be a URL of at most 500 characters.")
     parts = urlsplit(raw)
-    if parts.fragment or parts.username or parts.password or not parts.hostname:
+    if parts.fragment or parts.username or parts.password:
         raise OAuthError("invalid_redirect_uri", "Redirect URIs can't hold a fragment or credentials.")
+    # A web address needs a host; an app's own address (com.example.app:/callback) may have none.
+    if parts.scheme in ("http", "https") and not parts.hostname:
+        raise OAuthError("invalid_redirect_uri", "That redirect URI has no host.")
     if parts.scheme == "https":
         return raw
     if parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS:
         return raw
-    raise OAuthError("invalid_redirect_uri", "Redirect URIs must use HTTPS, or HTTP to localhost.")
+    if parts.scheme not in ("http", "https") and APP_SCHEME.fullmatch(parts.scheme) and parts.scheme not in UNSAFE_SCHEMES:
+        return raw
+    raise OAuthError("invalid_redirect_uri", "Redirect URIs must use HTTPS, HTTP to localhost, or the app's own scheme.")
 
 
 def clean_client_name(raw) -> str:

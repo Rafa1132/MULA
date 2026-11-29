@@ -51,3 +51,14 @@ test("each Claude app connector gets an address Claude hasn't seen, for the same
     assert.throws(() => claudeAppConnector(url, name, tag), undefined, `${url} ${name} ${tag}`);
   }
 });
+
+test("each app gets the setup shape it reads, with the key only in its header", async () => {
+  const { setupFor: setup, isSignInApp, CHATGPT, CLAUDE_APP: claude, whereToPaste: where } = await import("../services/mcp.ts");
+  const bearer = { Authorization: `Bearer ${SECRET}` };
+  assert.deepEqual(JSON.parse(setup("cursor", "mula-mcp", URL, SECRET)), { mcpServers: { "mula-mcp": { url: URL, headers: bearer } } });
+  assert.deepEqual(JSON.parse(setup("vscode", "mula-mcp", URL, SECRET)), { servers: { "mula-mcp": { type: "http", url: URL, headers: bearer } } });
+  assert.deepEqual(JSON.parse(setup("gemini-cli", "mula-mcp", URL, SECRET)), { mcpServers: { "mula-mcp": { httpUrl: URL, headers: bearer } } });
+  assert.deepEqual(JSON.parse(setup("windsurf", "mula-mcp", URL, SECRET)), { mcpServers: { "mula-mcp": { serverUrl: URL, headers: bearer } } });
+  assert.ok(isSignInApp(CHATGPT) && isSignInApp(claude) && !isSignInApp("cursor"));
+  assert.ok(where(CHATGPT, "mula-mcp").includes("OAuth"));
+});

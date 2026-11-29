@@ -200,6 +200,12 @@ class RefusalTests(OAuthCase):
         for bad in (["http://evil.example/cb"], ["https://x.example/cb#frag"], [], ["javascript:alert(1)"]):
             self.assertEqual(self.register(redirect_uris=bad).status_code, 400, bad)
         self.assertEqual(self.register(redirect_uris=["http://localhost:33418/callback"]).status_code, 201)
+        # Desktop apps return to their own scheme (Cursor, VS Code, reverse-domain native apps).
+        for app in ("cursor://anysphere.cursor-retrieval/oauth/callback", "vscode://vscode.github-authentication/did-authenticate",
+                    "com.example.agent:/oauth2redirect", "https://chatgpt.com/connector_platform_oauth_redirect"):
+            self.assertEqual(self.register(redirect_uris=[app]).status_code, 201, app)
+        for bad in ("data:text/html,hi", "file:///etc/passwd", "vbscript:x", "JavaScript:alert(1)", "https:///nohost"):
+            self.assertEqual(self.register(redirect_uris=[bad]).status_code, 400, bad)
 
     def test_the_page_never_redirects_to_an_unregistered_address(self):
         client = self.register().json()

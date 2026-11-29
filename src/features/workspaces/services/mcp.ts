@@ -3,21 +3,35 @@
 // it, to paste once into Claude Code, Codex or another MCP client. The key is shown that one time.
 import { PROJECT_HEADER, isProjectId } from "../../../common/services/project.ts";
 
-export type AgentClient = "claude-code" | "codex" | "other";
+// Apps that take a key in their settings; the server makes one per connection (workspace_mcp/routes.py).
+export type AgentClient = "claude-code" | "codex" | "cursor" | "vscode" | "gemini-cli" | "windsurf" | "other";
 export type AgentConnection = { id: string; label: string; created: string; last_used: string | null; revoked_at: string | null };
 export type ConnectionList = { connections: AgentConnection[]; url: string; name: string; role: string };
 export type NewConnection = { connection: AgentConnection; secret: string; url: string; name: string; client: AgentClient };
 
-// The Claude app (and claude.ai) signs in itself: you paste the server's URL and approve on Mula's
-// sign-in page (OAuth, server: workspace_mcp/oauth.py), so it needs no key from this page.
+// Apps with their own sign-in (the Claude app and claude.ai, ChatGPT): you paste the project's address
+// and approve on Mula's sign-in page (OAuth, server: workspace_mcp/oauth.py), so they need no key here.
+// Any other app that signs in to MCP servers the same way works with that address too.
 export const CLAUDE_APP = "claude-app";
-export type PanelChoice = AgentClient | typeof CLAUDE_APP;
+export const CHATGPT = "chatgpt";
+export type SignInApp = typeof CLAUDE_APP | typeof CHATGPT;
+export type PanelChoice = AgentClient | SignInApp;
 export const CLIENTS: { id: PanelChoice; label: string }[] = [
   { id: CLAUDE_APP, label: "Claude app" },
+  { id: CHATGPT, label: "ChatGPT" },
   { id: "claude-code", label: "Claude Code" },
   { id: "codex", label: "Codex" },
+  { id: "cursor", label: "Cursor" },
+  { id: "vscode", label: "VS Code" },
+  { id: "gemini-cli", label: "Gemini CLI" },
+  { id: "windsurf", label: "Windsurf" },
   { id: "other", label: "Other MCP client" },
 ];
+
+/** True for an app that signs in itself and only needs the project's address. */
+export function isSignInApp(choice: PanelChoice): choice is SignInApp {
+  return choice === CLAUDE_APP || choice === CHATGPT;
+}
 
 // What the server sends; checked before it goes into a command someone will paste in a terminal.
 const SECRET = /^mula_agent_[A-Za-z0-9_-]{20,80}$/;
@@ -32,10 +46,12 @@ function checked(name: string, url: string, secret: string) {
 }
 
 /** The setup to paste for `client`. Claude Code gets one terminal command (user scope, so the key stays
- * out of project folders that might be committed); Codex gets lines for ~/.codex/config.toml; any other
- * client gets the common mcpServers JSON. */
+ * out of project folders that might be committed); Codex gets lines for ~/.codex/config.toml; the others
+ * get their own JSON shape (VS Code says "servers", Gemini CLI "httpUrl", Windsurf "serverUrl"); any
+ * other client gets the common mcpServers JSON. */
 export function setupFor(client: AgentClient, name: string, url: string, secret: string) {
   const safe = checked(name, url, secret);
+  const headers = { Authorization: `Bearer ${safe.secret}` };
   if (client === "claude-code") {
     return `claude mcp add --scope user --transport http ${safe.name} ${safe.url} --header "Authorization: Bearer ${safe.secret}"`;
   }
@@ -46,8 +62,11 @@ export function setupFor(client: AgentClient, name: string, url: string, secret:
       `http_headers = { "Authorization" = "Bearer ${safe.secret}" }`,
     ].join("\n");
   }
-  const config = { mcpServers: { [safe.name]: { type: "http", url: safe.url, headers: { Authorization: `Bearer ${safe.secret}` } } } };
-  return JSON.stringify(config, null, 2);
+  if (client === "cursor") return JSON.stringify({ mcpServers: { [safe.name]: { url: safe.url, headers } } }, null, 2);
+  if (client === "vscode") return JSON.stringify({ servers: { [safe.name]: { type: "http", url: safe.url, headers } } }, null, 2);
+  if (client === "gemini-cli") return JSON.stringify({ mcpServers: { [safe.name]: { httpUrl: safe.url, headers } } }, null, 2);
+  if (client === "windsurf") return JSON.stringify({ mcpServers: { [safe.name]: { serverUrl: safe.url, headers } } }, null, 2);
+  return JSON.stringify({ mcpServers: { [safe.name]: { type: "http", url: safe.url, headers } } }, null, 2);
 }
 
 // A short random tag that makes each Claude app connector's address new to Claude (a-z, 0-9).
@@ -75,9 +94,14 @@ export function claudeAppConnector(url: string, name: string, tag: string) {
 /** Where to paste it, in a sentence. */
 export function whereToPaste(client: PanelChoice, name: string) {
   if (client === CLAUDE_APP) return `In the Claude app or claude.ai: Settings → Connectors → Add custom connector. Name it ${name}, paste this URL, then sign in to Mula and choose this project.`;
+  if (client === CHATGPT) return `In ChatGPT: Settings → Apps & Connectors → Advanced, turn on Developer mode, then Create. Name it ${name}, paste this URL, choose OAuth, then sign in to Mula and choose this project.`;
   if (client === "claude-code") return "Run this once in a terminal. Then start claude anywhere and type /mcp to see Mula connected.";
   if (client === "codex") return "Add these lines to ~/.codex/config.toml, then restart Codex.";
-  return "Add this to your client's MCP settings (Cursor, Windsurf, VS Code and most others use this shape).";
+  if (client === "cursor") return "Add this to ~/.cursor/mcp.json (Cursor Settings → MCP → Add new global MCP server), merging with any servers already there.";
+  if (client === "vscode") return "In VS Code: Command Palette → MCP: Open User Configuration, and merge this in. Copilot's agent mode then lists Mula's tools.";
+  if (client === "gemini-cli") return "Add this to ~/.gemini/settings.json, merging with any servers already there, then restart gemini.";
+  if (client === "windsurf") return "Add this to ~/.codeium/windsurf/mcp_config.json (Windsurf Settings → Cascade → MCP servers), then refresh.";
+  return "Add this to your app's MCP settings. Most apps use this shape; if yours names the fields differently, keep the URL and the Authorization header.";
 }
 
 async function call(projectId: string, path: string, init: RequestInit, fallback: string) {

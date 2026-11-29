@@ -17,7 +17,7 @@ An agent key opens **only this server, and only its own project**. It needs no p
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/project/agent-connections` | `{connections, url, role}`: your active agent keys for this project and the server address |
-| POST | `/api/project/agent-connections` | `{client: claude-code\|codex\|other}` → 201 `{connection, secret, url, client}`; the secret appears only here. At most 10 per person per project |
+| POST | `/api/project/agent-connections` | `{client: claude-code\|codex\|cursor\|vscode\|gemini-cli\|windsurf\|other}` → 201 `{connection, secret, url, client}`; the secret appears only here. At most 10 per person per project |
 | DELETE | `/api/project/agent-connections/{id}` | Disconnects (revokes) |
 
 Each project has its own address, `/workspace-mcp/<project id>/<project name>-mcp` (for example `/workspace-mcp/0b6f…/mula-mcp`), on `http://127.0.0.1:8000` until `MULA_PUBLIC_URL` is set, then on `<MULA_PUBLIC_URL>`. The id decides the project, so two projects with the same name never clash and renaming one never breaks a connection; the name part is only there to be readable. `tools.ProjectPath` serves every form at the one MCP endpoint and passes the id along in a header only it sets (a client's own copy is dropped). An agent key on another project's address is a 404. The plain `/workspace-mcp/` still works, with the project from the key or `X-Mula-Project`. The hosted Caddy config (`docker/Caddyfile.public`) passes `/workspace-mcp/*` on to the API, and the SDK's DNS-rebinding check also allows that host.
@@ -87,3 +87,12 @@ Prompts `run_workspace` and `build_workspace` show up in Claude Code as `/mcp__m
 ## Tests
 
 `tests/test_workspace_mcp.py` makes real JSON-RPC calls over HTTP. From `server/`: `.venv/bin/python -m unittest src.features.workspace_mcp.tests.test_workspace_mcp`.
+
+## Which apps connect
+
+Any app that speaks MCP over Streamable HTTP. The Workspaces panel has a ready setup for each of these:
+
+- **Sign in by themselves (OAuth, no key):** the Claude app and claude.ai, ChatGPT (developer mode connectors), and any other app that discovers MCP sign-in from a 401. They get the project's address with a fresh tag.
+- **A key in their settings:** Claude Code (a command), Codex (`config.toml`), Cursor, VS Code (`servers`), Gemini CLI (`httpUrl`), Windsurf (`serverUrl`), and a common `mcpServers` JSON for the rest.
+
+Sign-in return addresses may be HTTPS, HTTP to this computer, or a desktop app's own scheme (`cursor://…`, `com.example.app:/…`, RFC 8252); schemes a browser would run itself (`javascript:`, `data:`, `file:` …) are refused. PKCE is required for every app.

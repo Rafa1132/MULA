@@ -18,14 +18,17 @@ from . import oauth
 router = APIRouter(prefix="/api/project/agent-connections")
 
 KEY_ID = r"^[0-9a-f-]{36}$"
-CLIENT_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "other": "MCP client"}
+# Apps that take a key in their settings. Apps with their own sign-in (the Claude app, ChatGPT) need no
+# key from here: they connect with the project's address and Mula's sign-in page (oauth.py).
+CLIENT_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "vscode": "VS Code",
+                 "gemini-cli": "Gemini CLI", "windsurf": "Windsurf", "other": "MCP client"}
 FALLBACK_NAME = "mula-mcp"
 NAME_CHARS = 40
 
 
 class NewConnection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    client: Literal["claude-code", "codex", "other"]
+    client: Literal["claude-code", "codex", "cursor", "vscode", "gemini-cli", "windsurf", "other"]
 
 
 def server_url(project: dict) -> str:

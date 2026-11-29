@@ -239,6 +239,13 @@ class AgentConnectionTests(McpCase):
         self.assertIn("not found", text)
         self.assertEqual(self.client.get("/api/connect/me", headers={"Authorization": f"Bearer {secret}"}).status_code, 401)
 
+    def test_every_listed_app_gets_a_key_and_unknown_ones_are_refused(self):
+        for client, label in (("cursor", "Cursor"), ("vscode", "VS Code"), ("gemini-cli", "Gemini CLI"), ("windsurf", "Windsurf")):
+            made = self.connect(client)
+            self.assertEqual(made["connection"]["label"], label)
+        refused = self.client.post("/api/project/agent-connections", json={"client": "chatgpt"})
+        self.assertEqual(refused.status_code, 422, "ChatGPT signs in itself; it needs no key from here")
+
     def test_disconnecting_stops_the_agent_at_once(self):
         made = self.connect("codex")
         self.assertEqual(self.client.delete(f"/api/project/agent-connections/{made['connection']['id']}").status_code, 200)
