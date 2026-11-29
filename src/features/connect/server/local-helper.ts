@@ -120,8 +120,14 @@ function stopHelper() {
   state.mulaLocalHelper = undefined;
 }
 
+/** The backend's own Python: a venv keeps it in `Scripts\python.exe` on Windows, `bin/python` elsewhere. */
+export function venvPython(root: string, platform: string = process.platform) {
+  if (platform === "win32") return join(root, "server", ".venv", "Scripts", "python.exe");
+  return join(root, "server", ".venv", "bin", "python");
+}
+
 function startHelper(root: string, username: string, key: string) {
-  const python = join(root, "server", ".venv", "bin", "python");
+  const python = venvPython(root);
   const script = join(root, "server", "scripts", "mula_connect.py");
   if (!existsSync(python) || !existsSync(script)) {
     throw new Error("Mula Connect needs Mula's Python setup on this computer (server/.venv). Follow server/README.md, then try again.");
