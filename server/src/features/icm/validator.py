@@ -25,6 +25,7 @@ HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # Files every ICM tool expects in capitals; they are exempt from the lowercase naming rule.
 CONVENTIONAL_NAMES = {"SKILL.md", "CONTEXT.md", "AGENTS.md", "CLAUDE.md", "README.md", "LICENSE", "LICENSE.txt", ".gitkeep"}
 ENTRY_LINES = 80        # SKILL.md and stage CONTEXT.md files (ICM quality guardrail)
+LAYER0_LINES = 50       # a workspace's AGENTS.md: a routing table, not a description
 REFERENCE_LINES = 200   # any other markdown file
 MAX_FILE_BYTES = 256_000
 MAX_FILES = 1000
@@ -475,7 +476,9 @@ def check_quality(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPa
             continue
         count = len(text.splitlines())
         entry = path.name in ("SKILL.md", "CONTEXT.md", "AGENTS.md", "CLAUDE.md")
-        if entry and count > ENTRY_LINES:
+        if path in (AGENTS, CLAUDE) and count > LAYER0_LINES:
+            run.warn(path, "length", f"{count} lines; keep Layer 0 under {LAYER0_LINES} lines: it routes, references describe.")
+        elif entry and count > ENTRY_LINES:
             run.warn(path, "length", f"{count} lines; keep {path.name} under {ENTRY_LINES} lines (routing only).")
         if not entry and count > REFERENCE_LINES:
             run.warn(path, "length", f"{count} lines; split reference files over {REFERENCE_LINES} lines.")

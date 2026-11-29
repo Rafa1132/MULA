@@ -1,30 +1,27 @@
 # [Workspace Name]
 
-[One sentence: what this workspace does.]
+[One sentence: what this workspace does.] Last updated: [YYYY-MM-DD]
 
-<!-- Layer 0, saved as AGENTS.md (read by Codex and other agents). CLAUDE.md holds only the line
-     "@AGENTS.md", so Claude reads this same file. From the ICM repository's workspace-claude-template.md. -->
+<!-- Layer 0, saved as AGENTS.md (read by Codex and other agents); CLAUDE.md is the line "@AGENTS.md".
+     Under 50 lines. It routes; it does not describe: rules and examples belong in references.
+     From the ICM repository's workspace-claude-template.md. -->
 
 ## Folder Map
 
 ```
 [workspace-name]/
-├── AGENTS.md          (you are here)
-├── CLAUDE.md          (points to AGENTS.md)
-├── CONTEXT.md         (start here for task routing)
-├── SKILL.md           (makes the workspace a Claude Code skill)
-├── setup/             (one-time setup questionnaire)
-├── skills/            (optional: bundled skills for domain knowledge)
-├── shared/            (cross-stage reference files)
+├── AGENTS.md, CLAUDE.md   (you are here: Layer 0)
+├── CONTEXT.md             (Layer 1: task routing)
+├── SKILL.md               (makes the workspace a skill)
+├── setup/  shared/        (setup questions; cross-stage references)
 └── stages/
-    ├── 01-[name]/     ([brief description])
-    ├── 02-[name]/     ([brief description])
-    └── 03-[name]/     ([brief description])
+    ├── 01-[name]/         ([what it makes])
+    └── 02-[name]/         ([what it makes])
 ```
 
 ## Runs
 
-Each chat is one run. The chat names this run's folder. Write every stage output into that run folder, under `[stage]/output/`. Never write into this workspace's own folder.
+Each chat is one run. Write every stage output into this run's folder, under `[stage]/output/`, never into the workspace. The next stage reads it from there, including any edits the owner made.
 
 ## Triggers
 
@@ -39,20 +36,13 @@ Each chat is one run. The chat names this run's folder. Write every stage output
 |------|-------|
 | [Task type 1] | `stages/01-[name]/CONTEXT.md` |
 | [Task type 2] | `stages/02-[name]/CONTEXT.md` |
-| [Task type 3] | `stages/03-[name]/CONTEXT.md` |
 
 ## What to Load
-
-<!-- Map each task to its minimal file set. Loading more files dilutes quality.
-     The context window is working memory, not storage. -->
 
 | Task | Load These | Do NOT Load |
 |------|-----------|-------------|
 | [Task 1] | [minimal file list] | [what to skip and why] |
-| [Task 2] | [minimal file list] | [what to skip and why] |
 
-## Stage Handoffs
+## Naming
 
-Each stage writes to its own `output/` folder in the run. The next stage reads from there. If the owner edits an output file, the next stage uses the edited version.
-
-<!-- Target: keep this file under 80 lines. -->
+Outputs are named `[run-slug]-[artifact].md`; drafts end in `-draft`, finished files in `-final`.

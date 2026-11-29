@@ -154,6 +154,11 @@ class SampleTests(unittest.TestCase):
         (self.agent / "CLAUDE.md").write_text("# Something else\n")
         self.assertEqual(warnings(self.check()), ["layer0-differs"])
 
+    def test_layer_0_stays_a_short_routing_table(self):
+        (self.agent / "AGENTS.md").write_text("# Weekly\n" + "| Task | Go To |\n" * 50)
+        lengths = [issue.path for issue in self.check() if issue.check == "length"]
+        self.assertEqual(lengths, ["AGENTS.md"], "50 lines is the limit for Layer 0, not 80")
+
     def test_quality_warnings(self):
         (self.agent / "stages/02-analyse/references/long.md").write_text("line\n" * 201)
         (self.agent / "shared/Shop Notes.md").write_text("A dash — here.\n")

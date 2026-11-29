@@ -58,11 +58,11 @@ Then a short body: one sentence of purpose and where to start (`AGENTS.md`, then
 
 ## AGENTS.md and CLAUDE.md (Layer 0)
 
-Under 80 lines: a one-sentence purpose, the folder map, Runs, a Triggers table (`setup`, `status`), a Routing table (task to stage CONTEXT.md), a What to Load table, and how stage handoffs work. Use `references/templates/workspace-agents-template.md` and save it as `AGENTS.md`. `CLAUDE.md` is the single line `@AGENTS.md`.
+Under 50 lines, and it routes without describing: a one-sentence purpose with a `Last updated:` date, the folder map, Runs, a Triggers table (`setup`, `status`), a Routing table (task to stage CONTEXT.md), a What to Load table, and the workspace's naming conventions. Rules, tone and examples belong in references. Use `references/templates/workspace-agents-template.md` and save it as `AGENTS.md`. `CLAUDE.md` is the single line `@AGENTS.md`.
 
 ## CONTEXT.md (Layer 1)
 
-Routing only: a Task Routing table (task, stage CONTEXT.md, what the stage does) and a Shared Resources table. Use `references/templates/workspace-context-template.md`.
+Routing only, with a `Last updated:` date: a Task Routing table (task, stage CONTEXT.md, what the stage does) and a Shared Resources table. Use `references/templates/workspace-context-template.md`.
 
 ## Stage Contracts: the Layer Column
 
@@ -95,5 +95,5 @@ Use `references/templates/stage-context-template.md`.
 Mula's validator runs whenever a workspace is listed, uploaded or saved. A workspace with errors stays a Draft; with none it is Ready:
 
 - Errors stop it: a bad `SKILL.md` frontmatter, a stage without Inputs, Process or Outputs, an input with no Layer, a missing Layer 3 file, a Layer 4 input from a later stage, an output outside the stage's `output/`, a path that escapes its folder, a symbolic link, a placeholder with no question or a question with no placeholder, a conditional block that does not wrap whole sections.
-- Warnings are shown: a missing `CLAUDE.md`, `AGENTS.md` or top-level `CONTEXT.md`, a `CLAUDE.md` that is neither `@AGENTS.md` nor the same as `AGENTS.md`, CONTEXT.md or AGENTS.md over 80 lines, a reference file over 200 lines, names that are not lowercase-with-hyphens, em dashes, a stage that does not read the stage before it.
+- Warnings are shown: a missing `CLAUDE.md`, `AGENTS.md` or top-level `CONTEXT.md`, a `CLAUDE.md` that is neither `@AGENTS.md` nor the same as `AGENTS.md`, AGENTS.md over 50 lines, CONTEXT.md over 80 lines, a reference file over 200 lines, names that are not lowercase-with-hyphens, em dashes, a stage that does not read the stage before it.
 - Uploaded workspaces may only contain text files (`.md`, `.txt`, `.json`, `.csv`, `.yaml`, `.yml`).

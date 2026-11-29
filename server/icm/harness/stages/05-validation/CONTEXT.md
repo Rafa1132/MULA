@@ -21,9 +21,10 @@ Check the workspace against the format and conventions, and fix it in place.
 5. Check every `{{?SECTION}}` block wraps a whole section.
 6. Check each CONTEXT.md holds routing only: no long rules or examples (those belong in references).
 7. Check creative stages have a checkpoint and writing or building stages have an audit.
-8. Check sizes, names and that there are no em dashes.
-9. Fix every problem in the workspace folder, showing the owner each change, then re-run the failed checks.
-10. Write the validation report. Tell the owner: Mula checks the workspace again on its page; with no problems it turns Ready, and a new chat with it starts a run.
+8. Check `AGENTS.md` is under 50 lines, routes without describing (no rules or tone in it), and has a Naming section; each stage makes one output artifact; every AGENTS.md and CONTEXT.md has a `Last updated:` line; a first workspace has 2 or 3 stages.
+9. Check sizes, names and that there are no em dashes.
+10. Fix every problem in the workspace folder, showing the owner each change, then re-run the failed checks.
+11. Write the validation report. Tell the owner: Mula checks the workspace again on its page; with no problems it turns Ready, and a new chat with it starts a run.
 
 ## Audit
 

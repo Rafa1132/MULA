@@ -1,6 +1,15 @@
 # Workspace Harness
 
-Builds or edits one workspace, five stages from discovery to validation.
+Builds or edits one workspace, five stages from discovery to validation. Last updated: 2026-11-30
+
+## Build or Edit
+
+| The workspace folder has | Mode | Do |
+|--------------------------|------|----|
+| Only `SKILL.md`, no `stages/` | Build | Run stages 01 to 05 in order |
+| A `stages/` folder | Edit | Read the workspace, ask what to change, write the change into `01-discovery/output/job-map.md`, run only the stages the change needs, and always finish with 05 |
+
+The workspace's name and description come from the owner. Keep both.
 
 ## Task Routing
 

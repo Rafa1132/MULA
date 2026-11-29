@@ -1,6 +1,6 @@
 # [Workspace Name]
 
-[One sentence: what this workspace covers.]
+[One sentence: what this workspace covers.] Last updated: [YYYY-MM-DD]
 
 <!-- Layer 1: task routing only. From the ICM repository's workspace-context-template.md. -->
 
