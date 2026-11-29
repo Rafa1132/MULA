@@ -20,3 +20,10 @@ test("the setup puts the key in the environment, never on a command line", () =>
   assert.match(commands, /mula_connect\.py$/);
   assert.doesNotMatch(commands, /mula_connect_/, "no key in the text");
 });
+
+test("the setup uses the server's own address, and nothing odd reaches the command", () => {
+  assert.match(setupCommands("https://43-173-36-209.sslip.io"), /^export MULA_URL=https:\/\/43-173-36-209\.sslip\.io$/m);
+  for (const bad of ["https://x.example/$(id)", "http://a b", "ftp://x.example", "https://x.example/path", ""]) {
+    assert.throws(() => setupCommands(bad), undefined, bad);
+  }
+});

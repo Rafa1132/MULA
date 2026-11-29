@@ -14,6 +14,7 @@ import json
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from ...common import config
 from ..auth import accounts
 from ..chats import service as chats
 from ..chats.routes import CHAT_ID
@@ -52,7 +53,9 @@ class EventBatch(BaseModel):
 
 @router.get("/connect/keys")
 def list_keys(account: dict = Depends(accounts.current_account)):
-    return {"keys": keys.list_keys(account["id"]), "max_keys": keys.MAX_ACTIVE_KEYS, "online": jobs.is_online(account["id"])}
+    # `server` is the address to give the helper (MULA_URL); the web app's own address isn't it.
+    return {"keys": keys.list_keys(account["id"]), "max_keys": keys.MAX_ACTIVE_KEYS, "online": jobs.is_online(account["id"]),
+            "server": config.server_url()}
 
 
 @router.post("/connect/keys", status_code=201)

@@ -161,6 +161,10 @@ class KeyTests(ConnectCase, unittest.TestCase):
         listing = self.client.get("/api/connect/keys").json()
         self.assertNotIn(made["secret"], json.dumps(listing), "the list never shows the key again")
         self.assertEqual(listing["online"], False)
+        self.assertEqual(listing["server"], "http://127.0.0.1:8000")
+        with patch.object(config, "MULA_PUBLIC_URL", "https://mula.example.com"):
+            self.assertEqual(self.client.get("/api/connect/keys").json()["server"], "https://mula.example.com",
+                             "the helper is told the hosted address once there is one")
         helper = TestClient(app)
         me = helper.get("/api/connect/me", headers={"Authorization": f"Bearer {made['secret']}"})
         self.assertEqual(me.json(), {"username": "owner"})

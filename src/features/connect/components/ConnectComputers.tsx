@@ -6,9 +6,6 @@ import type { KeyList } from "../services/connect";
 import "../connect.css";
 import { LABEL_LIMIT, createKey, keyStatus, listKeys, revokeKey, setupCommands } from "../services/connect";
 
-// The helper talks to the Mula server itself, not to this web app's address.
-const SERVER_URL = "http://127.0.0.1:8000";
-
 /** Settings → Connect a computer: keys for the Mula Connect helper, each shown once. */
 export default function ConnectComputers() {
   const [list, setList] = useState<KeyList | null>(null);
@@ -55,11 +52,12 @@ export default function ConnectComputers() {
       {list.online && "Mula Connect is running on one of your computers."}
       {!list.online && "None of your computers is connected right now."}
     </p>}
-    {secret && <div className="connect-secret" role="alert">
+    {/* The helper talks to the Mula server itself (list.server), not to this web app's address. */}
+    {secret && list && <div className="connect-secret" role="alert">
       <p><strong>Copy this key now.</strong> Mula won&apos;t show it again.</p>
       <code>{secret}</code>
       <p>On that computer, in the Mula folder, run these and paste the key when the first line waits:</p>
-      <pre>{setupCommands(SERVER_URL)}</pre>
+      <pre>{setupCommands(list.server)}</pre>
       <button type="button" className="account-toggle" onClick={() => setSecret("")}>I&apos;ve copied it</button>
     </div>}
     {active.length > 0 && <ul className="connect-keys">

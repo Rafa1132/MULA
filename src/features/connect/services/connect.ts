@@ -3,7 +3,10 @@
 import { PROJECT_HEADER, isProjectId } from "../../../common/services/project.ts";
 
 export type DeviceKey = { id: string; label: string; created: string; last_used: string | null; revoked_at: string | null };
-export type KeyList = { keys: DeviceKey[]; max_keys: number; online: boolean };
+export type KeyList = { keys: DeviceKey[]; max_keys: number; online: boolean; server: string };
+
+// The server's own address goes into a pasted shell command, so only a plain http(s)://host[:port] is accepted.
+const SERVER_PATTERN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 export type ProjectConnect = { enabled: boolean; online: boolean; role: string };
 
 export const LABEL_LIMIT = 60;
@@ -23,6 +26,7 @@ export function keyStatus(key: DeviceKey, now: Date = new Date()) {
 /** What to run on the computer, with the key in the environment, never on the command line. The
  * key goes in its own line, so it isn't saved in the shell's history with the rest. */
 export function setupCommands(serverUrl: string) {
+  if (!SERVER_PATTERN.test(serverUrl)) throw new Error("The server sent an address Mula can't use.");
   return [
     "read -s MULA_CONNECT_KEY && export MULA_CONNECT_KEY",
     `export MULA_URL=${serverUrl}`,
@@ -51,7 +55,9 @@ async function call(path: string, init: RequestInit, fallback: string, projectId
 
 export async function listKeys(): Promise<KeyList> {
   const result = await (await call("/api/connect/keys", {}, "Couldn't load your connected computers.")).json();
-  if (!result || !Array.isArray(result.keys)) throw new Error("The server sent keys Mula can't read.");
+  if (!result || !Array.isArray(result.keys) || typeof result.server !== "string" || !SERVER_PATTERN.test(result.server)) {
+    throw new Error("The server sent keys Mula can't read.");
+  }
   return result;
 }
 

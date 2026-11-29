@@ -50,6 +50,17 @@ MULA_SECRET_KEY = os.getenv("MULA_SECRET_KEY", "").strip()
 # This server's public HTTPS address, shown to the owner as the base of the WhatsApp webhook URL
 # (for example https://203-0-113-10.sslip.io). Empty on a Mac without a public address.
 MULA_PUBLIC_URL = os.getenv("MULA_PUBLIC_URL", "").strip().rstrip("/")
+LOCAL_SERVER_URL = "http://127.0.0.1:8000"
+
+
+def server_url() -> str:
+    """Where the Mula Connect helper and coding agents reach this server: the public HTTPS address once
+    MULA_PUBLIC_URL is set, else this computer's own API port."""
+    if MULA_PUBLIC_URL:
+        return MULA_PUBLIC_URL
+    return LOCAL_SERVER_URL
+
+
 # The Meta Graph API version for WhatsApp calls (features/channels/whatsapp/graph.py).
 MULA_WHATSAPP_GRAPH_VERSION = os.getenv("MULA_WHATSAPP_GRAPH_VERSION", "v23.0").strip() or "v23.0"
 # Set when serving through HTTPS, which is how Mula runs in production.

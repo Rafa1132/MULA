@@ -26,7 +26,6 @@ from ...common import config
 from ...common.database import Jsonb, database
 from ..connect import keys
 
-LOCAL_BASE = "http://127.0.0.1:8000"
 MCP_PATH = "/workspace-mcp/"
 SCOPE = "workspaces"
 # How long the person has to sign in and approve, and how long the app has to use the code.
@@ -66,9 +65,7 @@ def now() -> datetime:
 
 def base_url() -> str:
     """The issuer: the hosted HTTPS address once MULA_PUBLIC_URL is set, else this computer's API port."""
-    if config.MULA_PUBLIC_URL:
-        return config.MULA_PUBLIC_URL
-    return LOCAL_BASE
+    return config.server_url()
 
 
 # A project's own address: /workspace-mcp/<project id>/<project name>-mcp. The id decides the project
