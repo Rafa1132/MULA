@@ -49,14 +49,17 @@ def error_page(message: str, status: int = 400) -> HTMLResponse:
     return page("Can't connect", f"<h1>Can't connect</h1><p class=\"error\">{html.escape(message)}</p>", status)
 
 
-def sign_in_page(approval_id: str, client_name: str, problem: str = "") -> HTMLResponse:
+def sign_in_page(approval_id: str, client_name: str, problem: str = "", return_host: str = "") -> HTMLResponse:
+    returns = ""
+    if return_host:
+        returns = f"<p>After you allow it, you&#x27;ll go back to <strong>{html.escape(return_host)}</strong>.</p>"
     notice = ""
     if problem:
         notice = f"<p class=\"error\" role=\"alert\">{html.escape(problem)}</p>"
     return page("Sign in", f"""
 <h1>Connect {html.escape(client_name)} to Mula</h1>
 <p><strong>{html.escape(client_name)}</strong> wants to use the workspaces of one of your projects. Sign in to choose which.</p>
-{notice}
+{returns}{notice}
 <form method="post" action="/oauth/approvals/{html.escape(approval_id)}/sign-in">
 <label>Username<input name="username" autocomplete="username" required maxlength="64" autofocus></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
@@ -142,7 +145,13 @@ async def register(request: Request):
         return JSONResponse(oauth.register(body), status_code=201, headers={"Cache-Control": "no-store"})
     except oauth.OAuthError as error:
         # Why an app couldn't register, without its request (only Mula's own message).
-        logger.warning("OAuth registration refused: %s", error.message)
+        # The shape of what was sent helps tell what an unfamiliar app expects (no secrets in it).
+        uris = body.get("redirect_uris")
+        count = "none"
+        if isinstance(uris, list):
+            count = str(len(uris))
+        logger.warning("OAuth registration refused: %s (redirect_uris: %s, fields: %s)", error.message, count,
+                       ", ".join(sorted(str(key)[:40] for key in list(body)[:20])))
         return oauth_error(error)
 
 
@@ -165,7 +174,7 @@ def authorize(request: Request):
         started = oauth.start_approval(params)
     except oauth.OAuthError as error:
         return error_page(error.message)
-    return sign_in_page(started["id"], started["client_name"])
+    return sign_in_page(started["id"], started["client_name"], return_host=started["return_host"])
 
 
 @router.post("/oauth/approvals/{approval_id}/sign-in")

@@ -196,8 +196,23 @@ class RefusalTests(OAuthCase):
         self.assertEqual(response.json()["grant_types"], ["authorization_code"], "the reply says what it got")
         self.assertEqual(self.register(grant_types=["client_credentials"]).status_code, 400)
 
+    def test_an_app_registering_without_a_redirect_address_is_held_to_its_first_one(self):
+        """Google's connectors register with no redirect_uris and send a 2,000-character state."""
+        google = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-905bd694"
+        response = self.mcp.post("/oauth/register", json={"client_name": "Gemini", "token_endpoint_auth_method": "none"})
+        self.assertEqual(response.status_code, 201, response.text)
+        client_id = response.json()["client_id"]
+        verifier, challenge = pkce()
+        page = self.authorize(client_id, challenge, redirect_uri=google, state="s" * 2000)
+        self.assertEqual(page.status_code, 200, page.text)
+        self.assertIn("oauth-redirect.googleusercontent.com", page.text, "the page says where Allow goes")
+        other = self.authorize(client_id, pkce()[1], redirect_uri="https://evil.example/cb")
+        self.assertEqual(other.status_code, 400, "the first address is now the only one")
+        fresh = self.mcp.post("/oauth/register", json={"client_name": "x", "token_endpoint_auth_method": "none"}).json()
+        self.assertEqual(self.authorize(fresh["client_id"], pkce()[1], redirect_uri="javascript:alert(1)").status_code, 400)
+
     def test_registration_checks_redirect_addresses(self):
-        for bad in (["http://evil.example/cb"], ["https://x.example/cb#frag"], [], ["javascript:alert(1)"]):
+        for bad in (["http://evil.example/cb"], ["https://x.example/cb#frag"], ["javascript:alert(1)"], ["https://x.example/cb"] * 21):
             self.assertEqual(self.register(redirect_uris=bad).status_code, 400, bad)
         self.assertEqual(self.register(redirect_uris=["http://localhost:33418/callback"]).status_code, 201)
         # Desktop apps return to their own scheme (Cursor, VS Code, reverse-domain native apps).

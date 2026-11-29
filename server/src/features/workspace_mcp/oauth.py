@@ -32,9 +32,10 @@ SCOPE = "workspaces"
 APPROVAL_MINUTES = 15
 CODE_MINUTES = 5
 MAX_CLIENTS = 1000
-MAX_REDIRECT_URIS = 5
+MAX_REDIRECT_URIS = 20
 MAX_URI_CHARS = 500
-MAX_STATE_CHARS = 500
+# The app's own value, sent back unchanged. Google's connectors send about 2,000 characters.
+MAX_STATE_CHARS = 4_000
 CLIENT_NAME_CHARS = 60
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 # RFC 7636: a verifier is 43–128 unreserved characters; its S256 challenge is 43 base64url characters.
@@ -186,8 +187,13 @@ def clean_client_name(raw) -> str:
 def register(body: dict) -> dict:
     """RFC 7591 dynamic registration. Returns the client as the RFC's response (with the secret, once)."""
     uris = body.get("redirect_uris")
-    if not isinstance(uris, list) or not 1 <= len(uris) <= MAX_REDIRECT_URIS:
-        raise OAuthError("invalid_redirect_uri", f"Send 1 to {MAX_REDIRECT_URIS} redirect_uris.")
+    # Some apps (Google's connectors) register without a redirect URI. The first one they use at
+    # /oauth/authorize is then fixed for good (`bind_redirect_uri`): registration is open to any app
+    # anyway, so this gives nothing an app couldn't get by registering that URI itself.
+    if uris is None:
+        uris = []
+    if not isinstance(uris, list) or len(uris) > MAX_REDIRECT_URIS:
+        raise OAuthError("invalid_redirect_uri", f"Send at most {MAX_REDIRECT_URIS} redirect_uris.")
     uris = [checked_redirect_uri(uri) for uri in uris]
     method = body.get("token_endpoint_auth_method", "client_secret_basic")
     if method not in AUTH_METHODS:
@@ -230,6 +236,17 @@ def client(client_id) -> dict | None:
         return db.execute("SELECT * FROM oauth_clients WHERE id = %s", (client_id,)).fetchone()
 
 
+def bind_redirect_uri(found: dict, redirect_uri) -> dict:
+    """For an app registered without a redirect URI: its first one becomes its only one. The update
+    only applies while the list is still empty, so two requests at once can't both pick one."""
+    uri = checked_redirect_uri(redirect_uri)
+    with database() as db:
+        db.execute("UPDATE oauth_clients SET redirect_uris = %s WHERE id = %s AND redirect_uris = '[]'::jsonb",
+                   (Jsonb([uri]), found["id"]))
+        row = db.execute("SELECT * FROM oauth_clients WHERE id = %s", (found["id"],)).fetchone()
+    return row
+
+
 # --- the approval page -------------------------------------------------------------------------
 
 def start_approval(params: dict) -> dict:
@@ -239,6 +256,8 @@ def start_approval(params: dict) -> dict:
     if found is None:
         raise OAuthError("invalid_client", "This app isn't registered with Mula. Remove it and add it again.")
     redirect_uri = params.get("redirect_uri")
+    if not found["redirect_uris"]:
+        found = bind_redirect_uri(found, redirect_uri)
     if redirect_uri not in found["redirect_uris"]:
         raise OAuthError("invalid_request", "The app sent a redirect address it didn't register.")
     if params.get("response_type") != "code":
@@ -258,7 +277,15 @@ def start_approval(params: dict) -> dict:
                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                    (approval_id, found["id"], redirect_uri, state, challenge, project_id,
                     now() + timedelta(minutes=APPROVAL_MINUTES)))
-    return {"id": approval_id, "client_name": found["name"]}
+    return {"id": approval_id, "client_name": found["name"], "return_host": return_host(redirect_uri)}
+
+
+def return_host(redirect_uri: str) -> str:
+    """Where the browser goes after Allow, shown on the page so the person can tell which app it is."""
+    parts = urlsplit(redirect_uri)
+    if parts.hostname:
+        return parts.hostname
+    return parts.scheme + ":"
 
 
 def pending(approval_id) -> dict:
