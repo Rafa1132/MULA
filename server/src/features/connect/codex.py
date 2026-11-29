@@ -36,6 +36,8 @@ BUNDLED_BINARIES = (Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli
 SANDBOX_FOR_MODE = {"plan": "read-only", "manual": "read-only", "acceptEdits": "workspace-write", "auto": "workspace-write"}
 # Codex names its threads with UUIDs. Checked before one goes into argv, so it can never be a flag.
 THREAD_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# A model name from MULA_CODEX_MODEL (the helper's environment), checked before it goes into argv.
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
 TIMEOUT_SECONDS = 1800
 MAX_OUTPUT_BYTES = 50_000_000
 LINE_LIMIT = 8 * 1024 * 1024
@@ -65,13 +67,20 @@ def find_binary(env: dict[str, str]) -> str | None:
     return None
 
 
-def build_argv(binary: str, thread_id: str | None, mode: str) -> list[str]:
+def build_argv(binary: str, thread_id: str | None, mode: str, model: str | None = None) -> list[str]:
     """The command line for one turn. Pure, so the rules above can be tested directly. Options go
-    after `resume` too, because `codex exec resume` takes its own copy of them."""
+    after `resume` too, because `codex exec resume` takes its own copy of them.
+
+    `model` overrides the model in the sender's ~/.codex/config.toml, for a config that names one
+    their ChatGPT account can't use; None keeps their own choice."""
     sandbox = SANDBOX_FOR_MODE.get(mode)
     if sandbox is None:
         raise CodexError("Choose a permission mode: manual, acceptEdits, auto or plan.")
     options = ["--json", "--skip-git-repo-check", "-c", f'sandbox_mode="{sandbox}"', "-c", 'approval_policy="never"']
+    if model is not None:
+        if not MODEL_NAME.fullmatch(model):
+            raise CodexError("MULA_CODEX_MODEL isn't a model name.")
+        options += ["-m", model]
     if thread_id is None:
         return [binary, "exec", *options, "-"]
     if not THREAD_ID.fullmatch(thread_id):
@@ -261,14 +270,14 @@ class CodexTurn:
     def thread_id(self) -> str | None:
         return self.parser.thread_id
 
-    async def start(self, prompt: str, thread_id: str | None, mode: str) -> None:
+    async def start(self, prompt: str, thread_id: str | None, mode: str, model: str | None = None) -> None:
         if not self.folder.is_dir():
             raise CodexError("This project's folder doesn't exist on this computer.")
         env = environment()
         binary = find_binary(env)
         if binary is None:
             raise CodexError("Codex isn't installed on this computer. Install it (npm install -g @openai/codex) and run `codex login`.")
-        argv = build_argv(binary, thread_id, mode)
+        argv = build_argv(binary, thread_id, mode, model)
         try:
             self.process = await asyncio.create_subprocess_exec(
                 *argv, cwd=self.folder, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -372,7 +381,7 @@ class CodexTurn:
         return scrub(raw.decode("utf-8", "replace"))[-300:]
 
 
-async def begin(folder: Path, prompt: str, thread_id: str | None, mode: str) -> CodexTurn:
+async def begin(folder: Path, prompt: str, thread_id: str | None, mode: str, model: str | None = None) -> CodexTurn:
     turn = CodexTurn(folder)
-    await turn.start(prompt, thread_id, mode)
+    await turn.start(prompt, thread_id, mode, model)
     return turn

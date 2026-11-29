@@ -465,7 +465,9 @@ class Helper:
             prompt = job["message"]
         log(f"answering with Codex ({codex.SANDBOX_FOR_MODE.get(job['mode'], '?')})")
         await self.send_events(job, [{"type": "answered_by", "model": "Codex", "note": codex.NOTE}])
-        return await codex.begin(folder, prompt, thread_id, job["mode"])
+        # Optional: a model for Codex other than the one in ~/.codex/config.toml.
+        model = os.environ.get("MULA_CODEX_MODEL", "").strip() or None
+        return await codex.begin(folder, prompt, thread_id, job["mode"], model)
 
     def codex_threads_file(self, project_id: str) -> Path:
         return self.project_folder(project_id, "workspace") / "codex-threads.json"

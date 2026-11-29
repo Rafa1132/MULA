@@ -67,6 +67,13 @@ class CommandLineTests(unittest.TestCase):
             with self.assertRaises(codex.CodexError):
                 codex.build_argv("codex", bad, "auto")
 
+    def test_a_model_from_the_helpers_settings_is_checked_before_it_is_used(self):
+        self.assertEqual(codex.build_argv("codex", None, "plan", "gpt-6-luna")[-3:], ["-m", "gpt-6-luna", "-"])
+        self.assertNotIn("-m", codex.build_argv("codex", None, "plan"), "no setting keeps the sender's own model")
+        for bad in ("--dangerously-bypass-approvals-and-sandbox", "a b", ""):
+            with self.assertRaises(codex.CodexError):
+                codex.build_argv("codex", None, "plan", bad)
+
     def test_which_modes_may_change_the_projects_files(self):
         self.assertEqual([mode for mode in ("manual", "acceptEdits", "auto", "plan") if jobs.changes_files("codex", mode)],
                          ["acceptEdits", "auto"])
