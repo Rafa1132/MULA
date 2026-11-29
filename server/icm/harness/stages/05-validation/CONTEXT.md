@@ -14,7 +14,7 @@ Check the workspace against the format and conventions, and fix it in place.
 
 ## Process
 
-1. Check the workspace has `SKILL.md`, every stage's `CONTEXT.md` and `setup/questionnaire.md` (when it has placeholders).
+1. Check the workspace has `SKILL.md`, `AGENTS.md` (Layer 0) with `CLAUDE.md` holding only `@AGENTS.md`, the top-level `CONTEXT.md` (Layer 1), every stage's `CONTEXT.md` and `setup/questionnaire.md` (when it has placeholders).
 2. Check every input path: Layer 3 files exist in the workspace; Layer 4 inputs come from an earlier stage's `output/`.
 3. Check every output is inside its stage's `output/`.
 4. Check every placeholder has a question, and every question's placeholder appears in a file.
@@ -29,7 +29,7 @@ Check the workspace against the format and conventions, and fix it in place.
 
 | Check | Pass Condition |
 |-------|---------------|
-| Complete | The workspace folder has SKILL.md and every stage CONTEXT.md |
+| Complete | The workspace folder has SKILL.md, CLAUDE.md, AGENTS.md, CONTEXT.md and every stage CONTEXT.md |
 | Report | Every check above has a pass or fail line, with fixes listed |
 
 ## Outputs

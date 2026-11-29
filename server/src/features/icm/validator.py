@@ -200,6 +200,7 @@ def validate_workspace(folder: Path, expected_name: str | None = None) -> list[I
     name = expected_name or folder.name
     texts = {path: run.read(path) for path in files if path.suffix == ".md"}
     check_skill(run, texts.get(PurePosixPath("SKILL.md")), name, PurePosixPath("SKILL.md") in files)
+    check_layers(run, files, texts)
     check_stages(run, texts)
     check_placeholders(run, texts)
     check_quality(run, files, texts)
@@ -439,6 +440,30 @@ def prose_lines(text: str) -> list[str]:
     return INLINE_CODE.sub("", without_blocks).splitlines()
 
 
+AGENTS = PurePosixPath("AGENTS.md")
+CLAUDE = PurePosixPath("CLAUDE.md")
+ROUTING = PurePosixPath("CONTEXT.md")
+CLAUDE_IMPORT = "@AGENTS.md"
+
+
+def check_layers(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPath, str | None]) -> None:
+    """ICM's Layer 0 (AGENTS.md, with CLAUDE.md importing it) and Layer 1 (the top-level CONTEXT.md).
+
+    Warnings, not errors: workspaces made before Mula followed this layout keep running, and an edit
+    chat with the harness adds the files."""
+    if AGENTS not in files:
+        run.warn(AGENTS, "missing-layer0", "Layer 0 is missing: write AGENTS.md (folder map, triggers, routing, what to load).")
+    if CLAUDE not in files:
+        run.warn(CLAUDE, "missing-layer0", f"Claude reads Layer 0 from CLAUDE.md: make it the single line {CLAUDE_IMPORT}.")
+    elif AGENTS in files:
+        claude = texts.get(CLAUDE)
+        agents = texts.get(AGENTS)
+        if claude is not None and agents is not None and claude.strip() not in (CLAUDE_IMPORT, agents.strip()):
+            run.warn(CLAUDE, "layer0-differs", f"CLAUDE.md says something else than AGENTS.md; make it the single line {CLAUDE_IMPORT}.")
+    if ROUTING not in files:
+        run.warn(ROUTING, "missing-layer1", "Layer 1 is missing: write a top-level CONTEXT.md (task routing, shared resources).")
+
+
 def check_quality(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPath, str | None]) -> None:
     for path in files:
         for part in path.parts:
@@ -449,7 +474,7 @@ def check_quality(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPa
         if text is None:
             continue
         count = len(text.splitlines())
-        entry = path.name in ("SKILL.md", "CONTEXT.md")
+        entry = path.name in ("SKILL.md", "CONTEXT.md", "AGENTS.md", "CLAUDE.md")
         if entry and count > ENTRY_LINES:
             run.warn(path, "length", f"{count} lines; keep {path.name} under {ENTRY_LINES} lines (routing only).")
         if not entry and count > REFERENCE_LINES:

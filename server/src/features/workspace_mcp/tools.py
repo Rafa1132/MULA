@@ -42,12 +42,12 @@ from ..workspaces.access import HEADER
 from . import files, oauth
 from .files import FileRefused
 
-INSTRUCTIONS = """Mula keeps a project's ICM workspaces (Interpretable Context Methodology): each is a folder with a \
-SKILL.md and numbered stages (stages/NN-name/CONTEXT.md, each with Inputs, Process and Outputs). The files live in \
+INSTRUCTIONS = """Mula keeps a project's ICM workspaces (Interpretable Context Methodology): each is a folder with \
+AGENTS.md (Layer 0; CLAUDE.md points to it), CONTEXT.md (Layer 1), a SKILL.md and numbered stages (stages/NN-name/CONTEXT.md, each with Inputs, Process and Outputs). The files live in \
 Mula, not in your working folder: read and write them only with these tools.
 
-Run a workspace: list_workspaces, then start_run(workspace). Read SKILL.md and each stage's CONTEXT.md with \
-read_workspace_file, in order. Layer 3 inputs are workspace files; Layer 4 inputs are earlier stages' outputs, read with \
+Run a workspace: list_workspaces, then start_run(workspace). Read AGENTS.md, then CONTEXT.md, then each \
+stage's CONTEXT.md with read_workspace_file, in order (a workspace without AGENTS.md starts at SKILL.md). Layer 3 inputs are workspace files; Layer 4 inputs are earlier stages' outputs, read with \
 read_run_file; "user" inputs come from the person you are working with. Save every stage's outputs with \
 write_output(run, stage, path), where path is what the stage's Outputs table names under output/.
 
@@ -158,8 +158,8 @@ def mcp_note(kind: str, workspace: str, run_path: str) -> str:
         return (f"This build edits the workspace \"{workspace}\". Follow Mula's builder: read_harness_file(\"SKILL.md\") and "
                 "its stages. Write the workspace's files with write_workspace_file, keep each builder stage's notes with "
                 "write_output, and finish with validate_workspace. Change only what the person asks for.")
-    return (f"This run follows the workspace \"{workspace}\" (folder {run_path}/ in Mula). Read SKILL.md and each stage's "
-            "CONTEXT.md with read_workspace_file, read earlier stages' outputs with read_run_file, and save each stage's "
+    return (f"This run follows the workspace \"{workspace}\" (folder {run_path}/ in Mula). Read AGENTS.md, CONTEXT.md and each "
+            "stage's CONTEXT.md with read_workspace_file (SKILL.md if it has no AGENTS.md), read earlier stages' outputs with read_run_file, and save each stage's "
             "outputs with write_output, never in your own working folder.")
 
 
@@ -448,8 +448,8 @@ def read_chat(ctx: Context, chat: ChatId, limit: Annotated[int, Field(ge=1, le=M
 
 @server.prompt(description="Run one of the project's Mula workspaces.")
 def run_workspace(workspace: str) -> str:
-    return (f"Run the Mula workspace \"{workspace}\" with Mula's workspace tools: start_run, then follow its SKILL.md and "
-            "each stage's CONTEXT.md in order, asking me for any user inputs, and save every stage's outputs with write_output.")
+    return (f"Run the Mula workspace \"{workspace}\" with Mula's workspace tools: start_run, then follow its AGENTS.md, "
+            "CONTEXT.md and each stage's CONTEXT.md in order, asking me for any user inputs, and save every stage's outputs with write_output.")
 
 
 @server.prompt(description="Build a new Mula workspace, or edit one, with Mula's builder.")

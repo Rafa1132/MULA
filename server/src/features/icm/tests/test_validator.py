@@ -138,6 +138,22 @@ class SampleTests(unittest.TestCase):
         (agent / "shared/extra.md").write_text("# Extra\n\n{{?OPTIONAL}}\n\n## Optional part\n\nText.\n\n{{/OPTIONAL}}\n")
         self.assertNotIn("conditional", errors(validator.validate_workspace(agent)))
 
+    def test_icm_layer_0_and_1_are_expected_but_only_warned_about(self):
+        (self.agent / "AGENTS.md").unlink()
+        (self.agent / "CONTEXT.md").unlink()
+        issues = self.check()
+        self.assertEqual(errors(issues), [], "an older workspace still runs")
+        self.assertEqual(warnings(issues), ["missing-layer0", "missing-layer1"])
+        (self.agent / "CLAUDE.md").unlink()
+        missing = sorted(issue.path for issue in self.check() if issue.check == "missing-layer0")
+        self.assertEqual(missing, ["AGENTS.md", "CLAUDE.md"])
+
+    def test_claude_md_imports_agents_md_or_matches_it(self):
+        (self.agent / "CLAUDE.md").write_text((self.agent / "AGENTS.md").read_text())
+        self.assertEqual(self.check(), [], "a full copy is fine too")
+        (self.agent / "CLAUDE.md").write_text("# Something else\n")
+        self.assertEqual(warnings(self.check()), ["layer0-differs"])
+
     def test_quality_warnings(self):
         (self.agent / "stages/02-analyse/references/long.md").write_text("line\n" * 201)
         (self.agent / "shared/Shop Notes.md").write_text("A dash — here.\n")
