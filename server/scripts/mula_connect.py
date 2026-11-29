@@ -12,6 +12,12 @@ Set two environment variables, never on the command line:
 - MULA_CONNECT_KEY: a key from Settings → Connect a computer in Mula (shown once);
 - MULA_URL: the Mula server, http://127.0.0.1:8000 unless Mula runs elsewhere.
 
+If you picked "Local" as your coding agent in Mula, your messages are answered instead by a model
+in Ollama on this computer (chat only: it sees the chat's text, not the files). Optional:
+MULA_LOCAL_MODEL, the Ollama model to use (default: the first one `ollama list` shows), and
+MULA_OLLAMA_URL (default http://127.0.0.1:11434). The helper tells Mula which agents this computer
+can run each time it asks for work.
+
 Optional: MULA_CONNECT_HOME, where the projects' copies live (default ~/MulaConnect). Each
 project's `files` folder there is a mirror of the project in Mula: files you add or change in it
 yourself are overwritten or removed at the next sync. Work in Mula's chat, not in that folder.
@@ -34,7 +40,7 @@ import httpx
 # would on the server: same arguments, same permission modes, never a bypass.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.features.claude_code import runner  # noqa: E402
-from src.features.connect import files  # noqa: E402
+from src.features.connect import chat_models, files  # noqa: E402
 from src.features.connect.sessions import claude_folder_name  # noqa: E402
 
 DEFAULT_URL = "http://127.0.0.1:8000"
@@ -48,6 +54,16 @@ FLUSH_SECONDS = 0.15
 FLUSH_EVENTS = 50
 # Below the server's MAX_BATCH_BYTES, leaving room for the JSON around the base64.
 UPLOAD_BATCH_BYTES = 6_000_000
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+# A local model may load slowly the first time and write slowly on a small computer.
+LOCAL_TIMEOUT = httpx.Timeout(600, connect=5)
+OLLAMA_CHECK_TIMEOUT = httpx.Timeout(2)
+LOCAL_FAILURES = chat_models.Failures(
+    status=lambda status: f"Ollama on your computer couldn't answer ({status}). Check that the model is pulled, then send again.",
+    midway="The local model stopped partway through. Send again to retry.",
+    timeout="The local model took too long to answer. Try a smaller model.",
+    unreachable="Couldn't reach Ollama on your computer. Start it, then send again.",
+)
 MISSING_SESSION_NOTE = ("This chat's earlier conversation ran on another computer and couldn't be brought here, so this "
                         "turn starts fresh. The chat's history is still in Mula; ask the person if you need context.")
 
@@ -145,11 +161,14 @@ def join_notes(first: str | None, second: str) -> str:
 
 
 class Helper:
-    def __init__(self, client: httpx.AsyncClient, home: Path):
+    def __init__(self, client: httpx.AsyncClient, home: Path, ollama_url: str = DEFAULT_OLLAMA_URL):
         # The client carries the server's address and the device key (see main).
         self.client = client
         self.home = home
         self.running: set[asyncio.Task] = set()
+        # Ollama gets a client of its own, so the device key never goes anywhere but Mula.
+        self.ollama_url = ollama_url.rstrip("/")
+        self.local = httpx.AsyncClient(timeout=LOCAL_TIMEOUT)
 
     # --- folders -----------------------------------------------------------------------------
 
@@ -180,7 +199,8 @@ class Helper:
         delay = 1
         while True:
             try:
-                job = (await self.call("GET", "/api/connect/jobs")).json()["job"]
+                agents = await self.agents()
+                job = (await self.call("GET", "/api/connect/jobs", headers={"X-Mula-Agents": ",".join(agents)})).json()["job"]
                 delay = 1
             except MulaError as error:
                 if error.status == 401:
@@ -203,6 +223,36 @@ class Helper:
             task = asyncio.create_task(self.run_job(job))
             self.running.add(task)
             task.add_done_callback(self.running.discard)
+
+    # --- what this computer can run -----------------------------------------------------------
+
+    async def agents(self) -> list[str]:
+        """The coding agents this computer can run, told to Mula on every poll. Claude Code is always
+        offered (a missing `claude` fails its turn with a clear message, as before); Local only while
+        Ollama answers with at least one model."""
+        agents = ["claude"]
+        if await self.ollama_models():
+            agents.append("local")
+        return agents
+
+    async def ollama_models(self) -> list[str]:
+        try:
+            response = await self.local.get(f"{self.ollama_url}/api/tags", timeout=OLLAMA_CHECK_TIMEOUT)
+            models = response.json().get("models", [])
+        except (httpx.HTTPError, json.JSONDecodeError, AttributeError):
+            return []
+        if response.status_code != 200 or not isinstance(models, list):
+            return []
+        return [model["name"] for model in models if isinstance(model, dict) and isinstance(model.get("name"), str)]
+
+    async def local_model(self) -> str | None:
+        chosen = os.environ.get("MULA_LOCAL_MODEL", "").strip()
+        if chosen:
+            return chosen
+        models = await self.ollama_models()
+        if not models:
+            return None
+        return models[0]
 
     # --- syncing -----------------------------------------------------------------------------
 
@@ -238,11 +288,14 @@ class Helper:
     async def restore_session(self, project_id: str, chat_id: str, session_id: str, folder: Path) -> tuple[bool, bool]:
         """Puts the chat's session where this computer's Claude Code looks. Returns (restored, moved):
         moved when it last ran in another folder, so Claude is told where the files are now."""
+        target = session_file(folder, session_id)
         try:
             response = await self.call("GET", f"/api/connect/sessions/{chat_id}", project_id)
         except MulaError:
-            return False, False
-        target = session_file(folder, session_id)
+            # Mula has no copy (for example, the server lost it in a restart), but this computer
+            # still has its own from an earlier turn: resume that one. Starting it as a new session
+            # instead would fail, because Claude Code refuses an id that already has a file.
+            return target.is_file(), False
         write_atomically(target, with_cwd(response.content, folder))
         previous = first_cwd(response.content)
         return True, previous is not None and previous != str(folder)
@@ -279,7 +332,70 @@ class Helper:
         if events:
             await self.call("POST", f"/api/connect/jobs/{job['id']}/events", json={"events": events})
 
+    async def follow_stop(self, job: dict, stopping: asyncio.Event) -> None:
+        """Stop and interrupt from Mula's chat for a Local answer, which asks nothing else."""
+        while not stopping.is_set():
+            try:
+                commands = (await self.call("GET", f"/api/connect/jobs/{job['id']}/commands")).json()["commands"]
+            except MulaError:
+                stopping.set()
+                return
+            except httpx.HTTPError:
+                await asyncio.sleep(1)
+                continue
+            if any(command["type"] in ("stop", "interrupt") for command in commands):
+                stopping.set()
+
+    async def run_local(self, job: dict) -> None:
+        """A Local answer: Ollama on this computer reads the prompt Mula sent and streams its reply.
+        Chat only, so nothing is pulled or uploaded."""
+        log(f"answering in {job['project_name']} with a local model")
+        stopping = asyncio.Event()
+        commands = asyncio.create_task(self.follow_stop(job, stopping))
+        try:
+            messages = job.get("messages")
+            model = await self.local_model()
+            if not isinstance(messages, list) or not messages:
+                await self.send_events(job, [{"type": "error", "detail": "Mula sent this computer an empty message."}])
+            elif model is None:
+                await self.send_events(job, [{"type": "error", "detail": LOCAL_FAILURES.unreachable}])
+            else:
+                note = f"Answered by {model} on the sender's computer (Ollama), which can't see or change the project's files."
+                await self.send_events(job, [{"type": "answered_by", "model": model, "note": note}])
+                body = {"model": model, "messages": messages, "stream": True}
+                events = chat_models.stream_completion(self.local, f"{self.ollama_url}/v1/chat/completions", body, {}, stopping, LOCAL_FAILURES)
+                await self.send_batched(job, events)
+        except Exception as error:  # Report any failure in the chat, then carry on with the next job.
+            log(f"the local answer failed: {error}")
+            try:
+                await self.send_events(job, [{"type": "error", "detail": f"Mula Connect on the sender's computer: {str(error)[:300]}"}])
+            except (httpx.HTTPError, MulaError):
+                pass
+        finally:
+            commands.cancel()
+            try:
+                await self.call("POST", f"/api/connect/jobs/{job['id']}/finish")
+            except (httpx.HTTPError, MulaError) as error:
+                log(f"couldn't tell Mula the turn ended: {error}")
+
+    async def send_batched(self, job: dict, events) -> None:
+        """Sends a stream of events in small batches, errors and the result at once."""
+        batch = []
+        loop = asyncio.get_running_loop()
+        last_flush = loop.time()
+        async for event in events:
+            batch.append(event)
+            urgent = event["type"] in ("error", "result")
+            if urgent or len(batch) >= FLUSH_EVENTS or loop.time() - last_flush > FLUSH_SECONDS:
+                await self.send_events(job, batch)
+                batch = []
+                last_flush = loop.time()
+        await self.send_events(job, batch)
+
     async def run_job(self, job: dict) -> None:
+        if job.get("agent") == "local":
+            await self.run_local(job)
+            return
         project_id = job["project_id"]
         log(f"running your message in {job['project_name']} ({job['mode']})")
         folder = self.project_folder(project_id, "files")
@@ -353,6 +469,7 @@ class Helper:
         for task in list(self.running):
             task.cancel()
         await self.client.aclose()
+        await self.local.aclose()
 
 
 async def main() -> int:
@@ -363,7 +480,8 @@ async def main() -> int:
     base_url = os.environ.get("MULA_URL", DEFAULT_URL).strip() or DEFAULT_URL
     home = Path(os.environ.get("MULA_CONNECT_HOME", "").strip() or Path.home() / "MulaConnect")
     client = httpx.AsyncClient(base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
-    helper = Helper(client, home)
+    ollama_url = os.environ.get("MULA_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL
+    helper = Helper(client, home, ollama_url)
     try:
         await helper.run()
     except MulaError as error:

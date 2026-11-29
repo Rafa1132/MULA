@@ -4,7 +4,8 @@ import { PROJECT_HEADER, isProjectId } from "../../../common/services/project.ts
 
 export type TeamRole = "editor" | "member";
 export type Role = "owner" | TeamRole;
-export type Teammate = { account_id: string; username: string; role: Role; you: boolean };
+// `openrouter_allowed`: may use the owner's OpenRouter credit as their coding agent (always true for the owner).
+export type Teammate = { account_id: string; username: string; role: Role; you: boolean; openrouter_allowed: boolean };
 
 export const ROLE_LABELS: Record<Role, string> = { owner: "Owner", editor: "Editor", member: "Member" };
 export const ROLE_HINTS: Record<TeamRole, string> = {
@@ -53,6 +54,13 @@ export async function addTeammate(projectId: string, username: string, role: Tea
 export async function changeRole(projectId: string, accountId: string, role: TeamRole): Promise<Teammate> {
   const response = await call(projectId, `/api/project/members/${encodeURIComponent(accountId)}`, { method: "PATCH", body: JSON.stringify({ role }) },
     "Couldn't change that role.");
+  return response.json();
+}
+
+/** Lets a teammate use (or stops them using) the owner's OpenRouter credit for their coding agent. */
+export async function allowOpenRouter(projectId: string, accountId: string, allowed: boolean): Promise<Teammate> {
+  const response = await call(projectId, `/api/project/members/${encodeURIComponent(accountId)}`,
+    { method: "PATCH", body: JSON.stringify({ openrouter_allowed: allowed }) }, "Couldn't change that teammate's OpenRouter access.");
   return response.json();
 }
 

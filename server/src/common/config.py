@@ -109,3 +109,11 @@ if MULA_RELAXED_AUTH and SECURE_COOKIES:
 MULA_CHAT_RUNTIME = os.getenv("MULA_CHAT_RUNTIME", "hermes").strip().lower() or "hermes"
 if MULA_CHAT_RUNTIME not in ("hermes", "claude-code"):
     raise RuntimeError('MULA_CHAT_RUNTIME must be "hermes" or "claude-code".')
+
+# Whether people in Mula Connect projects may pick "OpenRouter" as their coding agent: Qwen 3.8 on
+# this server's OpenRouter key, a chat-only answer that can't touch files (features/connect/openrouter.py),
+# for the owner and the teammates the owner allows. "on" (the default) or "off". Each answer is paid
+# from the server owner's OpenRouter credit.
+MULA_OPENROUTER_AGENT = os.getenv("MULA_OPENROUTER_AGENT", "on").strip().lower() or "on"
+if MULA_OPENROUTER_AGENT not in ("on", "off"):
+    raise RuntimeError('MULA_OPENROUTER_AGENT must be "on" or "off".')

@@ -127,6 +127,12 @@ class ConnectCase(AccountFixture):
         self.addCleanup(runner.LIVE.clear)
         self.addCleanup(jobs.HELPERS.clear)
         self.addCleanup(jobs.JOBS.clear)
+        # Sends in a Connect project need a chosen coding agent (agents.py); these tests are about Claude.
+        self.pick_agent(self.account["id"], "claude")
+
+    def pick_agent(self, account_id, agent):
+        with accounts.database() as db:
+            db.execute("UPDATE accounts SET coding_agent = %s WHERE id = %s", (agent, account_id))
 
     def new_key(self, client=None, label="My laptop"):
         response = (client or self.client).post("/api/connect/keys", json={"label": label})
@@ -150,6 +156,7 @@ class ConnectCase(AccountFixture):
         with accounts.database() as db:
             db.execute("INSERT INTO project_members (project_id, account_id, role) VALUES (%s, %s, %s)", (self.project["id"], account["id"], role))
         client.headers["X-Mula-Project"] = self.project["id"]
+        self.pick_agent(account["id"], "claude")
         return client, account
 
 

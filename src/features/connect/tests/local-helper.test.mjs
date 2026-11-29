@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalRequest, keyFile, localConnectAvailable } from "../server/local-helper.ts";
+import { isLocalRequest, keyFile, localConnectAvailable, venvPython } from "../server/local-helper.ts";
 
 function request(method, headers) {
   return new Request("http://127.0.0.1:3000/api/local-connect", { method, headers });
@@ -32,4 +32,10 @@ test("a hosted copy of the web app never starts programs", () => {
   assert.equal(localConnectAvailable(), true);
   if (saved === undefined) delete process.env.MULA_LOCAL_CONNECT;
   else process.env.MULA_LOCAL_CONNECT = saved;
+});
+
+test("the helper starts with the venv's Python on every system", () => {
+  assert.ok(venvPython("/mula", "darwin").endsWith(["server", ".venv", "bin", "python"].join("/")));
+  assert.ok(venvPython("/mula", "linux").endsWith("bin/python"));
+  assert.ok(venvPython("/mula", "win32").includes("Scripts") && venvPython("/mula", "win32").endsWith("python.exe"));
 });

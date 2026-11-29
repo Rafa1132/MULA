@@ -42,6 +42,7 @@ services:
     volumes:
       - mula-hermes:/app/.runtime/hermes
       - mula-workspaces:/app/.runtime/workspaces
+      - mula-connect-sessions:/app/.runtime/connect_sessions
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,3 +75,6 @@ volumes:
   mula-hermes:
   # Each account's memory store.
   mula-workspaces:
+  # Mula Connect: each chat's Claude session, carried between teammates' computers. Without a
+  # volume a rebuild of api erases them, and the next turn loses the chat's memory.
+  mula-connect-sessions:

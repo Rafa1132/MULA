@@ -28,6 +28,21 @@ mula_connect = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mula_connect)
 
 
+def fake_ollama(request: httpx.Request) -> httpx.Response:
+    """Ollama on "this computer": one model, and a streamed answer that echoes the last message."""
+    if request.url.path == "/api/tags":
+        return httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]})
+    body = json.loads(request.content)
+    last = body["messages"][-1]["content"]
+    chunks = [{"choices": [{"delta": {"content": "Local says: "}}]}, {"choices": [{"delta": {"content": last}}]}]
+    stream = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+    FAKE_OLLAMA_REQUESTS.append(body)
+    return httpx.Response(200, content=stream.encode(), headers={"Content-Type": "text/event-stream"})
+
+
+FAKE_OLLAMA_REQUESTS: list[dict] = []
+
+
 async def local_begin(chat_id, workspace, folder, message, session_id, resume, mode, note):
     """runner.begin without the one-turn-per-chat registry: in this test the server's RemoteTurn
     for the same chat is in that registry too, which on two real computers it never is."""
@@ -59,6 +74,36 @@ class PureHelperTests(unittest.TestCase):
         self.assertEqual(mula_connect.first_cwd(data), "/Users/sari/MulaConnect/p/files", "where it last ran, to tell Claude it moved")
 
 
+class RestoreSessionTests(unittest.IsolatedAsyncioTestCase):
+    """Mula has no copy of the chat's session (a server restart lost it)."""
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        home_patch = patch.object(Path, "home", lambda: self.root / "home")
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
+        self.helper = mula_connect.Helper(httpx.AsyncClient(), self.root / "connect-home")
+        self.addAsyncCleanup(self.helper.close)
+
+        async def no_saved_session(*args, **kwargs):
+            raise mula_connect.MulaError("There is no saved session for this chat yet.", 404)
+
+        self.helper.call = no_saved_session
+        self.folder = self.root / "files"
+
+    async def test_this_computers_own_copy_is_resumed(self):
+        local = mula_connect.session_file(self.folder, "s-1")
+        local.parent.mkdir(parents=True)
+        local.write_text('{"type": "user"}\n')
+        self.assertEqual(await self.helper.restore_session("p", "c", "s-1", self.folder), (True, False))
+        self.assertEqual(local.read_text(), '{"type": "user"}\n', "left as it was")
+
+    async def test_without_any_copy_the_turn_starts_fresh(self):
+        self.assertEqual(await self.helper.restore_session("p", "c", "s-1", self.folder), (False, False))
+
+
 class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir),
@@ -70,6 +115,7 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         for registry in (runner.LIVE, jobs.HELPERS, jobs.JOBS):
             self.addCleanup(registry.clear)
         self.assertEqual(self.client.patch("/api/project/connect", json={"enabled": True}).status_code, 200)
+        self.assertEqual(self.client.put("/api/project/coding-agent", json={"agent": "claude"}, headers={"X-Mula-Project": self.project["id"]}).status_code, 200)
         secret = self.client.post("/api/connect/keys", json={"label": "laptop"}).json()["secret"]
         transport = httpx.ASGITransport(app=app)
         cookie = "; ".join(f"{name}={value}" for name, value in self.client.cookies.items())
@@ -78,6 +124,10 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         device = httpx.AsyncClient(transport=transport, base_url="http://test", headers={"Authorization": f"Bearer {secret}"})
         self.home = self.data_dir / "connect-home"
         self.helper = mula_connect.Helper(device, self.home)
+        # Never the real Ollama on the computer running the tests.
+        await self.helper.local.aclose()
+        self.helper.local = httpx.AsyncClient(transport=httpx.MockTransport(fake_ollama))
+        FAKE_OLLAMA_REQUESTS.clear()
         self.running = asyncio.ensure_future(self.helper.run())
         self.addAsyncCleanup(self.stop_helper)
         self.addAsyncCleanup(self.page.aclose)
@@ -131,3 +181,29 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         kinds = [json.loads(line)["type"] for line in response.text.splitlines()]
         self.assertEqual(kinds[-2:], ["result", "done"], kinds)
         self.assertFalse((self.master / "seen.json").exists(), "the stand-in's own file stayed on the helper")
+
+    async def test_a_local_answer_comes_from_ollama_on_this_computer_and_changes_nothing(self):
+        self.assertEqual(jobs.helper_for(self.account["id"]).agents, ("claude", "local"), "the helper told Mula Ollama is there")
+        chosen = await self.page.put("/api/project/coding-agent", json={"agent": "local"})
+        self.assertEqual(chosen.status_code, 200, chosen.text)
+        response = await asyncio.wait_for(self.page.post("/api/agents/operator/chat",
+                                                         json={"message": "hello there", "stream": True, "permission_mode": "acceptEdits"}), 20)
+        events = [json.loads(line) for line in response.text.splitlines()]
+        kinds = [event["type"] for event in events]
+        self.assertEqual(kinds[-2:], ["result", "done"], kinds)
+        self.assertIn("answered_by", kinds)
+        self.assertEqual("".join(event["content"] for event in events if event["type"] == "token"), "Local says: hello there")
+        request = FAKE_OLLAMA_REQUESTS[-1]
+        self.assertEqual(request["model"], "qwen3:4b")
+        self.assertEqual(request["messages"][0]["role"], "system")
+        self.assertEqual(request["messages"][-1], {"role": "user", "content": "hello there"})
+        self.assertFalse((self.home / "projects" / self.project["id"] / "files" / "brief.md").exists(), "nothing was synced")
+        for _ in range(100):
+            if not jobs.JOBS:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual(jobs.JOBS, {}, "the helper finished the job")
+        chat_id = events[0]["chat_id"]
+        saved = (await self.page.get(f"/api/chats/{chat_id}")).json()["messages"]
+        self.assertEqual(saved[-1]["text"], "Local says: hello there")
+        self.assertIn("local model", saved[-1]["note"])

@@ -21,7 +21,7 @@ from ..chats.routes import CHAT_ID
 from ..claude_code import service as claude_service
 from ..workspaces import service as workspaces
 from ..workspaces.access import HEADER, current_project
-from . import files, jobs, keys, projects, sessions
+from . import agents, files, jobs, keys, projects, sessions
 
 router = APIRouter(prefix="/api")
 
@@ -41,6 +41,11 @@ class NewKey(BaseModel):
 class ConnectSwitch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool
+
+
+class AgentChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agent: str = Field(max_length=20)
 
 
 class EventBatch(BaseModel):
@@ -84,6 +89,17 @@ def switch_connect(request: ConnectSwitch, project: dict = Depends(current_proje
     return project_connect(project)
 
 
+@router.get("/project/coding-agent")
+def coding_agent(project: dict = Depends(current_project)):
+    """Your coding agent (saved on your account) and which ones you can use in this project."""
+    return agents.view(project)
+
+
+@router.put("/project/coding-agent")
+def choose_coding_agent(request: AgentChoice, project: dict = Depends(current_project)):
+    return agents.choose(project, request.agent)
+
+
 # --- the helper ----------------------------------------------------------------------------------
 
 
@@ -114,14 +130,24 @@ def me(account: dict = Depends(device)):
     return {"username": account["username"]}
 
 
+def helper_agents(header: str | None) -> tuple[str, ...] | None:
+    """The coding agents a helper says its computer can run, from `X-Mula-Agents: claude,local`.
+    Unknown names are dropped; no header (a helper from before coding agents) means no change."""
+    if header is None:
+        return None
+    named = {part.strip() for part in header[:200].split(",")}
+    return tuple(agent for agent in jobs.HELPER_AGENTS if agent in named)
+
+
 @router.get("/connect/jobs")
-async def next_job(request: Request, account: dict = Depends(device)):
+async def next_job(request: Request, account: dict = Depends(device),
+                   x_mula_agents: str | None = Header(default=None, alias="X-Mula-Agents")):
     """Long-poll: the next turn this person sent, or {"job": null} after a while."""
 
     async def connected() -> bool:
         return not await request.is_disconnected()
 
-    return {"job": await jobs.next_job(account["id"], connected)}
+    return {"job": await jobs.next_job(account["id"], connected, helper_agents(x_mula_agents))}
 
 
 @router.post("/connect/jobs/{job_id}/events", status_code=204)

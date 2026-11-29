@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth import accounts
@@ -52,9 +52,11 @@ class NewMember(BaseModel):
     role: str = Field(max_length=20)
 
 
-class RoleChange(BaseModel):
+class MemberChange(BaseModel):
+    """A new role, whether they may use the owner's OpenRouter credit, or both."""
     model_config = ConfigDict(extra="forbid", strict=True)
-    role: str = Field(max_length=20)
+    role: str | None = Field(default=None, max_length=20)
+    openrouter_allowed: bool | None = None
 
 
 # Account ids are uuid4 text (features/auth); checked so a bad id is a 422, not a lookup.
@@ -72,8 +74,15 @@ def add_member(request: NewMember, project: dict = Depends(current_project)):
 
 
 @router.patch("/project/members/{account_id}")
-def change_role(request: RoleChange, account_id: str = Path(pattern=ACCOUNT_ID), project: dict = Depends(current_project)):
-    return members.change_role(project, account_id, request.role)
+def change_member(request: MemberChange, account_id: str = Path(pattern=ACCOUNT_ID), project: dict = Depends(current_project)):
+    if request.role is None and request.openrouter_allowed is None:
+        raise HTTPException(422, "Send a role, openrouter_allowed, or both.")
+    member = None
+    if request.role is not None:
+        member = members.change_role(project, account_id, request.role)
+    if request.openrouter_allowed is not None:
+        member = members.set_openrouter(project, account_id, request.openrouter_allowed)
+    return member
 
 
 @router.delete("/project/members/{account_id}", status_code=204)

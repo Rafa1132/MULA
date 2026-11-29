@@ -97,3 +97,40 @@ export async function switchProjectConnect(projectId: string, enabled: boolean):
   const response = await call("/api/project/connect", { method: "PATCH", body: JSON.stringify({ enabled }) }, "Couldn't change where Claude runs.", projectId);
   return response.json();
 }
+
+// Each person's coding agent (server: features/connect/agents.py). Saved on the account; the choices
+// say which ones this person can use in this project, and why not.
+export const AGENT_IDS = ["claude", "codex", "local", "openrouter"] as const;
+export type AgentId = (typeof AGENT_IDS)[number];
+export type AgentChoice = { id: AgentId; label: string; detail: string; available: boolean; reason: string | null };
+export type CodingAgent = { agent: AgentId | null; choices: AgentChoice[] };
+
+function checkedCodingAgent(result: unknown): CodingAgent {
+  const value = result as CodingAgent | null;
+  if (!value || !Array.isArray(value.choices)) throw new Error("The server sent coding agents Mula can't read.");
+  if (value.agent !== null && !AGENT_IDS.includes(value.agent)) throw new Error("The server sent coding agents Mula can't read.");
+  return value;
+}
+
+export async function readCodingAgent(projectId: string): Promise<CodingAgent> {
+  const response = await call("/api/project/coding-agent", {}, "Couldn't load your coding agent.", projectId);
+  return checkedCodingAgent(await response.json());
+}
+
+export async function chooseCodingAgent(projectId: string, agent: AgentId): Promise<CodingAgent> {
+  const response = await call("/api/project/coding-agent", { method: "PUT", body: JSON.stringify({ agent }) }, "Couldn't save your coding agent.", projectId);
+  return checkedCodingAgent(await response.json());
+}
+
+/** True for the server's refusal to send before a coding agent is chosen (connect/agents.py). */
+export function needsAgent(message: string) {
+  return message === "Choose your coding agent first.";
+}
+
+/** The chosen agent's name, or "" when none is chosen. */
+export function agentLabel(view: CodingAgent | null) {
+  if (!view || view.agent === null) return "";
+  const choice = view.choices.find((item) => item.id === view.agent);
+  if (!choice) return "";
+  return choice.label;
+}
