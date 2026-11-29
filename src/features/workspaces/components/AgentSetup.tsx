@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ConnectionList, NewConnection, PanelChoice } from "../services/mcp";
-import { CLAUDE_APP, CLIENTS, connectAgent, disconnectAgent, listConnections, setupFor, whereToPaste } from "../services/mcp";
+import { CLAUDE_APP, CLIENTS, claudeAppConnector, connectAgent, connectorTag, disconnectAgent, listConnections, setupFor, whereToPaste } from "../services/mcp";
 
 /**
  * Connect a coding agent: pick the agent, press Connect, paste what appears. Behind it Mula makes a key
@@ -16,6 +16,9 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
   const [copied, setCopied] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  // A fresh tag each time the panel opens (or on New address), so the Claude app never says the
+  // address already exists. The panel only opens on a click, so this runs in the browser.
+  const [tag, setTag] = useState(() => connectorTag());
 
   useEffect(() => {
     listConnections(projectId).then(setList).catch((failure: Error) => setError(failure.message));
@@ -59,6 +62,15 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
   if (made) setup = setupFor(made.client, made.name, made.url, made.secret);
   let copyLabel = "Copy";
   if (copied) copyLabel = "Copied";
+  let claudeApp: { url: string; name: string } | null = null;
+  if (list) {
+    try {
+      claudeApp = claudeAppConnector(list.url, list.name, tag);
+    } catch {
+      // An address Mula can't tag (the plain one): show it as the server sent it.
+      claudeApp = { url: list.url, name: list.name };
+    }
+  }
   let clientLabel = "agent";
   const chosen = CLIENTS.find((item) => item.id === client);
   if (chosen) clientLabel = chosen.label;
@@ -73,10 +85,14 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
       </div>
       {client !== CLAUDE_APP && <button className="ws-button" disabled={working} onClick={connect}>Connect {clientLabel}</button>}
     </div>}
-    {!made && client === CLAUDE_APP && list && <div className="ws-agent-made">
-      <p>{whereToPaste(CLAUDE_APP, list.name)}</p>
-      <pre className="ws-code">{list.url}</pre>
-      <div className="ws-actions"><button className="ws-button" onClick={() => void copy(list.url)}>{copyLabel}</button></div>
+    {!made && client === CLAUDE_APP && list && claudeApp && <div className="ws-agent-made">
+      <p>{whereToPaste(CLAUDE_APP, claudeApp.name)}</p>
+      <pre className="ws-code">{claudeApp.url}</pre>
+      <div className="ws-actions">
+        <button className="ws-button" onClick={() => void copy(claudeApp.url)}>{copyLabel}</button>
+        <button className="text-button" onClick={() => { setTag(connectorTag()); setCopied(false); }}>New address</button>
+      </div>
+      <p className="ws-muted">Each address is new to the Claude app, so it never says it already exists; they all open this project.</p>
       {list.url.startsWith("http://") && <p className="ws-muted">This Mula runs only on this computer, so the Claude app can&apos;t reach it. Use the hosted Mula for that.</p>}
     </div>}
     {made && <div className="ws-agent-made" role="status">

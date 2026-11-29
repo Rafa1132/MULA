@@ -50,6 +50,28 @@ export function setupFor(client: AgentClient, name: string, url: string, secret:
   return JSON.stringify(config, null, 2);
 }
 
+// A short random tag that makes each Claude app connector's address new to Claude (a-z, 0-9).
+const TAG_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+const TAG_LENGTH = 4;
+
+export function connectorTag(random: (bytes: Uint8Array) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)) {
+  const bytes = random(new Uint8Array(TAG_LENGTH));
+  return Array.from(bytes, (byte) => TAG_CHARS[byte % TAG_CHARS.length]).join("");
+}
+
+/**
+ * The Claude app's connector: the project's address and name with `tag` added (mula-mcp → mula-mcp-k3f9).
+ * The Claude app refuses an address it already has, even after the connector was removed there, and
+ * Mula can't change the Claude account. Mula reads only the project id from the address, so every
+ * tagged address opens the same project and never collides with an earlier one.
+ */
+export function claudeAppConnector(url: string, name: string, tag: string) {
+  if (!/^[a-z0-9]{1,8}$/.test(tag) || !URL_PATTERN.test(url) || !NAME_PATTERN.test(name) || url.endsWith("/")) {
+    throw new Error("The server sent an address Mula can't use.");
+  }
+  return { url: `${url}-${tag}`, name: `${name}-${tag}` };
+}
+
 /** Where to paste it, in a sentence. */
 export function whereToPaste(client: PanelChoice, name: string) {
   if (client === CLAUDE_APP) return `In the Claude app or claude.ai: Settings → Connectors → Add custom connector. Name it ${name}, paste this URL, then sign in to Mula and choose this project.`;

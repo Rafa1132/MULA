@@ -40,3 +40,14 @@ test("the Claude app is offered first and needs only the URL", async () => {
   assert.equal(clients[0].id, CLAUDE_APP);
   assert.ok(where(CLAUDE_APP, "mula-mcp").includes("Name it mula-mcp"));
 });
+
+test("each Claude app connector gets an address Claude hasn't seen, for the same project", async () => {
+  const { claudeAppConnector, connectorTag } = await import("../services/mcp.ts");
+  assert.deepEqual(claudeAppConnector(URL, "mula-mcp", "k3f9"), { url: `${URL}-k3f9`, name: "mula-mcp-k3f9" });
+  assert.match(connectorTag(), /^[a-z0-9]{4}$/);
+  assert.equal(connectorTag((bytes) => bytes.fill(0)), "aaaa");
+  assert.notEqual(connectorTag(), connectorTag(), "random each time (a 1 in 1.7 million repeat)");
+  for (const [url, name, tag] of [[URL, "mula-mcp", "K3F9"], [URL, "mula-mcp", "a;b"], ["http://127.0.0.1:8000/workspace-mcp/", "mula-mcp", "k3f9"], [URL, "x; rm", "k3f9"]]) {
+    assert.throws(() => claudeAppConnector(url, name, tag), undefined, `${url} ${name} ${tag}`);
+  }
+});
