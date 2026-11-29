@@ -80,6 +80,15 @@ def project_page(approval_id: str, client_name: str, username: str, found: list[
 </form>""")
 
 
+def stale_page(approval_id: str, error: oauth.OAuthError) -> HTMLResponse:
+    """For a sign-in link that can't be used any more: a link already approved says so (the app has its
+    answer), anything else is the expiry message."""
+    if oauth.already_approved(approval_id):
+        return page("Already approved", "<h1>Already approved</h1><p>This connection went through. "
+                    "Go back to your app; there's nothing more to do here.</p>")
+    return error_page(error.message)
+
+
 def oauth_error(error: oauth.OAuthError) -> JSONResponse:
     return JSONResponse({"error": error.code, "error_description": error.message}, status_code=error.status,
                         headers={"Cache-Control": "no-store"})
@@ -164,7 +173,7 @@ def sign_in(approval_id: str, username: str = Form(max_length=64), password: str
     try:
         approval = oauth.pending(approval_id)
     except oauth.OAuthError as error:
-        return error_page(error.message)
+        return stale_page(approval_id, error)
     try:
         account = accounts.verify_password(username.strip(), password)
     except HTTPException as error:
@@ -184,7 +193,7 @@ def decide(approval_id: str, project_id: str = Form(max_length=64), decision: st
     try:
         approval = oauth.pending(approval_id)
     except oauth.OAuthError as error:
-        return error_page(error.message)
+        return stale_page(approval_id, error)
     if approval["account_id"] is None:
         return sign_in_page(approval_id, approval["client_name"], "Sign in first.")
     if decision != "approve":

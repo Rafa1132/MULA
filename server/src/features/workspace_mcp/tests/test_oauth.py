@@ -112,6 +112,18 @@ class FlowTests(OAuthCase):
                            code_verifier=pkce()[0])
         self.assertEqual((wrong.status_code, wrong.json()["error"]), (400, "invalid_grant"))
 
+    def test_allow_sent_twice_says_it_already_went_through(self):
+        client = self.register().json()
+        approval = self.approval_id(self.authorize(client["client_id"], pkce()[1]))
+        self.mcp.post(f"/oauth/approvals/{approval}/sign-in", data={"username": "owner", "password": PASSWORD})
+        form = {"project_id": self.project["id"], "decision": "approve"}
+        self.assertEqual(self.mcp.post(f"/oauth/approvals/{approval}/decide", data=form, follow_redirects=False).status_code, 303)
+        again = self.mcp.post(f"/oauth/approvals/{approval}/decide", data=form, follow_redirects=False)
+        self.assertEqual(again.status_code, 200)
+        self.assertIn("Already approved", again.text)
+        self.assertNotIn("code=", again.text, "no second code")
+        self.assertIn("expired", self.mcp.post("/oauth/approvals/never-made/decide", data=form).text)
+
     def test_a_wrong_password_stays_on_the_page(self):
         client = self.register().json()
         approval = self.approval_id(self.authorize(client["client_id"], pkce()[1]))

@@ -260,6 +260,16 @@ def pending(approval_id) -> dict:
     return row
 
 
+def already_approved(approval_id) -> bool:
+    """True when this approval was already granted: the page's Allow arrived twice (a double click, or
+    pressed again while the browser was leaving), and the first one went through."""
+    if not isinstance(approval_id, str) or len(approval_id) > 100:
+        return False
+    with database() as db:
+        row = db.execute("SELECT 1 FROM oauth_authorizations WHERE id = %s AND code_hash IS NOT NULL", (approval_id,)).fetchone()
+    return row is not None
+
+
 def signed_in(approval_id: str, account_id: str) -> None:
     with database() as db:
         db.execute("UPDATE oauth_authorizations SET account_id = %s WHERE id = %s AND code_hash IS NULL", (account_id, approval_id))
