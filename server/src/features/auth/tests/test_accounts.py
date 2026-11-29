@@ -89,10 +89,13 @@ class AccountTests(AccountFixture, unittest.TestCase):
         import os
         import subprocess
         import sys
-        env = {**os.environ, 'MULA_INVITE_CODE': 'short'}
+        env = {**os.environ, 'MULA_INVITE_CODE': 'abcd'}
         result = subprocess.run([sys.executable, '-c', 'import src.common.config'], env=env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('at least 16 characters', result.stderr)
+        self.assertIn('at least 5 characters', result.stderr)
+        env['MULA_INVITE_CODE'] = 'spurs'
+        allowed = subprocess.run([sys.executable, '-c', 'import src.common.config'], env=env, capture_output=True, text=True)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
     def test_relaxed_rules_refuse_to_start_with_secure_cookies(self):
         import os

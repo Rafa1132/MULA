@@ -87,9 +87,12 @@ if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._:-]*", MULA_SPEECH_M
     raise ValueError("MULA_SPEECH_MODEL must look like author/model, for example hexgrad/kokoro-82m.")
 if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_:.-]{0,63}", MULA_SPEECH_VOICE):
     raise ValueError("MULA_SPEECH_VOICE must be a voice ID such as af_heart.")
-if MULA_INVITE_CODE and len(MULA_INVITE_CODE) < 16:
-    # Short codes can be guessed; sign-up has no per-attempt limit of its own.
-    raise ValueError("MULA_INVITE_CODE must be at least 16 characters; make one with: openssl rand -hex 16")
+# The owner chose a short, memorable code (for example a word). It stays at least 5 characters so a typo
+# like a one-letter code can't open sign-up; a word is guessable, and sign-up has no per-attempt limit of
+# its own, so a long random code (openssl rand -hex 16) is still the safer choice.
+MIN_INVITE_CODE_CHARS = 5
+if MULA_INVITE_CODE and len(MULA_INVITE_CODE) < MIN_INVITE_CODE_CHARS:
+    raise ValueError(f"MULA_INVITE_CODE must be at least {MIN_INVITE_CODE_CHARS} characters.")
 if MULA_SECRET_KEY and not re.fullmatch(r"[0-9a-fA-F]{64}", MULA_SECRET_KEY):
     raise ValueError("MULA_SECRET_KEY must be 64 hex characters; make one with: openssl rand -hex 32")
 if MULA_PUBLIC_URL and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?", MULA_PUBLIC_URL):

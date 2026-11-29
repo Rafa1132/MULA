@@ -60,7 +60,7 @@ the loopback.
 
 Do these in this order, so the server is never public with open sign-up:
 
-1. **Invite code first.** Add `MULA_INVITE_CODE=<openssl rand -hex 16>` to `server/.env.hermes` and
+1. **Invite code first.** Add `MULA_INVITE_CODE=<at least 5 characters; `openssl rand -hex 16` is safest>` to `server/.env.hermes` and
    recreate `api`. Sign-up then needs the code (sign-in doesn't); share it privately, never in the repo.
 2. **Host name.** In `~/mula/.env`: `MULA_PUBLIC_HOST=<ip with dashes>.sslip.io` (a free name that points
    at the IP), or your own domain with an A record to the VPS.
