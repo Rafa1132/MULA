@@ -21,8 +21,19 @@ services:
     # Host networking can't be combined with extra host mappings, and doesn't need them.
     extra_hosts: !reset []
 
-  # Public HTTPS (profile "public"): Caddy on ports 80/443 passes /api/* and /health to the backend
-  # on 127.0.0.1:8000 (docker/Caddyfile.public). Set MULA_PUBLIC_HOST in ~/mula/.env on the VPS, and
+  # The web app (landing page, sign-up and every page), served publicly by Caddy at the site root. Like
+  # the api it shares the VPS's network and binds the loopback only, so it's reached through Caddy alone:
+  #   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build web
+  web:
+    network_mode: host
+    environment:
+      LARAS_BACKEND_URL: http://127.0.0.1:8000
+    ports: !reset []
+    command: ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3000"]
+
+  # Public HTTPS (profile "public"): Caddy on ports 80/443 passes /api/*, /health and the workspace MCP
+  # server to the backend on 127.0.0.1:8000, and everything else to the web app on 127.0.0.1:3000
+  # (docker/Caddyfile.public). Set MULA_PUBLIC_HOST in ~/mula/.env on the VPS, and
   # MULA_INVITE_CODE in server/.env.hermes so strangers can't sign up.
   caddy:
     image: caddy:2.8.4

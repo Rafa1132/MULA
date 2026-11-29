@@ -55,8 +55,9 @@ docker compose --profile app run --rm --no-deps -T --entrypoint python3 api /app
 
 `./run-remote.sh` lets anyone with a clone use the VPS backend without an SSH key. On the VPS that
 needs Caddy (profile `public` in `docker-compose.vps.yml`, config in `docker/Caddyfile.public`), which
-gets a certificate and passes only `/api/*` and `/health` to the backend. `/mcp` and the runtime stay on
-the loopback.
+gets a certificate, passes `/api/*`, `/health` and the workspace MCP server to the backend, and serves
+the web app (service `web`) at every other path, so `https://<host>` is Mula itself: the landing page,
+sign-up with the invite code, and the app. `/mcp` and the runtime stay on the loopback.
 
 Do these in this order, so the server is never public with open sign-up:
 
@@ -68,7 +69,9 @@ Do these in this order, so the server is never public with open sign-up:
    firewall, if it has one.
 4. **Start Caddy:**
    `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile public up -d caddy </dev/null`
-5. Check: `curl https://<host>/health` answers JSON with `"status": "ok"`, and `curl https://<host>/mcp` is 404.
+5. **Start the web app:** `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build web </dev/null`
+6. Check: `curl https://<host>/health` answers JSON with `"status": "ok"`, `https://<host>` opens the landing
+   page, and `curl https://<host>/mcp` is 404.
 
 If the host changes, update `DEFAULT_REMOTE_URL` in `scripts/run-remote.mjs`. To change the invite code, edit it
 and recreate `api`; existing accounts keep working. To go private again: `docker compose ... stop caddy`

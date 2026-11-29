@@ -1,7 +1,7 @@
-# Public HTTPS in front of the VPS backend (docker-compose.vps.yml, profile "public").
-# Caddy gets and renews the certificate on its own. Only the frontend's API and the health check are
-# passed on, plus the workspace MCP server for coding agents; the runtime's tool endpoint (/mcp) and
-# everything else stay on the VPS's loopback.
+# Public HTTPS in front of Mula on the VPS (docker-compose.vps.yml, profile "public").
+# Caddy gets and renews the certificate on its own. The API, the health check and the workspace MCP
+# server go to the backend; every other path is the web app (landing page, sign-up, the app itself).
+# The runtime's tool endpoint (/mcp) is refused here and stays on the VPS's loopback.
 {$MULA_PUBLIC_HOST} {
 	encode gzip
 
@@ -16,8 +16,18 @@
 		reverse_proxy 127.0.0.1:8000
 	}
 
-	handle {
+	# Mula's runtime tools; only the backend's own runtime may call them.
+	@runtime path /mcp /mcp/*
+	handle @runtime {
 		respond "Not found" 404
+	}
+
+	# Everything else is the web app. Its own proxy bounds uploads at 5 MB (common/services/server-proxy.ts).
+	handle {
+		request_body {
+			max_size 6MB
+		}
+		reverse_proxy 127.0.0.1:3000
 	}
 
 	header {
