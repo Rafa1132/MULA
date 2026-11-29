@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentLabel, keyStatus, needsAgent, setupCommands } from "../services/connect.ts";
+import { agentHint, agentLabel, keyStatus, needsAgent, setupCommands } from "../services/connect.ts";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const key = (fields) => ({ id: "k", label: "Laptop", created: "2026-11-01T00:00:00Z", last_used: null, revoked_at: null, ...fields });
@@ -36,4 +36,11 @@ test("the chosen coding agent's name, and the refusal that asks for one", () => 
   assert.equal(agentLabel(null), "");
   assert.equal(needsAgent("Choose your coding agent first."), true);
   assert.equal(needsAgent("Open Mula Connect on your computer to send."), false);
+});
+
+test("only ChatGPT gets a reminder that Manual and Plan run it read-only", () => {
+  const choices = [];
+  assert.match(agentHint({ agent: "codex", choices }), /Accept edits or Auto/);
+  assert.equal(agentHint({ agent: "claude", choices }), "");
+  assert.equal(agentHint(null), "");
 });

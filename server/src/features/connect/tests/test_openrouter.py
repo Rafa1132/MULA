@@ -73,13 +73,12 @@ class ChoosingTests(AgentCase, unittest.TestCase):
         self.assertEqual((by_id["claude"]["label"], by_id["codex"]["label"]), ("Claude", "ChatGPT"))
         self.assertTrue(by_id["claude"]["available"])
         self.assertTrue(by_id["openrouter"]["available"], "the owner may always use their own credit")
-        self.assertEqual(by_id["codex"]["reason"], "Coming soon.")
+        self.assertTrue(by_id["codex"]["available"], "ChatGPT runs Codex on your computer")
         self.assertEqual(self.choose("openrouter").json()["agent"], "openrouter")
         self.assertEqual(self.client.get("/api/project/coding-agent").json()["agent"], "openrouter")
 
-    def test_unknown_and_unbuilt_agents_are_refused(self):
+    def test_unknown_agents_are_refused(self):
         self.assertEqual(self.choose("gemini").status_code, 422)
-        self.assertEqual(self.choose("codex").status_code, 409)
         self.assertEqual(self.client.get("/api/project/coding-agent").json()["agent"], "claude", "unchanged")
 
     def test_a_send_without_a_chosen_agent_asks_for_one_and_saves_nothing(self):
@@ -196,7 +195,8 @@ class LocalAgentTests(AgentCase, unittest.TestCase):
         self.assertEqual(response.status_code, 409)
 
     def test_the_helper_names_only_agents_mula_knows(self):
-        self.assertEqual(routes.helper_agents("claude, local,codex,../x"), ("claude", "local"))
+        self.assertEqual(routes.helper_agents("claude, local,gemini,../x"), ("claude", "local"))
+        self.assertEqual(routes.helper_agents("codex"), ("codex",))
         self.assertEqual(routes.helper_agents(""), ())
         self.assertIsNone(routes.helper_agents(None))
 

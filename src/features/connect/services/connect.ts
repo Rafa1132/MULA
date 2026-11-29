@@ -127,6 +127,18 @@ export function needsAgent(message: string) {
   return message === "Choose your coding agent first.";
 }
 
+/**
+ * A short reminder of how the chosen agent works with the permission modes, or "" when there is
+ * nothing to add. Codex can't ask before acting, so Manual and Plan run it read-only
+ * (server: connect/codex.py SANDBOX_FOR_MODE).
+ */
+export function agentHint(view: CodingAgent | null) {
+  if (view && view.agent === "codex") {
+    return "ChatGPT can't ask first: in Manual and Plan it only reads; pick Accept edits or Auto to let it change files.";
+  }
+  return "";
+}
+
 /** The chosen agent's name, or "" when none is chosen. */
 export function agentLabel(view: CodingAgent | null) {
   if (!view || view.agent === null) return "";

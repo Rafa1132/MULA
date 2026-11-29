@@ -64,9 +64,10 @@ EVENT_FIELDS: dict[str, dict[str, type | tuple]] = {
     "answered_by": {"model": str, "note": str},
 }
 # The coding agents a helper may say it can run (agents.py), and why a send can't use a missing one.
-HELPER_AGENTS = ("claude", "local")
+HELPER_AGENTS = ("claude", "codex", "local")
 MISSING_AGENT = {
     "claude": "Claude Code isn't installed on your computer. Install it and run `claude auth login`, then send again.",
+    "codex": "Codex isn't installed on your computer. Install it (npm install -g @openai/codex) or the ChatGPT app, run `codex login`, then restart Mula Connect.",
     "local": "Ollama isn't running on your computer. Start it, pull a model (for example `ollama pull qwen3`), then send again.",
 }
 # Present in these events, but of any JSON type.
@@ -277,9 +278,15 @@ def checked_event(event) -> dict:
 
 
 def changes_files(agent: str, mode: str) -> bool:
-    """Whether a turn may change the project's files: Claude outside Plan only. The Local agent only
-    chats, so it never needs the project's lease and uploads nothing."""
-    return agent == "claude" and mode != "plan"
+    """Whether a turn may change the project's files. Claude may outside Plan (it asks before each
+    change in Manual). Codex can't ask, so it may only in Accept edits and Auto; Plan and Manual run
+    it read-only (codex.SANDBOX_FOR_MODE). The Local agent only chats, so it never needs the
+    project's lease and uploads nothing."""
+    if agent == "claude":
+        return mode != "plan"
+    if agent == "codex":
+        return mode in ("acceptEdits", "auto")
+    return False
 
 
 def precheck(project: dict, chat_id: str | None, mode: str, agent: str = "claude") -> None:
@@ -303,8 +310,9 @@ def begin(chat_id: str, workspace: Path, project: dict, message: str, session_id
     """Queues a turn for the sender's helper. 409 if the chat is busy or the helper is offline, or
     (for a turn that may change files) while someone else holds the project.
 
-    `agent` says what the helper runs: Claude Code, or the Local model, which gets the whole prompt
-    in `messages` (chat_models.model_messages), since the chat's history lives here."""
+    `agent` says what the helper runs: Claude Code, Codex, or the Local model. Local and a new Codex
+    thread get the whole prompt in `messages` (chat_models.model_messages), since the chat's history
+    lives here."""
     if runner.live_turn(chat_id) is not None:
         raise JobError("This chat is still answering. Wait for it, or stop it first.", 409)
     if not is_online(project["account_id"]):

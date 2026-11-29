@@ -40,7 +40,7 @@ import httpx
 # would on the server: same arguments, same permission modes, never a bypass.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.features.claude_code import runner  # noqa: E402
-from src.features.connect import chat_models, files  # noqa: E402
+from src.features.connect import chat_models, codex, files  # noqa: E402
 from src.features.connect.sessions import claude_folder_name  # noqa: E402
 
 DEFAULT_URL = "http://127.0.0.1:8000"
@@ -228,9 +228,12 @@ class Helper:
 
     async def agents(self) -> list[str]:
         """The coding agents this computer can run, told to Mula on every poll. Claude Code is always
-        offered (a missing `claude` fails its turn with a clear message, as before); Local only while
-        Ollama answers with at least one model."""
+        offered (a missing `claude` fails its turn with a clear message, as before); Codex when its
+        CLI is installed (or comes with the ChatGPT app); Local only while Ollama answers with at
+        least one model."""
         agents = ["claude"]
+        if codex.find_binary(codex.environment()) is not None:
+            agents.append("codex")
         if await self.ollama_models():
             agents.append("local")
         return agents
@@ -403,24 +406,21 @@ class Helper:
         commands = None
         try:
             synced = await self.pull(project_id, folder)
-            resume = job["resume"]
-            note = job["system_note"]
-            if resume:
-                restored, moved = await self.restore_session(project_id, job["chat_id"], job["session_id"], folder)
-                if not restored:
-                    resume = False
-                    note = join_notes(note, MISSING_SESSION_NOTE)
-                elif moved:
-                    note = join_notes(note, moved_note(folder))
-            turn = await runner.begin(job["chat_id"], workspace, folder, job["message"], job["session_id"], resume, job["mode"], note)
+            if job.get("agent") == "codex":
+                turn = await self.start_codex(job, folder)
+            else:
+                turn = await self.start_claude(job, folder, workspace)
             commands = asyncio.create_task(self.follow_commands(job, turn))
             conversation, result = await self.stream(job, turn)
             # Files first, then the result: the chat shows the reply as finished only once the
-            # project in Mula has Claude's changes.
+            # project in Mula has the agent's changes.
             if job["push_files"]:
                 changed = await self.push(project_id, folder, synced)
                 log(f"uploaded {changed} changed file(s)")
-            await self.save_session(project_id, job["chat_id"], conversation, folder)
+            if job.get("agent") == "codex":
+                self.remember_codex_thread(project_id, job["chat_id"], turn.thread_id)
+            else:
+                await self.save_session(project_id, job["chat_id"], conversation, folder)
             if result is not None:
                 await self.send_events(job, [result])
         except Exception as error:  # Report any failure in the chat, then carry on with the next job.
@@ -436,6 +436,59 @@ class Helper:
                 await self.call("POST", f"/api/connect/jobs/{job['id']}/finish")
             except (httpx.HTTPError, MulaError) as error:
                 log(f"couldn't tell Mula the turn ended: {error}")
+
+    async def start_claude(self, job: dict, folder: Path, workspace: Path) -> runner.Turn:
+        resume = job["resume"]
+        note = job["system_note"]
+        if resume:
+            restored, moved = await self.restore_session(job["project_id"], job["chat_id"], job["session_id"], folder)
+            if not restored:
+                resume = False
+                note = join_notes(note, MISSING_SESSION_NOTE)
+            elif moved:
+                note = join_notes(note, moved_note(folder))
+        return await runner.begin(job["chat_id"], workspace, folder, job["message"], job["session_id"], resume, job["mode"], note)
+
+    async def start_codex(self, job: dict, folder: Path) -> codex.CodexTurn:
+        """Resumes the chat's Codex thread when this computer still has it; otherwise starts a new
+        one from Mula's prompt, which carries the chat's earlier messages. Codex threads stay on the
+        computer that made them, so a teammate's next Codex turn starts a new thread the same way."""
+        thread_id = self.codex_threads(job["project_id"]).get(job["chat_id"])
+        if thread_id is not None and not codex.session_exists(codex.environment(), thread_id):
+            thread_id = None
+        if thread_id is None:
+            messages = job.get("messages")
+            if not isinstance(messages, list):
+                raise codex.CodexError("Mula sent this computer an empty message.")
+            prompt = codex.first_prompt(messages)
+        else:
+            prompt = job["message"]
+        log(f"answering with Codex ({codex.SANDBOX_FOR_MODE.get(job['mode'], '?')})")
+        await self.send_events(job, [{"type": "answered_by", "model": "Codex", "note": codex.NOTE}])
+        # Optional: a model for Codex other than the one in ~/.codex/config.toml.
+        model = os.environ.get("MULA_CODEX_MODEL", "").strip() or None
+        return await codex.begin(folder, prompt, thread_id, job["mode"], model)
+
+    def codex_threads_file(self, project_id: str) -> Path:
+        return self.project_folder(project_id, "workspace") / "codex-threads.json"
+
+    def codex_threads(self, project_id: str) -> dict[str, str]:
+        """Which Codex thread each chat is on, on this computer. A damaged file means none."""
+        try:
+            saved = json.loads(self.codex_threads_file(project_id).read_text())
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if not isinstance(saved, dict):
+            return {}
+        return {chat: thread for chat, thread in saved.items()
+                if isinstance(chat, str) and isinstance(thread, str) and codex.THREAD_ID.fullmatch(thread)}
+
+    def remember_codex_thread(self, project_id: str, chat_id: str, thread_id: str | None) -> None:
+        if thread_id is None or not codex.THREAD_ID.fullmatch(thread_id):
+            return
+        threads = self.codex_threads(project_id)
+        threads[chat_id] = thread_id
+        write_atomically(self.codex_threads_file(project_id), json.dumps(threads).encode("utf-8"))
 
     async def stream(self, job: dict, turn: runner.Turn) -> tuple[str, dict | None]:
         """Sends the turn's events in small batches. Holds back the result (see run_job) and returns

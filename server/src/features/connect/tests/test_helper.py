@@ -19,6 +19,7 @@ from src.features.claude_code import runner, service as claude_service
 from src.features.claude_code.tests.test_runner import install_fake_claude
 from src.features.cli_adapters import service as cli_service
 from src.features.connect import jobs
+from src.features.connect.tests.test_codex import calls, install_fake_codex
 from src.main import app
 from tests.support.account_fixture import AccountFixture
 
@@ -112,6 +113,7 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         install_fake_claude(self, self.data_dir)
+        self.codex_home = install_fake_codex(self, self.data_dir / "codex")
         for registry in (runner.LIVE, jobs.HELPERS, jobs.JOBS):
             self.addCleanup(registry.clear)
         self.assertEqual(self.client.patch("/api/project/connect", json={"enabled": True}).status_code, 200)
@@ -183,7 +185,7 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.master / "seen.json").exists(), "the stand-in's own file stayed on the helper")
 
     async def test_a_local_answer_comes_from_ollama_on_this_computer_and_changes_nothing(self):
-        self.assertEqual(jobs.helper_for(self.account["id"]).agents, ("claude", "local"), "the helper told Mula Ollama is there")
+        self.assertEqual(jobs.helper_for(self.account["id"]).agents, ("claude", "codex", "local"), "the helper told Mula Codex and Ollama are there")
         chosen = await self.page.put("/api/project/coding-agent", json={"agent": "local"})
         self.assertEqual(chosen.status_code, 200, chosen.text)
         response = await asyncio.wait_for(self.page.post("/api/agents/operator/chat",
@@ -207,3 +209,38 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         saved = (await self.page.get(f"/api/chats/{chat_id}")).json()["messages"]
         self.assertEqual(saved[-1]["text"], "Local says: hello there")
         self.assertIn("local model", saved[-1]["note"])
+
+    async def send_and_read(self, message, mode, chat_id=None):
+        body = {"message": message, "stream": True, "permission_mode": mode}
+        if chat_id is not None:
+            body["chat_id"] = chat_id
+        response = await asyncio.wait_for(self.page.post("/api/agents/operator/chat", json=body), 20)
+        self.assertEqual(response.status_code, 200, response.text)
+        events = [json.loads(line) for line in response.text.splitlines()]
+        for _ in range(100):
+            if not jobs.JOBS:
+                break
+            await asyncio.sleep(0.02)
+        return events
+
+    async def test_codex_answers_uploads_its_change_and_resumes_its_thread(self):
+        self.assertEqual((await self.page.put("/api/project/coding-agent", json={"agent": "codex"})).status_code, 200)
+        events = await self.send_and_read("please write a note", "acceptEdits")
+        kinds = [event["type"] for event in events]
+        self.assertEqual(kinds[-2:], ["result", "done"], kinds)
+        self.assertIn("answered_by", kinds)
+        self.assertIn("tool_use", kinds)
+        self.assertEqual((self.master / "codex-note.txt").read_text(), "from codex", "Codex's file reached the project in Mula")
+        first = calls(self.codex_home)[-1]
+        self.assertIn("You are Codex", first["prompt"], "a new thread gets Mula's rules")
+        self.assertEqual(first["cwd"], str((self.home / "projects" / self.project["id"] / "files").resolve()))
+        chat_id = events[0]["chat_id"]
+        saved = (await self.page.get(f"/api/chats/{chat_id}")).json()["messages"]
+        self.assertEqual(saved[-1]["text"], "Codex saw: please write a note")
+        self.assertIn("Codex (ChatGPT)", saved[-1]["note"])
+        # The next message on this computer continues the same Codex thread with just the message.
+        events = await self.send_and_read("and now?", "plan", chat_id)
+        second = calls(self.codex_home)[-1]
+        self.assertEqual(second["argv"][:2], ["exec", "resume"])
+        self.assertEqual(second["prompt"], "and now?")
+        self.assertIn("(resumed)", "".join(event.get("content", "") for event in events if event["type"] == "token"))

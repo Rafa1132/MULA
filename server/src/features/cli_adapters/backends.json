@@ -1,5 +1,5 @@
 {
-  "_comment": "The only place a CLI's exact invocation lives. Flags below were read from `claude --help` (2.1.311). Codex has no flags until `codex exec --help` can be read on an installed copy: do not guess them. The task text is NEVER placed in a shell string; `task_via` says whether it goes to standard input or becomes one argv element after `--`.",
+  "_comment": "The only place a CLI's exact invocation lives. Flags below were read from `claude --help` (2.1.311). The `codex` entry here is the one-shot task runner and still has no flags; the ChatGPT coding agent in project chats runs Codex through features/connect/codex.py, whose flags were read from `codex exec --help` (0.166) and which only borrows this entry's env_allow. The task text is NEVER placed in a shell string; `task_via` says whether it goes to standard input or becomes one argv element after `--`.",
   "claude-code": {
     "label": "Claude Code",
     "binary": "claude",
