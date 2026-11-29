@@ -62,6 +62,8 @@ Writes also wait (409, "… is changing this project's files") while a Mula Conn
 | `list_runs` | A workspace's runs and builds with stage progress |
 | `read_run_file` | A file in a run's folder (earlier stages' outputs, ICM Layer 4) |
 | `read_harness_file` | Mula's builder harness (`.mula/harness/`); SKILL.md also lists its files |
+| `list_chats` | The project's chats, newest first: general chats and every workspace's runs and builds, with message counts (up to 100) |
+| `read_chat` | A chat's context (workspace run or build and its stages, who is answering now) and its latest messages with authors and the tools Claude used (one-line summaries; tool inputs and full results stay in Mula). Up to 200 messages and about 200,000 characters per call; `before` pages back. Any role may read |
 | `start_run` | `kind=run` (Ready workspaces only) or `kind=build`. Creates an ordinary workspace chat titled "Run/Build by <user> over MCP", so it shows on the workspace page |
 | `write_output` | Saves a file into a stage's `output/` of that run or build (replaces) |
 | `create_workspace` | A new Draft (SKILL.md only) |

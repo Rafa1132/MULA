@@ -9,6 +9,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src.common import config
+from src.features.auth import service as accounts
+from src.features.chats import service as chats
 from src.features.claude_code import service as claude_service
 from src.features.connect import lease
 from src.features.icm.tests.support import make_workspace
@@ -265,6 +267,68 @@ class AgentConnectionTests(McpCase):
             self.assertEqual(self.connect()["url"], f"https://mula.example.com/workspace-mcp/{self.project['id']}/test-business-mcp")
             hosts = tools.transport_security().allowed_hosts
         self.assertIn("mula.example.com", hosts)
+
+
+class ChatTests(McpCase):
+    """list_chats and read_chat: the project's conversations, read only."""
+
+    def chat_with(self, count, workspace=None, kind="run"):
+        """A chat of `count` messages: the owner's odd ones, Claude's replies (with tool activity) even."""
+        chat_id = chats.create(self.project["id"], title="Plan the launch", workspace=workspace, kind=kind)
+        blocks = [{"type": "text", "text": "ok"},
+                  {"type": "tool", "id": "t1", "name": "Read", "summary": "Read notes.md", "input": {"secret": "x"},
+                   "result": {"content": "file body", "is_error": False}, "permission": None},
+                  {"type": "tool", "id": "t2", "name": "Bash", "summary": "rm -rf /", "input": {}, "result": None, "permission": "denied"}]
+        for number in range(1, count + 1):
+            if number % 2 == 1:
+                accounts.add_message(self.project["id"], "user", f"message {number}", chat_id=chat_id, author_account_id=self.account["id"])
+            else:
+                reply = accounts.add_message(self.project["id"], "assistant", "", chat_id=chat_id)
+                accounts.save_reply(reply, f"message {number}", None, blocks)
+        return chat_id
+
+    def test_chats_are_listed_and_read_with_who_wrote_what(self):
+        self.assertIn("no chats yet", self.ok("list_chats"))
+        chat_id = self.chat_with(4)
+        listed = self.ok("list_chats")["chats"]
+        self.assertEqual([(item["chat"], item["messages"]) for item in listed], [(chat_id, 4)])
+        read = self.ok("read_chat", chat=chat_id)
+        self.assertEqual(read["context"]["title"], "Plan the launch")
+        self.assertEqual([(m["n"], m["role"], m["author"]) for m in read["messages"]],
+                         [(1, "user", "owner"), (2, "assistant", None), (3, "user", "owner"), (4, "assistant", None)])
+        used = read["messages"][1]["activity"]
+        self.assertEqual(used, [{"tool": "Read", "summary": "Read notes.md"}, {"tool": "Bash", "summary": "rm -rf /", "denied": True}])
+        self.assertNotIn("secret", json.dumps(read), "tool inputs stay in Mula")
+        self.assertNotIn("file body", json.dumps(read), "and so do full results")
+
+    def test_long_chats_page_backwards(self):
+        chat_id = self.chat_with(7)
+        latest = self.ok("read_chat", chat=chat_id, limit=3)
+        self.assertEqual([m["n"] for m in latest["messages"]], [5, 6, 7])
+        self.assertIn("before=5", latest["earlier"])
+        older = self.ok("read_chat", chat=chat_id, limit=3, before=5)
+        self.assertEqual([m["n"] for m in older["messages"]], [2, 3, 4])
+        first = self.ok("read_chat", chat=chat_id, limit=3, before=2)
+        self.assertEqual([m["n"] for m in first["messages"]], [1])
+        self.assertNotIn("earlier", first)
+
+    def test_a_workspace_run_shows_its_stages(self):
+        self.add_sample()
+        run = self.ok("start_run", workspace=SAMPLE)["run"]
+        context = self.ok("read_chat", chat=run)["context"]
+        self.assertEqual((context["workspace"], context["kind"]), (SAMPLE, "run"))
+        self.assertEqual(context["run"]["stages"][0]["stage"], "01-collect")
+
+    def test_members_read_chats_but_other_projects_stay_hidden(self):
+        chat_id = self.chat_with(2)
+        member_key = self.teammate("member")
+        succeeded, text = self.call("read_chat", key=member_key, chat=chat_id)
+        self.assertTrue(succeeded, text)
+        _, other = self.switch_to_new_account("stranger", TestClient(app))
+        self.assertIn("wasn't found", self.refused("read_chat", chat="0" * 32))
+        self.assertIn("wasn't found", self.refused("read_chat", chat="../x"))
+        foreign = chats.create(other["id"], title="Theirs")
+        self.assertIn("wasn't found", self.refused("read_chat", chat=foreign))
 
 
 class ProjectAddressTests(McpCase):

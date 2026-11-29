@@ -69,6 +69,18 @@ def list_chats(project_id: str, workspace: str | None = None, kind: str = "run")
     return [dict(row) for row in rows]
 
 
+def recent_chats(project_id: str, limit: int) -> list[dict]:
+    """Every chat of the project, general and workspace ones alike, newest activity first (the
+    workspace MCP server's list_chats)."""
+    with database() as db:
+        rows = db.execute("""
+            SELECT c.id, c.title, c.workspace, c.kind, c.created_at, c.updated_at,
+                   (SELECT count(*) FROM messages m WHERE m.chat_id = c.id) AS message_count
+            FROM chats c WHERE c.project_id = %s ORDER BY c.updated_at DESC, c.created_at DESC LIMIT %s""",
+                          (project_id, limit)).fetchall()
+    return [dict(row) for row in rows]
+
+
 def chat_counts(project_id: str) -> dict[str, int]:
     """How many run chats each workspace has in the project."""
     with database() as db:
