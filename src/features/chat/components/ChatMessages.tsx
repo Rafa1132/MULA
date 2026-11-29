@@ -18,6 +18,8 @@ export type ChatLine = {
   skipped?: boolean;
   /** Replaces the text with richer content (a Claude Code reply's tool activity and permission cards). `text` still holds the plain text, for "Play reply". */
   body?: ReactNode;
+  /** In a shared project chat: the teammate who sent this line, shown above it. Left out for your own lines. */
+  author?: string;
 };
 
 type Props = {
@@ -57,7 +59,8 @@ export default function ChatMessages({ lines, speaker, loading = false, empty, e
     {!loading && lines.length === 0 && empty && <li className="chat-empty">{empty}</li>}
     {lines.map((line) => <li key={line.id} className={`chat-line from-${line.role}`} data-skipped={line.skipped === true}>
       {line.role === "assistant" && <span className="chat-speaker">{speaker}</span>}
-      {line.role === "user" && <span className="sr-only">You: </span>}
+      {line.role === "user" && line.author && <span className="chat-author">{line.author}</span>}
+      {line.role === "user" && !line.author && <span className="sr-only">You: </span>}
       {line.body}
       {!line.body && line.text && line.role === "assistant" && <div className="chat-text"><Reply text={line.text} /></div>}
       {line.text && line.role === "user" && <div className="chat-text">{line.text}</div>}

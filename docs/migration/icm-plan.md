@@ -13,6 +13,7 @@ ICM (Interpretable Context Methodology): numbered folders are stages, plain mark
 | Part A: UI (Inventory cards, task form, live output, result, kill switch) | Done, 248 frontend tests pass, typecheck clean. Not yet exercised in a browser against a signed-in session. |
 | Real `claude` run through the adapter | **Not run.** It spends the owner's Claude subscription usage, so it waits for explicit permission. |
 | Codex CLI | **Not installed on this machine**, so its flags could not be read from `codex exec --help`. `backends.json` leaves them empty; the card shows "needs setup" and a run refuses to start. |
+| Phase 1 (+ much of 2 and 3): workspaces | **Done as "one workspace = one ICM workflow = one Claude Code skill"** (owner direction, following Jake Van Clief's ICM at `02ba5d8`, vendored in `server/icm/upstream/`). See `server/src/features/icm/README.md`. Workspaces live in `<project>/.claude/skills/<workspace>/` (SKILL.md, `stages/NN-name/CONTEXT.md` contracts, references, setup questionnaire). A chat either runs a workspace (outputs in `icm/<workspace>/<run>/NN-name/output/`) or builds/edits it with Mula's hidden harness (`.mula/harness/`, adapted from workspace-builder; notes in `icm/<workspace>/builds/`). **New workspace** makes a Draft that the build chat fills in place; it turns Ready when the validator finds no errors. Workspaces can be saved to a per-account inventory (V1, V2, …), downloaded and uploaded as .zip. Phase 2's "one core agent" is the Claude Code session; Phase 3's isolation is the per-run folder. Joins, the per-stage tool allowlist and Phases 4–5 remain open. |
 | Step A2: unroute chat turns from Hermes to Claude Code | **Done a different way, in two stages** (owner direction): the project chat now runs as a real Claude Code session per chat (`MULA_CHAT_RUNTIME=claude-code`, `server/src/features/claude_code`, Chats page, `/` menu, Allow/Deny in the chat). It uses no Operator persona, Mula tools or memory, so the tool-access question in section 6 (item 1) is settled by not offering Mula tools. Forecasting, Customer Service and the Board stay on Hermes. |
 
 ### Owner decisions already made
@@ -109,6 +110,8 @@ Add a per-agent switch (`MULA_CHAT_RUNTIME`, default `hermes`) used by `operator
 - **Rollback:** set `MULA_CHAT_RUNTIME=hermes` (no deploy needed); revert the commit group.
 
 ### Phase 1: workspace layout and validator
+
+> **Done differently** (see section 0): skills under `.claude/skills/` instead of `profiles/` and `stages/` at the root, runs under `icm/` instead of `runs/`. Naming follows ICM: they are **workspaces** (first called teammate agents). The builder is not a workspace but a built-in **harness** in `.mula/harness/`, which writes a Draft workspace in place with the owner approving each write; the earlier "Install agent" step is gone. A questionnaire question whose placeholder no longer appears is a warning, not an error (normal once setup has filled the placeholders in).
 
 `CONTEXT.md`, `profiles/`, `stages/`, `runs/`, `memory/`, `skills/`, and a validator (every stage has input and output; every referenced profile exists; no stage writes outside its run folder).
 - **Risks:** a second source of truth for agent personas (`server/agents/*.md` vs `profiles/*.md`); validator false negatives on path tricks (`..`, symlinks).

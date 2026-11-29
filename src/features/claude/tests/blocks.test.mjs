@@ -2,7 +2,39 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyEvent, blocksText, isBlockEvent, MAX_BLOCKS, modelFromCommandResult, modelLabel, normalizeSaved, resultLine, tokensLabel, toolState } from "../services/blocks.ts";
-import { folderError, isOwner, MAX_FOLDER, REQUEST_ID } from "../services/claude.ts";
+import { canChange, folderError, isOwner, MAX_FOLDER, modesFor, readMode, REQUEST_ID, writeMode } from "../services/claude.ts";
+
+test("the owner and editors get every mode, members Plan only, and never bypass", () => {
+  for (const role of ["owner", "editor"]) {
+    assert.ok(canChange(role));
+    assert.deepEqual(modesFor(role).map((option) => option.value), ["manual", "acceptEdits", "auto", "plan"]);
+  }
+  for (const role of ["member", "", "admin"]) {
+    assert.ok(!canChange(role));
+    assert.deepEqual(modesFor(role).map((option) => option.value), ["plan"]);
+  }
+  for (const role of ["owner", "member"]) {
+    assert.ok(!modesFor(role).some((option) => /bypass|dontAsk/i.test(option.value)));
+  }
+});
+
+test("the picked mode is remembered, within what the viewer may pick", () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(readMode(storage, "owner"), "manual");
+  assert.equal(readMode(storage, "member"), "plan");
+  assert.equal(writeMode(storage, "auto"), true);
+  assert.equal(readMode(storage, "owner"), "auto");
+  assert.equal(readMode(storage, "editor"), "auto");
+  assert.equal(readMode(storage, "member"), "plan", "a member never inherits Auto");
+  values.set("mula.claude-permission-mode", "bypassPermissions");
+  assert.equal(readMode(storage, "owner"), "manual");
+  const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  assert.equal(readMode(blocked, "owner"), "manual");
+  assert.equal(writeMode(blocked, "auto"), false);
+  assert.equal(readMode(null, "member"), "plan");
+  assert.equal(writeMode(null, "auto"), false);
+});
 
 function fixture(name) {
   return JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));

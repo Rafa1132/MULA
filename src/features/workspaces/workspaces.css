@@ -1,0 +1,54 @@
+/* Workspaces. Built on the Chats page layout (chats.css) and the app's theme tokens, so it
+   follows light and dark. Buttons stay ink, never mint (reserved for the orchestrator). */
+.ws-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; }
+.chats-card .ws-actions { margin: 6px 0 0; }
+.ws-button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--ink); border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ws-button-quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+.ws-button:hover { border-color: var(--ink); }
+.ws-button:disabled { opacity: .5; cursor: default; }
+.ws-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.ws-panel { margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); font-size: 13px; line-height: 1.5; }
+.ws-panel p { margin: 0 0 10px; }
+/* Copy-paste setup lines (the coding-agent panel): wrap rather than scroll the page sideways. */
+.ws-code { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--raised); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.ws-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.ws-rows { margin: 0; padding: 0; list-style: none; }
+.ws-rows li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+
+.ws-description { font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.ws-tag { align-self: flex-start; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ws-muted { font-size: 12px; color: var(--muted); }
+.ws-notice { margin: 0 0 14px; font-size: 13px; }
+
+.ws-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ws-strip ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ws-stage { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; color: var(--muted); }
+.ws-stage-done { border-color: var(--ink); color: var(--ink); }
+.ws-strip-label { font-size: 11px; color: var(--muted); }
+.ws-run { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+
+.ws-issues { margin: 0 0 18px; padding: 0; list-style: none; font-size: 13px; }
+.ws-issue { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ws-issue-error strong { color: var(--accent-text); }
+.ws-issue-warning strong { color: var(--muted); }
+
+.ws-form { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 132px; padding: 16px 18px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.ws-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.ws-form input { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.ws-form input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ws-form code { font-size: 12px; }
+.ws-status-draft { border-style: dashed; }
+.ws-disabled { opacity: .55; cursor: default; }
+.ws-disabled:hover { border-color: var(--edge); }
+.ws-new { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.ws-new:disabled { cursor: default; opacity: .6; }
+.ws-subhead { margin: 28px 0 12px; font-size: 15px; font-weight: 600; }
+
+/* Connect a coding agent (components/AgentSetup.tsx): pick the agent, then one Connect button. */
+.ws-agent-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 12px; }
+.ws-agent-clients { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-chip { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--ink); font-size: 13px; }
+.ws-chip[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--background); }
+.ws-agent-made { margin: 4px 0 12px; }
+.ws-agent-made .ws-actions { margin-bottom: 8px; }

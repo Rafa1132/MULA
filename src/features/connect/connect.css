@@ -1,0 +1,16 @@
+/* Mula Connect: Settings → Connect a computer, and the project switch in Teammates. */
+.connect-computers { display: grid; gap: 12px; }
+.connect-online { margin: 0; color: var(--muted, #6b6b6b); }
+.connect-keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.connect-keys li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.connect-keys li span { color: var(--muted, #6b6b6b); font-size: 0.9em; }
+.connect-keys li button { margin-left: auto; }
+.connect-add { display: grid; gap: 6px; }
+.connect-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.connect-add-row input { flex: 1 1 200px; min-width: 0; }
+.connect-secret { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border, #d8d8d8); border-radius: 10px; }
+.connect-secret p { margin: 0; }
+.connect-secret code, .connect-secret pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 0.85em; margin: 0; }
+.connect-switch { display: grid; gap: 4px; margin: 12px 0; }
+.connect-switch label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.connect-switch small { color: var(--muted, #6b6b6b); }

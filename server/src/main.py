@@ -24,11 +24,16 @@ from .features.acp.routes import router as acp_router
 from .features.board.routes import router as board_router
 from .features.cli_adapters.routes import router as cli_router
 from .features.chats.routes import router as chats_router
+from .features.connect.routes import router as connect_router
 from .features.claude_code.routes import router as claude_router
+from .features.icm.routes import icm_router, icm_workspaces_router, inventory_router
 from .features.channels.whatsapp.routes import router as whatsapp_router
 from .features.knowledge.routes import router as knowledge_router
 from .features.support.routes import router as support_router
 from .features.agents.tools import gateway as tool_gateway
+from .features.workspace_mcp.tools import gateway as workspace_mcp_gateway
+from .features.workspace_mcp.routes import router as agent_connections_router
+from .features.workspace_mcp.oauth_routes import router as mcp_oauth_router
 
 
 @asynccontextmanager
@@ -46,7 +51,7 @@ async def lifespan(app: FastAPI):
     except Exception as error:
         raise RuntimeError(f"The application database is not reachable or could not be migrated: {type(error).__name__}. Check MULA_DATABASE_URL and that PostgreSQL is running.") from error
     # A mounted app's own lifespan does not run, so start the agent tools here.
-    async with tool_gateway.running():
+    async with tool_gateway.running(), workspace_mcp_gateway.running():
         try:
             yield
         finally:
@@ -68,7 +73,13 @@ app.include_router(forecasting_router)
 app.include_router(board_router)
 app.include_router(cli_router)
 app.include_router(chats_router)
+app.include_router(connect_router)
 app.include_router(claude_router)
+app.include_router(icm_workspaces_router)
+app.include_router(inventory_router)
+app.include_router(icm_router)
+app.include_router(agent_connections_router)
+app.include_router(mcp_oauth_router)
 app.include_router(knowledge_router)
 app.include_router(support_router)
 app.include_router(whatsapp_router)
@@ -76,6 +87,8 @@ app.include_router(workspaces_router)
 app.include_router(orchestrator_router)
 # Agent tools for the Mula runtime. The Next.js proxy never forwards /mcp, and every request needs MULA_TOOLS_KEY.
 app.mount("/mcp", tool_gateway)
+# Project workspaces for outside coding agents (Codex, Claude Code), signed in with a Mula Connect key.
+app.mount("/workspace-mcp", workspace_mcp_gateway)
 
 
 @app.exception_handler(RequestValidationError)
@@ -94,6 +107,8 @@ async def validation_error(request: Request, error: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": "Use a card title of 1–200 characters, notes up to 4,000, a comment of 1–2,000, and one of the project's agents or none."})
     if request.url.path.startswith("/api/claude"):
         return JSONResponse(status_code=422, content={"detail": "Give a folder's full path (or none for the private folder), or allow or deny."})
+    if request.url.path.startswith(("/api/workspaces", "/api/inventory", "/api/icm")):
+        return JSONResponse(status_code=422, content={"detail": "Choose an agent by its name (lowercase letters, digits and hyphens) and a chat of this project."})
     if request.url.path.startswith("/api/cli"):
         # Task text is untrusted and may hold business data; never echo it back.
         return JSONResponse(status_code=422, content={"detail": "Choose a backend and use a task of 1–8,000 characters."})

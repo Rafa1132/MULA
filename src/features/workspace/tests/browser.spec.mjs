@@ -96,11 +96,10 @@ try {
   const card = page.getByRole("listitem").filter({ hasText: "Kopi Senja" });
   assert.equal(await card.getByRole("link", { name: "Kopi Senja", exact: true }).getAttribute("href"), `/projects/${FIRST}`);
   assert.equal(await card.getByRole("link", { name: "Open Kopi Senja" }).getAttribute("href"), `/projects/${FIRST}`);
-  // Placeholders: reachable and announced as unavailable, and they do nothing.
-  const invite = page.getByRole("button", { name: "Invite teammates: coming soon" });
-  assert.equal(await invite.getAttribute("aria-disabled"), "true");
-  assert.equal(await card.getByRole("button", { name: "Connect GitHub to Kopi Senja: coming soon" }).getAttribute("aria-disabled"), "true");
-  await invite.click({ force: true });
+  // The GitHub placeholder: reachable and announced as unavailable, and it does nothing.
+  const github = card.getByRole("button", { name: "Connect GitHub to Kopi Senja: coming soon" });
+  assert.equal(await github.getAttribute("aria-disabled"), "true");
+  await github.click({ force: true });
   assert.equal(calls.filter((call) => call.method !== "GET").length, 0);
 
   // Rename, with the keyboard; an empty name shows "Untitled project".
@@ -183,7 +182,7 @@ try {
   await phone.getByRole("heading", { level: 2, name: "Your projects" }).waitFor();
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no horizontal scroll");
   await phone.screenshot({ path: `${screenshots}/workspace-phone.png`, fullPage: true });
-  console.log("Workspace browser check passed: project cards and links, Coming soon placeholders, rename (keyboard, untitled, Escape), contrast, new untitled project opens, empty workspace, full workspace, old links to the first project, project switcher (name, same section, Escape, nav), phone width.");
+  console.log("Workspace browser check passed: project cards and links, Coming soon placeholder, rename (keyboard, untitled, Escape), contrast, new untitled project opens, empty workspace, full workspace, old links to the first project, project switcher (name, same section, Escape, nav), phone width.");
 } finally {
   await browser.close();
 }

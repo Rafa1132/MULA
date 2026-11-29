@@ -15,8 +15,61 @@ const FALLBACK = "Claude Code couldn't do that. Please try again.";
 export const MODES: { value: PermissionMode; label: string }[] = [
   { value: "manual", label: "Ask me before edits and commands" },
   { value: "acceptEdits", label: "Allow file edits, ask before commands" },
+  { value: "auto", label: "Auto: allow routine actions, hold back risky ones" },
   { value: "plan", label: "Plan only, change nothing" },
 ];
+
+/** Whether this role may let Claude Code change the project: answer Allow / Deny and pick modes
+ * other than Plan only. The owner and editors can (server: features/workspaces/members.py). */
+export function canChange(role: string) {
+  return role === "owner" || role === "editor";
+}
+
+/** The modes this viewer may pick. A member talks to Claude in Plan only mode; the owner and
+ * editors get every mode, Auto included (the server enforces the same). */
+export function modesFor(role: string) {
+  if (canChange(role)) return MODES;
+  return MODES.filter((option) => option.value === "plan");
+}
+
+/** This browser's localStorage, or null where it is blocked (some private windows throw on access). */
+export function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// The last mode picked in this browser, so a chosen Auto stays on in the next chat and visit.
+const MODE_KEY = "mula.claude-permission-mode";
+
+/** The remembered mode, if it is still one this viewer may pick; otherwise the first one they may
+ * (manual, or plan for a member). Browser storage can be missing or blocked, so every read is guarded. */
+export function readMode(storage: Pick<Storage, "getItem"> | null, role: string): PermissionMode {
+  const allowed = modesFor(role);
+  const fallback = allowed[0].value;
+  let saved: string | null = null;
+  try {
+    if (storage !== null) saved = storage.getItem(MODE_KEY);
+  } catch {
+    return fallback;
+  }
+  const match = allowed.find((option) => option.value === saved);
+  if (match) return match.value;
+  return fallback;
+}
+
+/** Returns false when the choice could not be saved, so it lasts this page only. */
+export function writeMode(storage: Pick<Storage, "setItem"> | null, mode: PermissionMode) {
+  try {
+    if (storage === null) return false;
+    storage.setItem(MODE_KEY, mode);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type CommandsResponse = {
   commands: SlashCommand[];

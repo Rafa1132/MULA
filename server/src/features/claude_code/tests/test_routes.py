@@ -111,9 +111,36 @@ class TurnRouteTests(ClaudeRouteCase):
         self.send("hello", permission_mode="acceptEdits")
         argv = self.seen()["argv"]
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "acceptEdits")
-        for bad in ("bypassPermissions", "auto", "dontAsk", "x"):
+        for bad in ("bypassPermissions", "dontAsk", "x"):
             response = self.client.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, "permission_mode": bad})
             self.assertEqual(response.status_code, 422, bad)
+
+    def test_the_owner_can_choose_auto(self):
+        self.send("hello", permission_mode="auto")
+        argv = self.seen()["argv"]
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "auto")
+        self.assertNotIn("bypassPermissions", argv)
+
+    def test_a_member_talks_in_plan_only_and_a_refused_turn_saves_nothing(self):
+        member = self.member_client()
+        for mode in ("auto", "acceptEdits", "manual"):
+            response = member.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, "permission_mode": mode})
+            self.assertEqual(response.status_code, 403, mode)
+        self.assertEqual(self.client.get("/api/chats").json()["chats"], [])
+        response = member.post("/api/agents/operator/chat", json={"message": "hello", "stream": True, "permission_mode": "plan"})
+        self.assertEqual(response.status_code, 200, response.text)
+        argv = self.seen()["argv"]
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "plan")
+
+    def test_each_message_in_a_shared_chat_names_who_sent_it(self):
+        chat_id = self.send("hello")[0]["chat_id"]
+        member = self.member_client()
+        response = member.post("/api/agents/operator/chat", json={"message": "and me", "stream": True, "permission_mode": "plan", "chat_id": chat_id})
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = self.client.get(f"/api/chats/{chat_id}").json()
+        self.assertEqual([(message["role"], message["author"]) for message in saved["messages"]],
+                         [("user", "owner"), ("assistant", None), ("user", "member"), ("assistant", None)])
+        self.assertIsNone(saved["answering"], "nobody is answering once the turns are done")
 
     def test_a_plain_turn_denies_permission_requests_because_nobody_can_answer(self):
         result = self.client.post("/api/agents/operator/chat", json={"message": "ask-write"}).json()
@@ -186,12 +213,22 @@ class AnswerRouteTests(ClaudeRouteCase):
         async for _ in turn.events():
             pass
 
-    def test_only_the_owner_may_answer(self):
+    def test_a_member_may_not_answer(self):
         turn = self.start_turn()
         request = self.until(turn, "permission_request")
         member = self.member_client()
         self.assertEqual(self.answer(request["request_id"], True, client=member).status_code, 403)
         self.assertEqual(turn.pending.keys(), {request["request_id"]}, "a refused answer leaves the prompt waiting")
+
+    def test_an_editor_may_answer(self):
+        turn = self.start_turn()
+        request = self.until(turn, "permission_request")
+        editor = self.member_client()
+        editor_id = [m["account_id"] for m in self.client.get("/api/project/members").json()["members"] if m["username"] == "member"][0]
+        self.assertEqual(self.client.patch(f"/api/project/members/{editor_id}", json={"role": "editor"}).status_code, 200)
+        self.assertEqual(self.answer(request["request_id"], True, client=editor).status_code, 204)
+        self.loop.run_until_complete(self.finish(turn))
+        self.assertEqual((self.private_folder() / "note.txt").read_text(), "hi")
 
     def test_a_prompt_is_answered_once_and_unknown_ones_are_refused(self):
         turn = self.start_turn()

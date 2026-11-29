@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHAT_ID, chatHref, formatChatDate, messageCount, NEW_CHAT } from "../services/chats.ts";
+import { CHAT_ID, chatHref, formatChatDate, messageCount, NEW_CHAT, splitLines } from "../services/chats.ts";
 
 const PROJECT = "6d5c2141-efd5-40d9-8327-8f4dd8a1736f";
 
@@ -28,4 +28,13 @@ test("message counts are singular for one", () => {
   assert.equal(messageCount(1), "1 message");
   assert.equal(messageCount(0), "0 messages");
   assert.equal(messageCount(4), "4 messages");
+});
+
+test("a live stream is read in whole lines, even when a chunk splits one", () => {
+  let state = splitLines("", '{"type":"turn_started","author":"sari"}\n{"type":"tok');
+  assert.deepEqual(state.lines, ['{"type":"turn_started","author":"sari"}']);
+  assert.equal(state.rest, '{"type":"tok');
+  state = splitLines(state.rest, 'en"}\n\n{"type":"ping"}\n');
+  assert.deepEqual(state.lines, ['{"type":"token"}', '{"type":"ping"}'], "blank lines are skipped");
+  assert.equal(state.rest, "");
 });

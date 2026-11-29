@@ -1,0 +1,381 @@
+"""Mula Connect: run your own Claude Code for shared Mula projects, on this computer.
+
+In a project whose owner turned on Mula Connect, a message you send in Mula's chat doesn't run on
+the Mula server. It comes here. This helper brings this computer's copy of the project's files up
+to date, runs Claude Code in it with your own login (the `claude` you are signed in to), streams
+the reply back to the chat for everyone on the project, uploads the files Claude changed, and saves
+the chat's Claude session in Mula so the next message can continue it on whoever's computer
+sends it. Allow / Deny prompts show in the chat; only you can answer them, since it's your computer.
+
+Set two environment variables, never on the command line:
+
+- MULA_CONNECT_KEY: a key from Settings → Connect a computer in Mula (shown once);
+- MULA_URL: the Mula server, http://127.0.0.1:8000 unless Mula runs elsewhere.
+
+Optional: MULA_CONNECT_HOME, where the projects' copies live (default ~/MulaConnect). Each
+project's `files` folder there is a mirror of the project in Mula: files you add or change in it
+yourself are overwritten or removed at the next sync. Work in Mula's chat, not in that folder.
+
+Run it with the backend's Python and leave it open while you use Mula:
+    server/.venv/bin/python server/scripts/mula_connect.py
+Problems go to stderr, never with the key.
+"""
+import asyncio
+import base64
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import httpx
+
+# Reuse the server's own Claude Code runner and file rules, so a turn here runs exactly as it
+# would on the server: same arguments, same permission modes, never a bypass.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.features.claude_code import runner  # noqa: E402
+from src.features.connect import files  # noqa: E402
+from src.features.connect.sessions import claude_folder_name  # noqa: E402
+
+DEFAULT_URL = "http://127.0.0.1:8000"
+# Longer than the server's long-polls (25 s), so an empty poll ends on the server's side.
+TIMEOUT = httpx.Timeout(60, connect=10)
+MAX_RETRY_SECONDS = 30
+# Turns this computer runs at once (in different chats).
+MAX_RUNNING = 4
+# Events are sent in small batches: a reply streams as hundreds of tokens.
+FLUSH_SECONDS = 0.15
+FLUSH_EVENTS = 50
+# Below the server's MAX_BATCH_BYTES, leaving room for the JSON around the base64.
+UPLOAD_BATCH_BYTES = 6_000_000
+MISSING_SESSION_NOTE = ("This chat's earlier conversation ran on another computer and couldn't be brought here, so this "
+                        "turn starts fresh. The chat's history is still in Mula; ask the person if you need context.")
+
+
+def log(message: str) -> None:
+    print(f"mula-connect: {message}", file=sys.stderr, flush=True)
+
+
+def write_atomically(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, staging = tempfile.mkstemp(dir=target.parent, prefix=".mula-connect-")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.replace(staging, target)
+    except BaseException:
+        Path(staging).unlink(missing_ok=True)
+        raise
+
+
+def by_path(listing: dict) -> dict[str, str]:
+    return {entry["path"]: entry["sha256"] for entry in listing["files"]}
+
+
+def changed_since(synced: dict, local: dict) -> tuple[list[str], list[str]]:
+    """What Claude changed on this computer since the last sync: (written paths, removed paths)."""
+    before = by_path(synced)
+    after = by_path(local)
+    written = sorted(path for path, digest in after.items() if before.get(path) != digest)
+    removed = sorted(path for path in before if path not in after)
+    return written, removed
+
+
+def upload_batches(folder: Path, written: list[str]) -> list[list[dict]]:
+    batches = [[]]
+    size = 0
+    for path in written:
+        data = (folder / path).read_bytes()
+        if batches[-1] and size + len(data) > UPLOAD_BATCH_BYTES:
+            batches.append([])
+            size = 0
+        batches[-1].append({"path": path, "content_b64": base64.b64encode(data).decode("ascii")})
+        size += len(data)
+    return batches
+
+
+def with_cwd(data: bytes, folder: Path) -> bytes:
+    """A session file from another computer, pointed at this computer's folder. Lines that aren't
+    JSON objects with a `cwd` are kept exactly as they were."""
+    lines = []
+    for line in data.decode("utf-8", "replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            lines.append(line)
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("cwd"), str):
+            entry["cwd"] = str(folder)
+            line = json.dumps(entry, ensure_ascii=False)
+        lines.append(line)
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def first_cwd(data: bytes) -> str | None:
+    """The folder a session last ran in, from its first line that names one."""
+    for line in data.decode("utf-8", "replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("cwd"), str):
+            return entry["cwd"]
+    return None
+
+
+def moved_note(folder: Path) -> str:
+    return (f"This chat now continues on another teammate's computer. The project's files are the same, synced by Mula, "
+            f"but they are in {folder} here, not in the folder named earlier in this conversation. Work in this folder.")
+
+
+def session_file(folder: Path, session_id: str) -> Path:
+    return Path.home() / ".claude" / "projects" / claude_folder_name(folder) / f"{session_id}.jsonl"
+
+
+class MulaError(RuntimeError):
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+def join_notes(first: str | None, second: str) -> str:
+    if first:
+        return f"{first}\n\n{second}"
+    return second
+
+
+class Helper:
+    def __init__(self, client: httpx.AsyncClient, home: Path):
+        # The client carries the server's address and the device key (see main).
+        self.client = client
+        self.home = home
+        self.running: set[asyncio.Task] = set()
+
+    # --- folders -----------------------------------------------------------------------------
+
+    def project_folder(self, project_id: str, part: str) -> Path:
+        folder = self.home / "projects" / project_id / part
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return folder.resolve()
+
+    # --- the server --------------------------------------------------------------------------
+
+    async def call(self, method: str, path: str, project_id: str | None = None, **options) -> httpx.Response:
+        headers = options.pop("headers", {})
+        if project_id is not None:
+            headers["X-Mula-Project"] = project_id
+        response = await self.client.request(method, path, headers=headers, **options)
+        if response.status_code >= 400:
+            detail = response.text[:300]
+            try:
+                detail = response.json().get("detail", detail)
+            except (json.JSONDecodeError, AttributeError):
+                pass
+            raise MulaError(f"{method} {path.split('?')[0]} failed ({response.status_code}): {detail}", response.status_code)
+        return response
+
+    async def run(self) -> None:
+        me = (await self.call("GET", "/api/connect/me")).json()
+        log(f"connected as {me['username']}; waiting for your messages in Mula (Ctrl+C to stop)")
+        delay = 1
+        while True:
+            try:
+                job = (await self.call("GET", "/api/connect/jobs")).json()["job"]
+                delay = 1
+            except MulaError as error:
+                if error.status == 401:
+                    # A revoked key: retrying can't help.
+                    raise
+                log(f"Mula refused to hand out work ({error.status}); retrying in {delay} s")
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, MAX_RETRY_SECONDS)
+                continue
+            except httpx.HTTPError as error:
+                log(f"can't reach Mula ({type(error).__name__}); retrying in {delay} s")
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, MAX_RETRY_SECONDS)
+                continue
+            if job is None:
+                continue
+            if len(self.running) >= MAX_RUNNING:
+                log("too many turns at once; this one waits for a free slot")
+                await asyncio.wait(self.running, return_when=asyncio.FIRST_COMPLETED)
+            task = asyncio.create_task(self.run_job(job))
+            self.running.add(task)
+            task.add_done_callback(self.running.discard)
+
+    # --- syncing -----------------------------------------------------------------------------
+
+    async def pull(self, project_id: str, folder: Path) -> dict:
+        """Makes the local copy match Mula's, and returns Mula's manifest as of now."""
+        remote = (await self.call("GET", "/api/connect/files/manifest", project_id)).json()
+        local = by_path(files.manifest(folder))
+        wanted = by_path(remote)
+        for path, digest in wanted.items():
+            if local.get(path) != digest:
+                content = await self.call("GET", "/api/connect/files/content", project_id, params={"path": path})
+                write_atomically(files.inside(folder, files.relative_path(path)), content.content)
+        for path in local:
+            if path not in wanted:
+                files.inside(folder, files.relative_path(path)).unlink(missing_ok=True)
+        return remote
+
+    async def push(self, project_id: str, folder: Path, synced: dict) -> int:
+        """Uploads what changed since `synced`; returns how many files were written or removed."""
+        written, removed = changed_since(synced, files.manifest(folder))
+        if not written and not removed:
+            return 0
+        version = synced["version"]
+        batches = upload_batches(folder, written)
+        for number, batch in enumerate(batches):
+            deletions = []
+            if number == len(batches) - 1:
+                deletions = removed
+            body = {"base_version": version, "put": batch, "delete": deletions}
+            version = (await self.call("POST", "/api/connect/files/changes", project_id, json=body)).json()["version"]
+        return len(written) + len(removed)
+
+    async def restore_session(self, project_id: str, chat_id: str, session_id: str, folder: Path) -> tuple[bool, bool]:
+        """Puts the chat's session where this computer's Claude Code looks. Returns (restored, moved):
+        moved when it last ran in another folder, so Claude is told where the files are now."""
+        try:
+            response = await self.call("GET", f"/api/connect/sessions/{chat_id}", project_id)
+        except MulaError:
+            return False, False
+        target = session_file(folder, session_id)
+        write_atomically(target, with_cwd(response.content, folder))
+        previous = first_cwd(response.content)
+        return True, previous is not None and previous != str(folder)
+
+    async def save_session(self, project_id: str, chat_id: str, session_id: str, folder: Path) -> None:
+        path = session_file(folder, session_id)
+        if path.is_file():
+            await self.call("PUT", f"/api/connect/sessions/{chat_id}", project_id, content=path.read_bytes())
+
+    # --- one turn ----------------------------------------------------------------------------
+
+    async def follow_commands(self, job: dict, turn: runner.Turn) -> None:
+        """Allow / Deny, interrupt and stop from Mula's chat, until the job ends."""
+        while True:
+            try:
+                commands = (await self.call("GET", f"/api/connect/jobs/{job['id']}/commands")).json()["commands"]
+            except MulaError:
+                # The job is gone on the server (stopped, or the server restarted): stop here too.
+                turn.release()
+                return
+            except httpx.HTTPError:
+                await asyncio.sleep(1)
+                continue
+            for command in commands:
+                if command["type"] == "answer":
+                    # turn.answer, not decide: Mula already showed the answer in the chat.
+                    turn.answer(command["request_id"], command["allow"] is True)
+                elif command["type"] == "interrupt":
+                    turn.interrupt()
+                elif command["type"] == "stop":
+                    turn.release()
+
+    async def send_events(self, job: dict, events: list[dict]) -> None:
+        if events:
+            await self.call("POST", f"/api/connect/jobs/{job['id']}/events", json={"events": events})
+
+    async def run_job(self, job: dict) -> None:
+        project_id = job["project_id"]
+        log(f"running your message in {job['project_name']} ({job['mode']})")
+        folder = self.project_folder(project_id, "files")
+        workspace = self.project_folder(project_id, "workspace")
+        commands = None
+        try:
+            synced = await self.pull(project_id, folder)
+            resume = job["resume"]
+            note = job["system_note"]
+            if resume:
+                restored, moved = await self.restore_session(project_id, job["chat_id"], job["session_id"], folder)
+                if not restored:
+                    resume = False
+                    note = join_notes(note, MISSING_SESSION_NOTE)
+                elif moved:
+                    note = join_notes(note, moved_note(folder))
+            turn = await runner.begin(job["chat_id"], workspace, folder, job["message"], job["session_id"], resume, job["mode"], note)
+            commands = asyncio.create_task(self.follow_commands(job, turn))
+            conversation, result = await self.stream(job, turn)
+            # Files first, then the result: the chat shows the reply as finished only once the
+            # project in Mula has Claude's changes.
+            if job["push_files"]:
+                changed = await self.push(project_id, folder, synced)
+                log(f"uploaded {changed} changed file(s)")
+            await self.save_session(project_id, job["chat_id"], conversation, folder)
+            if result is not None:
+                await self.send_events(job, [result])
+        except Exception as error:  # Report any failure in the chat, then carry on with the next job.
+            log(f"the turn failed: {error}")
+            try:
+                await self.send_events(job, [{"type": "error", "detail": f"Mula Connect on the sender's computer: {str(error)[:300]}"}])
+            except (httpx.HTTPError, MulaError):
+                pass
+        finally:
+            if commands is not None:
+                commands.cancel()
+            try:
+                await self.call("POST", f"/api/connect/jobs/{job['id']}/finish")
+            except (httpx.HTTPError, MulaError) as error:
+                log(f"couldn't tell Mula the turn ended: {error}")
+
+    async def stream(self, job: dict, turn: runner.Turn) -> tuple[str, dict | None]:
+        """Sends the turn's events in small batches. Holds back the result (see run_job) and returns
+        it, with the Claude conversation the chat is now on (a `/clear` starts a new one)."""
+        conversation = job["session_id"]
+        result = None
+        batch = []
+        loop = asyncio.get_running_loop()
+        last_flush = loop.time()
+        async for event in turn.events():
+            kind = event["type"]
+            if kind == "init" and event.get("session_id"):
+                conversation = event["session_id"]
+            if kind == "reset" and event.get("conversation_id"):
+                conversation = event["conversation_id"]
+            if kind in ("unsupported_request", "user"):
+                continue
+            if kind == "result":
+                result = event
+                continue
+            batch.append(event)
+            urgent = kind in ("permission_request", "permission_answered", "error", "init")
+            if urgent or len(batch) >= FLUSH_EVENTS or loop.time() - last_flush > FLUSH_SECONDS:
+                await self.send_events(job, batch)
+                batch = []
+                last_flush = loop.time()
+        await self.send_events(job, batch)
+        return conversation, result
+
+    async def close(self) -> None:
+        for task in list(self.running):
+            task.cancel()
+        await self.client.aclose()
+
+
+async def main() -> int:
+    key = os.environ.get("MULA_CONNECT_KEY", "").strip()
+    if not key:
+        log("set MULA_CONNECT_KEY to a key from Settings → Connect a computer in Mula")
+        return 2
+    base_url = os.environ.get("MULA_URL", DEFAULT_URL).strip() or DEFAULT_URL
+    home = Path(os.environ.get("MULA_CONNECT_HOME", "").strip() or Path.home() / "MulaConnect")
+    client = httpx.AsyncClient(base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
+    helper = Helper(client, home)
+    try:
+        await helper.run()
+    except MulaError as error:
+        log(str(error))
+        return 1
+    finally:
+        await helper.close()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(asyncio.run(main()))
+    except KeyboardInterrupt:
+        log("stopped")

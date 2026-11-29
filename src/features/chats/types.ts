@@ -15,6 +15,12 @@ export type ChatRuntime = "claude-code" | "hermes";
 export type ChatList = { runtime: ChatRuntime; chats: ChatSummary[] };
 
 // `blocks` is a Claude Code reply's saved activity (features/claude); other messages have none.
-export type ChatMessageRecord = { id: number | string; role: "user" | "assistant"; text: string; note?: string | null; blocks?: unknown };
+// `author` is who sent a user message in a shared project (null for replies and older messages).
+export type ChatMessageRecord = { id: number | string; role: "user" | "assistant"; text: string; note?: string | null; blocks?: unknown; author?: string | null };
 
-export type ChatDetail = { id: string; title: string; messages: ChatMessageRecord[] };
+// `answering` names the teammate talking to Claude in this chat right now, or null.
+export type ChatDetail = { id: string; title: string; messages: ChatMessageRecord[]; answering?: string | null };
+
+// What a chat's watch stream sends (server: features/chats/live.py): a teammate's turn as it happens.
+// Turn events (token, tool_use, permission_request, …) pass through with their own fields.
+export type WatchEvent = { type: string; author?: string; text?: string; [field: string]: unknown };

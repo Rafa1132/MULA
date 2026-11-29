@@ -1,6 +1,6 @@
 // Calls to /api/chats. Every call carries the page's project (projectFetch); the server checks the
 // account may open it and only ever returns that project's chats.
-import type { ChatDetail, ChatList } from "../types.ts";
+import type { ChatDetail, ChatList, WatchEvent } from "../types.ts";
 import { projectFetch, projectPath } from "../../../common/services/project.ts";
 import { readError } from "../../../common/services/readError.ts";
 
@@ -26,6 +26,43 @@ export async function listChats(signal?: AbortSignal): Promise<ChatList> {
 export async function getChat(chatId: string, signal?: AbortSignal): Promise<ChatDetail> {
   if (!CHAT_ID.test(chatId)) throw new Error("That chat wasn't found.");
   return (await request(`/api/chats/${chatId}`, signal)).json();
+}
+
+/** Splits NDJSON text into whole lines, keeping a trailing partial line for the next chunk. Pure. */
+export function splitLines(pending: string, chunk: string): { lines: string[]; rest: string } {
+  const parts = (pending + chunk).split("\n");
+  const rest = parts.pop() ?? "";
+  return { lines: parts.filter((line) => line.trim() !== ""), rest };
+}
+
+/** Follows teammates' turns in a chat until `signal` aborts or the server ends the stream (then the
+ * caller reconnects and reloads). Unreadable lines are skipped: one bad line shouldn't end it. */
+export async function watchChat(chatId: string, onEvent: (event: WatchEvent) => void, signal: AbortSignal): Promise<void> {
+  if (!CHAT_ID.test(chatId)) throw new Error("That chat wasn't found.");
+  const response = await request(`/api/chats/${chatId}/watch`, signal);
+  if (!response.body) throw new Error("Live updates are unavailable in this browser.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) return;
+      const split = splitLines(pending, decoder.decode(result.value, { stream: true }));
+      pending = split.rest;
+      for (const line of split.lines) {
+        let event: unknown;
+        try {
+          event = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (event && typeof event === "object" && typeof (event as WatchEvent).type === "string") onEvent(event as WatchEvent);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** Where a chat opens: its own page, or the draft page for NEW_CHAT. */

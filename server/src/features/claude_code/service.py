@@ -10,6 +10,8 @@ from ...common.database import database
 from ...common.paths import PROJECT_ROOT
 from ..cli_adapters.safety import AdapterError, check_write_dirs
 from ..cli_adapters.service import workspace_folder
+from ..icm import install as icm_install
+from . import commands
 
 PRIVATE_FOLDER = "files"
 
@@ -20,12 +22,18 @@ def require_owner(project: dict) -> None:
 
 
 def private_folder(project_id: str) -> Path:
-    """The project's own working folder under Mula's workspace, created owner-only."""
+    """The project's own working folder under Mula's workspace, created owner-only. Every chat path
+    comes through here, so this is also where a project first gets the ICM template (AGENTS.md,
+    CLAUDE.md and the Agent Builder agent): new projects on first use, existing ones on their next."""
     folder = workspace_folder(project_id) / PRIVATE_FOLDER
     if folder.is_symlink():
         raise HTTPException(409, "The project's folder must not be a symbolic link.")
     folder.mkdir(mode=0o700, exist_ok=True)
-    return folder.resolve()
+    resolved = folder.resolve()
+    if icm_install.ensure_project_template(resolved):
+        # The `/` menu lists skills, and Agent Builder is a new one.
+        commands.forget()
+    return resolved
 
 
 def chosen_folder(project_id: str) -> str | None:

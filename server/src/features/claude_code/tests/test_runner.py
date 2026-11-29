@@ -116,10 +116,10 @@ class TurnTests(RunnerTestCase):
             self.assertNotIn(forbidden, argv)
 
     async def test_only_known_permission_modes_are_accepted(self):
-        for mode in ("acceptEdits", "plan", "manual"):
+        for mode in ("acceptEdits", "auto", "plan", "manual"):
             _, events = await self.run_turn("hello", mode=mode)
             self.assertEqual(events[-1]["type"], "result")
-        for bad in ("bypassPermissions", "auto", "dontAsk", "", "manual --foo"):
+        for bad in ("bypassPermissions", "dontAsk", "", "manual --foo", "auto --foo"):
             with self.subTest(mode=bad):
                 with self.assertRaises(runner.TurnError) as caught:
                     await self.begin("hello", mode=bad)

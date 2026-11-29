@@ -1,0 +1,173 @@
+"""HTTP for workspaces (/api/workspaces), the personal workspace inventory (/api/inventory) and the
+ICM template in a chosen folder (/api/icm). Every route is project-scoped through `current_project`;
+every write is owner only.
+
+Note: elsewhere in Mula's code "workspace" can also mean a project (`features/workspaces`,
+`.runtime/workspaces/<project>`). Here it always means an ICM workspace inside a project."""
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..chats import service as chats
+from ..chats.routes import CHAT_ID
+from ..claude_code import commands
+from ..claude_code import service as claude_service
+from ..workspaces.access import current_project
+from . import archive, install, library, workspaces
+from .files import CopyError
+
+icm_workspaces_router = APIRouter(prefix="/api/workspaces")
+inventory_router = APIRouter(prefix="/api/inventory")
+icm_router = APIRouter(prefix="/api/icm")
+
+ZIP_TYPE = "application/zip"
+
+
+class NewWorkspace(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    description: str = Field(default="", max_length=workspaces.MAX_DESCRIPTION)
+
+
+def zip_response(data: bytes, name: str) -> Response:
+    # `name` is a validated workspace name, so it is safe in the header.
+    return Response(data, media_type=ZIP_TYPE, headers={"Content-Disposition": f"attachment; filename=\"{name}.zip\""})
+
+
+def chat_view(folder, chat: dict, stage_names: list[str]) -> dict:
+    return {
+        "id": chat["id"], "title": chat["title"], "created_at": chat["created_at"], "updated_at": chat["updated_at"],
+        "message_count": chat.get("message_count"), "kind": chat["kind"], "run_path": chat["run_path"],
+        "stages": workspaces.run_status(folder, chat["run_path"], stage_names),
+    }
+
+
+# --- workspaces in this project -----------------------------------------------------------------
+
+@icm_workspaces_router.get("")
+def list_workspaces(project: dict = Depends(current_project)):
+    folder = claude_service.working_folder(project["id"])
+    counts = chats.chat_counts(project["id"])
+    saved = library.versions(project["account_id"])
+    found = [{**workspace, "chats": counts.get(workspace["name"], 0), "inventory_version": saved.get(workspace["name"])}
+             for workspace in workspaces.list_workspaces(folder)]
+    return {"workspaces": found, "role": project["role"], "template": install.is_installed(folder),
+            "folder": claude_service.folder_view(project["id"])}
+
+
+@icm_workspaces_router.post("", status_code=201)
+def create_workspace(request: NewWorkspace, project: dict = Depends(current_project)):
+    """Owner only: a new Draft workspace (SKILL.md only). Its build chat fills in the stages."""
+    claude_service.require_owner(project)
+    folder = claude_service.working_folder(project["id"])
+    path = workspaces.create_draft(folder, request.name, request.description)
+    commands.forget()
+    return workspaces.workspace_detail(path)
+
+
+@icm_workspaces_router.get("/chats/{chat_id}")
+def workspace_chat(chat_id: str, project: dict = Depends(current_project)):
+    """A workspace chat's stages (the workspace's for a run, the harness's for a build) and the
+    workspace's Draft or Ready status."""
+    if not CHAT_ID.fullmatch(chat_id):
+        raise HTTPException(404, "That chat wasn't found.")
+    chat = chats.own_chat(project["id"], chat_id)
+    if chat["workspace"] is None:
+        raise HTTPException(404, "That chat doesn't belong to a workspace.")
+    folder = claude_service.working_folder(project["id"])
+    path = workspaces.require_workspace(folder, chat["workspace"])
+    detail = workspaces.workspace_detail(path)
+    stage_names = detail["stages"]
+    if chat["kind"] == "build":
+        stage_names = workspaces.harness_stages(folder)
+    return {
+        "workspace": chat["workspace"], "kind": chat["kind"], "run_path": chat["run_path"],
+        "stages": workspaces.run_status(folder, chat["run_path"], stage_names),
+        "status": detail["status"], "role": project["role"],
+    }
+
+
+@icm_workspaces_router.get("/{name}")
+def get_workspace(name: str, project: dict = Depends(current_project)):
+    folder = claude_service.working_folder(project["id"])
+    path = workspaces.require_workspace(folder, name)
+    detail = workspaces.workspace_detail(path)
+    runs = [chat_view(folder, chat, detail["stages"]) for chat in chats.list_chats(project["id"], workspace=name, kind="run")]
+    harness = workspaces.harness_stages(folder)
+    builds = [chat_view(folder, chat, harness) for chat in chats.list_chats(project["id"], workspace=name, kind="build")]
+    saved = library.versions(project["account_id"])
+    return {**detail, "chats": runs, "builds": builds, "role": project["role"], "inventory_version": saved.get(name)}
+
+
+@icm_workspaces_router.get("/{name}/download")
+def download_workspace(name: str, project: dict = Depends(current_project)):
+    path = workspaces.require_workspace(claude_service.working_folder(project["id"]), name)
+    return zip_response(archive.export_workspace(path), name)
+
+
+@icm_workspaces_router.post("/{name}/save")
+def save_workspace(name: str, project: dict = Depends(current_project)):
+    claude_service.require_owner(project)
+    path = workspaces.require_workspace(claude_service.working_folder(project["id"]), name)
+    description = workspaces.skill_info(path)["description"]
+    return library.save_from_project(project["account_id"], path, description)
+
+
+# --- the personal inventory ---------------------------------------------------------------------
+
+@inventory_router.get("/workspaces")
+def inventory(project: dict = Depends(current_project)):
+    return {"workspaces": library.list_library(project["account_id"]), "role": project["role"]}
+
+
+@inventory_router.post("/workspaces", status_code=201)
+async def upload_workspace(request: Request, add: bool = False, project: dict = Depends(current_project)):
+    """A raw application/zip body. With ?add=true the workspace is also added to this project."""
+    claude_service.require_owner(project)
+    if request.headers.get("content-type", "").split(";")[0].strip() != ZIP_TYPE:
+        raise HTTPException(415, "Upload the workspace as a .zip file.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > archive.MAX_ZIP_BYTES:
+            raise HTTPException(413, f"The zip is too big; workspaces are at most {archive.MAX_ZIP_BYTES // 1_000_000} MB.")
+    name, row = library.upload(project["account_id"], bytes(data))
+    added = False
+    if add:
+        library.add_to_project(project["account_id"], name, claude_service.working_folder(project["id"]))
+        commands.forget()
+        added = True
+    return {**row, "added": added}
+
+
+@inventory_router.post("/workspaces/{name}/add", status_code=201)
+def add_workspace(name: str, project: dict = Depends(current_project)):
+    claude_service.require_owner(project)
+    folder = claude_service.working_folder(project["id"])
+    path = library.add_to_project(project["account_id"], name, folder)
+    commands.forget()
+    return workspaces.workspace_detail(path)
+
+
+@inventory_router.get("/workspaces/{name}/download")
+def download_inventory_workspace(name: str, project: dict = Depends(current_project)):
+    return zip_response(library.download(project["account_id"], name), name)
+
+
+# --- the template in a chosen folder ------------------------------------------------------------
+
+@icm_router.post("/template", status_code=201)
+def set_up_template(project: dict = Depends(current_project)):
+    """Owner only: writes AGENTS.md, CLAUDE.md and the harness into the chosen folder. Private
+    folders get them automatically. 409 with the clashes if AGENTS.md or CLAUDE.md already exists."""
+    claude_service.require_owner(project)
+    folder = claude_service.working_folder(project["id"])
+    try:
+        install.install_template(folder)
+    except install.TemplateClash as clash:
+        raise HTTPException(409, {"message": "Some of the template's files are already in this folder; nothing was written.",
+                                  "clashes": clash.clashes}) from clash
+    except (CopyError, OSError) as error:
+        raise HTTPException(409, f"The template couldn't be written: {error}") from error
+    commands.forget()
+    return {"template": True}

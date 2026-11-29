@@ -1,10 +1,13 @@
 # Public HTTPS in front of the VPS backend (docker-compose.vps.yml, profile "public").
 # Caddy gets and renews the certificate on its own. Only the frontend's API and the health check are
-# passed on; the runtime's tool endpoint (/mcp) and everything else stay on the VPS's loopback.
+# passed on, plus the workspace MCP server for coding agents; the runtime's tool endpoint (/mcp) and
+# everything else stay on the VPS's loopback.
 {$MULA_PUBLIC_HOST} {
 	encode gzip
 
-	@backend path /api/* /health
+	# /workspace-mcp/* is the workspace MCP server for coding agents; it checks its own keys on every call.
+	# /oauth/* and the two /.well-known/oauth-* documents are its sign-in (OAuth) for apps that only take a URL.
+	@backend path /api/* /health /workspace-mcp/* /oauth/* /.well-known/oauth-protected-resource* /.well-known/oauth-authorization-server
 	handle @backend {
 		# The frontend's proxy caps its own bodies far lower; this is the outer bound.
 		request_body {

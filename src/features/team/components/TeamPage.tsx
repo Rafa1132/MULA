@@ -307,7 +307,7 @@ export default function TeamPage() {
   if (!account) return <AccountForm onSignedIn={() => load()} />;
 
   return <div className="team-shell">
-    <Sidebar active="team" username={account.username} onSignOut={signOut} busy={signingOut} />
+    <Sidebar active="workspaces" username={account.username} onSignOut={signOut} busy={signingOut} />
     <main className="team-main">
       <header className="topbar"><ProjectSwitcher section="/agents" /><div className="topbar-actions"><a className="text-button" href={projectPath(projectId, "/memory")}>Memory</a><a className="text-button" href={projectPath(projectId)}>Back to Operator</a><button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={signingOut}><Icon name="exit" /></button></div></header>
       <div className="team-content">

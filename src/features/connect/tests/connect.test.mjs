@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { keyStatus, setupCommands } from "../services/connect.ts";
+
+const now = new Date("2026-11-28T12:00:00Z");
+const key = (fields) => ({ id: "k", label: "Laptop", created: "2026-11-01T00:00:00Z", last_used: null, revoked_at: null, ...fields });
+
+test("a key's line says how recently its computer used it", () => {
+  assert.equal(keyStatus(key({}), now), "Not used yet");
+  assert.equal(keyStatus(key({ last_used: "2026-11-28T11:59:30Z" }), now), "Active now");
+  assert.equal(keyStatus(key({ last_used: "2026-11-28T11:30:00Z" }), now), "Last used 30 minutes ago");
+  assert.equal(keyStatus(key({ last_used: "2026-11-28T07:00:00Z" }), now), "Last used 5 hours ago");
+  assert.equal(keyStatus(key({ last_used: "2026-11-28T11:59:30Z", revoked_at: "2026-11-28T11:59:50Z" }), now), "Revoked");
+});
+
+test("the setup puts the key in the environment, never on a command line", () => {
+  const commands = setupCommands("http://127.0.0.1:8000");
+  assert.match(commands, /^read -s MULA_CONNECT_KEY && export MULA_CONNECT_KEY$/m, "typed in hidden, so it isn't in the shell history");
+  assert.match(commands, /^export MULA_URL=http:\/\/127\.0\.0\.1:8000$/m);
+  assert.match(commands, /mula_connect\.py$/);
+  assert.doesNotMatch(commands, /mula_connect_/, "no key in the text");
+});

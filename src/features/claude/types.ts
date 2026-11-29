@@ -22,8 +22,9 @@ export type ResetBlock = { type: "reset" };
 export type ResultBlock = { type: "result"; turns: number | null; tokens: { input: number; output: number } | null; denied_tools: string[] };
 export type ChatBlock = TextBlock | ToolBlock | CompactBlock | ResetBlock | ResultBlock;
 
-// manual: ask the owner for every edit or command. acceptEdits: allow file edits. plan: only plan.
-export type PermissionMode = "manual" | "acceptEdits" | "plan";
+// manual: ask the owner for every edit or command. acceptEdits: allow file edits. auto: Claude Code's
+// own safety check allows routine actions and holds back risky ones (owner only). plan: only plan.
+export type PermissionMode = "manual" | "acceptEdits" | "auto" | "plan";
 
 export type FolderView = { path: string; private: boolean; role?: string };
 

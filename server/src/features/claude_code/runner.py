@@ -11,8 +11,10 @@ Safety (same rules as features/cli_adapters):
 - a fresh environment from the backend's allowlist: no OpenRouter, Anthropic API or Mula keys, so
   the CLI uses the owner's own login;
 - its own process group, killed whole on cancel, timeout, output overrun or a closed page;
-- the permission mode can only be manual, acceptEdits or plan: there is no way to ask for
-  bypassPermissions, and a prompt nobody answers is denied after PERMISSION_SECONDS."""
+- the permission mode can only be manual, acceptEdits, auto or plan: there is no way to ask for
+  bypassPermissions or dontAsk, and a prompt nobody answers is denied after PERMISSION_SECONDS.
+  In auto, Claude Code's own safety check approves routine actions; what it won't approve is
+  refused or comes here as a prompt. Mula itself never approves anything."""
 
 import asyncio
 import logging
@@ -30,7 +32,7 @@ from . import protocol
 logger = logging.getLogger(__name__)
 
 BACKEND = "claude-session"
-PERMISSION_MODES = ("manual", "acceptEdits", "plan")
+PERMISSION_MODES = ("manual", "acceptEdits", "auto", "plan")
 DEFAULT_MODE = "manual"
 PERMISSION_SECONDS = 600
 GRACE_SECONDS = 2.0
@@ -63,15 +65,21 @@ def backend() -> Backend:
     return registry.ADAPTERS[BACKEND].backend
 
 
-def build_argv(binary: str, base_args: tuple[str, ...], session_id: str, resume: bool, mode: str) -> list[str]:
-    """The command line for one turn. Pure, so the rules above can be tested directly."""
+def build_argv(binary: str, base_args: tuple[str, ...], session_id: str, resume: bool, mode: str,
+               system_note: str | None = None) -> list[str]:
+    """The command line for one turn. Pure, so the rules above can be tested directly.
+
+    `system_note` is Mula's own sentence for a workspace's chat (features/icm/workspaces.py
+    `system_note` / `build_note`), built only from validated names; user text never reaches argv."""
     if mode not in PERMISSION_MODES:
-        raise TurnError("Choose a permission mode: manual, acceptEdits or plan.", 422)
+        raise TurnError("Choose a permission mode: manual, acceptEdits, auto or plan.", 422)
     argv = [binary, *base_args, "--permission-mode", mode]
     if resume:
         argv += ["--resume", session_id]
     else:
         argv += ["--session-id", session_id]
+    if system_note is not None:
+        argv += ["--append-system-prompt", system_note]
     return argv
 
 
@@ -79,6 +87,9 @@ class Turn:
     def __init__(self, workspace: Path, folder: Path):
         self.workspace = workspace
         self.folder = folder
+        # Who alone may answer this turn's prompts. None on the server: the owner or an editor may.
+        # A Mula Connect turn (connect/jobs.RemoteTurn) sets its sender, whose computer runs it.
+        self.account_id: str | None = None
         self.process: asyncio.subprocess.Process | None = None
         self.queue: asyncio.Queue = asyncio.Queue()
         self.pending: dict[str, dict] = {}
@@ -97,7 +108,8 @@ class Turn:
 
     # --- starting ----------------------------------------------------------------------------
 
-    async def start(self, message: str, session_id: str, resume: bool, mode: str = DEFAULT_MODE) -> None:
+    async def start(self, message: str, session_id: str, resume: bool, mode: str = DEFAULT_MODE,
+                    system_note: str | None = None) -> None:
         config = backend()
         if is_disabled(self.workspace):
             raise TurnError("CLI adapters are switched off for this workspace.", 423)
@@ -109,7 +121,7 @@ class Turn:
         binary = shutil.which(config.binary, path=environment.get("PATH"))
         if binary is None:
             raise TurnError(f"{config.label} is not installed. {config.install_hint}", 409)
-        argv = build_argv(binary, config.read_only_args, session_id, resume, mode)
+        argv = build_argv(binary, config.read_only_args, session_id, resume, mode, system_note)
         try:
             self.process = await asyncio.create_subprocess_exec(
                 *argv, cwd=self.folder, env=environment, stdin=asyncio.subprocess.PIPE,
@@ -352,14 +364,15 @@ def live_turn(chat_id: str) -> Turn | None:
     return None
 
 
-async def begin(chat_id: str, workspace: Path, folder: Path, message: str, session_id: str, resume: bool, mode: str = DEFAULT_MODE) -> Turn:
+async def begin(chat_id: str, workspace: Path, folder: Path, message: str, session_id: str, resume: bool,
+                mode: str = DEFAULT_MODE, system_note: str | None = None) -> Turn:
     """Starts a turn for the chat. One live turn per chat."""
     if live_turn(chat_id) is not None:
         raise TurnError("This chat is still answering. Wait for it, or stop it first.", 409)
     turn = Turn(workspace, folder)
     LIVE[turn] = chat_id
     try:
-        await turn.start(message, session_id, resume, mode)
+        await turn.start(message, session_id, resume, mode, system_note)
     except TurnError:
         LIVE.pop(turn, None)
         raise

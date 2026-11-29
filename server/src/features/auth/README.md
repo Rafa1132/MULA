@@ -50,5 +50,5 @@ Every router uses `Depends(accounts.current_account)`. Other features open the s
 ## Limits
 
 - One account is one workspace with one conversation.
-- No roles, invitations or password reset.
+- No password reset or email invitations. (Project roles and adding teammates by username are in `features/workspaces/members.py`.)
 - `history()` returns every message with no pagination.
