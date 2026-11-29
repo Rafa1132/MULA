@@ -10,6 +10,8 @@ In a project whose owner turns Connect on, each Claude Code turn runs on the **s
 - `jobs.py`: a turn becomes a **job** for the sender's helper and a `RemoteTurn` on the server, which looks like `runner.Turn` (events, decide, interrupt, release, cancel) and sits in `runner.LIVE`, so "still answering", interrupt, Allow / Deny and the kill switch work unchanged. Events from the helper are checked field by field before they reach the chat. The chat is busy until the reply ends; the job (and its lease) lasts until the helper calls finish, after uploading the files. A job is handed only to a helper whose poll is still connected (a helper that quit mid-poll would otherwise swallow it). A job nobody picks up in 30 s, or whose helper goes silent for 90 s, fails with a message in the chat. In memory: one server process.
 - `sessions.py`: Claude's **session file** for each chat, uploaded after every turn and handed to the next computer to resume. A chat that last ran on the server offers the server's own session file.
 - `projects.py`: the owner's switch (`projects.connect_enabled`).
+- `agents.py`: each person's **coding agent** and who may use which (see Rules).
+- `openrouter.py`: the **OpenRouter agent**. A `OpenRouterTurn` looks like `runner.Turn` and streams OpenRouter's answer as the runner's `token` / `result` events.
 
 ## Routes
 
@@ -19,7 +21,12 @@ Device key (`Authorization: Bearer …`, project in `X-Mula-Project`, membership
 
 ## Rules
 
-- A turn goes to the **sender's** helper. If it isn't running, the send is refused before anything is saved ("Open Mula Connect on your computer to send"). It never runs on someone else's machine.
+- A turn goes to the **sender's** helper. It never runs on someone else's machine.
+- **Each person picks a coding agent** (`agents.py`, `accounts.coding_agent`, migration 0015), asked in the chat the first time ("Coding agent: … · Change" afterwards). A send with none chosen is a 409 "Choose your coding agent first.", before anything is saved.
+  - **Claude**: Claude Code through the sender's helper (everything on this page).
+  - **ChatGPT** (Codex) and **Local** (Ollama): listed as "Coming soon".
+  - **OpenRouter**: Qwen 3.8 on the server (`openrouter.py`), the `qwen-openrouter` brain pinned to Chutes, on the server's OpenRouter key (`OPENROUTER_API_KEY`, or the runtime `.env` from `scripts/enable_openrouter.py`). Chat only: it sees the chat's newest 40 messages (about 60,000 characters), has no tools, and can't read or change files, so it needs no helper and no lease. Replies are capped at 4,000 tokens and noted "Answered by Qwen 3.8 27B (OpenRouter)…". Paid from the **owner's** credit: the owner may always use it; a teammate only once the owner ticks "OpenRouter (your credit)" for them in the Teammates panel (`project_members.openrouter_allowed`), and unticking it stops their next send. `MULA_OPENROUTER_AGENT=off`, or no key, takes it away for everyone. A workspace run still needs Claude.
+- With Claude chosen and the helper not running, the send is refused ("Open Mula Connect on your computer to send").
 - Only the **sender** answers Allow / Deny on their turn: it's their computer.
 - Members still talk in Plan only; Plan only turns take no lease and upload nothing.
 
@@ -29,7 +36,7 @@ Device key (`Authorization: Bearer …`, project in `X-Mula-Project`, membership
 
 ## Tests
 
-`tests/test_connect.py` (keys, switch, files, lease, a whole remote turn over HTTP on one event loop) and `tests/test_helper.py` (the real helper against the app, with the stand-in `claude`). No network, model or login.
+`tests/test_connect.py` (keys, switch, files, lease, a whole remote turn over HTTP on one event loop), `tests/test_openrouter.py` (choosing agents, the owner's permission, and Qwen against a fake OpenRouter) and `tests/test_helper.py` (the real helper against the app, with the stand-in `claude`). No network, model or login.
 
 ## Tried live (2026-11-29)
 

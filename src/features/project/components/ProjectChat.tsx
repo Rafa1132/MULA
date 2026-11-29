@@ -19,7 +19,8 @@ import { projectFetch } from "@/common/services/project";
 import { getChat, NEW_CHAT, watchChat } from "@/features/chats/services/chats";
 import type { ChatMessageRecord, WatchEvent } from "@/features/chats/types";
 import { useProjectId } from "@/common/hooks/useProjectId";
-import { ConnectThisComputer, needsConnect, useAutoConnect } from "@/features/connect";
+import { AgentPicker, ConnectThisComputer, agentLabel, needsAgent, needsConnect, readProjectConnect, useAutoConnect } from "@/features/connect";
+import type { CodingAgent } from "@/features/connect";
 import { projectPath } from "@/common/services/project";
 import { displayName, workspaceChatHref, workspaceHref } from "@/features/workspaces/services/workspaces";
 
@@ -90,6 +91,9 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
   const claudeMode = chatId !== undefined;
   // In a project that runs Claude on each person's computer, a local Mula starts Mula Connect itself.
   useAutoConnect(projectId, claudeMode && account !== null);
+  // Mula Connect projects: each person's chosen coding agent answers (features/connect AgentPicker).
+  const [connectOn, setConnectOn] = useState(false);
+  const [codingAgent, setCodingAgent] = useState<CodingAgent | null>(null);
   const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
   const [role, setRole] = useState("");
   const [folder, setFolderInfo] = useState<{ path: string; private: boolean } | null>(null);
@@ -120,6 +124,13 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
     controller.current?.abort();
     composer.connect(null);
   }, []);
+
+  useEffect(() => {
+    if (!claudeMode || !projectId || account === null) return;
+    readProjectConnect(projectId).then((info) => setConnectOn(info.enabled)).catch(() => {
+      // Without it the page simply offers no picker; a send still reports what is wrong.
+    });
+  }, [claudeMode, projectId, account]);
 
   // The live stream calls the latest handler, so it always sees the current state.
   useEffect(() => {
@@ -442,6 +453,11 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
         }
         if (claudeMode && isBlockEvent(chunk.type) && chunk.type !== "token") applyClaude(replyId, chunk);
         if (chunk.type === "init" && chunk.model) setModel(chunk.model);
+        if (chunk.type === "answered_by") {
+          // A model other than Claude answers (the OpenRouter coding agent); the reply says which.
+          updateReply(replyId, reply, chunk.note);
+          setStatus(`${chunk.model ?? agentLabel(codingAgent)} is answering`);
+        }
         if (chunk.type === "permission_request") setStatus("Waiting for your approval");
         if (chunk.type === "result" && chunk.subtype === "error_during_execution") updateReply(replyId, reply, "Stopped by you.");
         if (chunk.type === "result" && switchedModel && chunk.text) {
@@ -612,9 +628,11 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
             commands={claudeMode ? commands : undefined}
             above={<>
               {banner}
+              {claudeMode && connectOn && projectId && <AgentPicker projectId={projectId} forceOpen={needsAgent(error)} disabled={busy}
+                onChange={(view) => { setCodingAgent(view); if (needsAgent(error) && view.agent !== null) setError(""); }} />}
               {claudeMode && folder && <ClaudeStatus mode={mode} onMode={chooseMode} role={role} disabled={busy} folder={folder.path} isPrivate={folder.private} model={modelLabel(model, models)} />}
               {remoteAuthor && <div className="chat-remote" role="status">{remoteAuthor} is talking to Claude. You can send once the reply ends.</div>}
-              {error && <div className="error" role="alert">
+              {error && !needsAgent(error) && <div className="error" role="alert">
                 {error}
                 {needsConnect(error) && <ConnectThisComputer onConnected={() => setError("")} />}
               </div>}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { keyStatus, setupCommands } from "../services/connect.ts";
+import { agentLabel, keyStatus, needsAgent, setupCommands } from "../services/connect.ts";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const key = (fields) => ({ id: "k", label: "Laptop", created: "2026-11-01T00:00:00Z", last_used: null, revoked_at: null, ...fields });
@@ -26,4 +26,14 @@ test("the setup uses the server's own address, and nothing odd reaches the comma
   for (const bad of ["https://x.example/$(id)", "http://a b", "ftp://x.example", "https://x.example/path", ""]) {
     assert.throws(() => setupCommands(bad), undefined, bad);
   }
+});
+
+test("the chosen coding agent's name, and the refusal that asks for one", () => {
+  const choices = [{ id: "claude", label: "Claude", detail: "", available: true, reason: null },
+    { id: "openrouter", label: "OpenRouter", detail: "", available: false, reason: "Ask the project owner" }];
+  assert.equal(agentLabel({ agent: "claude", choices }), "Claude");
+  assert.equal(agentLabel({ agent: null, choices }), "");
+  assert.equal(agentLabel(null), "");
+  assert.equal(needsAgent("Choose your coding agent first."), true);
+  assert.equal(needsAgent("Open Mula Connect on your computer to send."), false);
 });

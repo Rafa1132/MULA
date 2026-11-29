@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ConnectSwitch } from "@/features/connect";
 import type { TeamRole, Teammate } from "../services/teammates";
-import { ROLE_HINTS, ROLE_LABELS, addTeammate, changeRole, cleanUsername, listTeammates, removeTeammate } from "../services/teammates";
+import { ROLE_HINTS, ROLE_LABELS, addTeammate, allowOpenRouter, changeRole, cleanUsername, listTeammates, removeTeammate } from "../services/teammates";
 
 type Props = { projectId: string; projectName: string; onClose: () => void };
 
@@ -72,6 +72,18 @@ export default function TeammatesPanel({ projectId, projectName, onClose }: Prop
             <option value="editor">Editor</option>
             <option value="member">Member</option>
           </select>
+          <label className="teammates-openrouter" title="Lets them pick OpenRouter as their coding agent, paid from your OpenRouter credit">
+            <input type="checkbox" checked={person.openrouter_allowed} disabled={working}
+              onChange={(event) => {
+                const allowed = event.target.checked;
+                void act(async () => {
+                  await allowOpenRouter(projectId, person.account_id, allowed);
+                  if (allowed) return `${person.username} can now use your OpenRouter credit.`;
+                  return `${person.username} can no longer use your OpenRouter credit.`;
+                });
+              }} />
+            OpenRouter (your credit)
+          </label>
           <button type="button" className="text-button" disabled={working} aria-label={`Remove ${person.username}`}
             onClick={() => void act(async () => { await removeTeammate(projectId, person.account_id); return `${person.username} was removed.`; })}>
             Remove

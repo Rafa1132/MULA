@@ -21,7 +21,7 @@ from ..chats.routes import CHAT_ID
 from ..claude_code import service as claude_service
 from ..workspaces import service as workspaces
 from ..workspaces.access import HEADER, current_project
-from . import files, jobs, keys, projects, sessions
+from . import agents, files, jobs, keys, projects, sessions
 
 router = APIRouter(prefix="/api")
 
@@ -41,6 +41,11 @@ class NewKey(BaseModel):
 class ConnectSwitch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool
+
+
+class AgentChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agent: str = Field(max_length=20)
 
 
 class EventBatch(BaseModel):
@@ -82,6 +87,17 @@ def switch_connect(request: ConnectSwitch, project: dict = Depends(current_proje
         raise HTTPException(403, "Only the project owner can change where Claude runs.")
     projects.set_connect(project["id"], request.enabled)
     return project_connect(project)
+
+
+@router.get("/project/coding-agent")
+def coding_agent(project: dict = Depends(current_project)):
+    """Your coding agent (saved on your account) and which ones you can use in this project."""
+    return agents.view(project)
+
+
+@router.put("/project/coding-agent")
+def choose_coding_agent(request: AgentChoice, project: dict = Depends(current_project)):
+    return agents.choose(project, request.agent)
 
 
 # --- the helper ----------------------------------------------------------------------------------

@@ -34,13 +34,16 @@ def require_team_role(role: str) -> None:
 
 
 def public_member(row: dict, viewer_id: str) -> dict:
-    return {"account_id": row["account_id"], "username": row["username"], "role": row["role"], "you": row["account_id"] == viewer_id}
+    # The owner may always use their own OpenRouter credit (features/connect/agents.py).
+    allowed = row["role"] == "owner" or bool(row["openrouter_allowed"])
+    return {"account_id": row["account_id"], "username": row["username"], "role": row["role"], "you": row["account_id"] == viewer_id,
+            "openrouter_allowed": allowed}
 
 
 def list_members(project: dict) -> list[dict]:
     """The owner first, then editors, then members, each group by username."""
     with database() as db:
-        rows = db.execute("""SELECT pm.account_id, a.username, pm.role FROM project_members pm
+        rows = db.execute("""SELECT pm.account_id, a.username, pm.role, pm.openrouter_allowed FROM project_members pm
                              JOIN accounts a ON a.id = pm.account_id
                              WHERE pm.project_id = %s
                              ORDER BY CASE pm.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, a.username""",
@@ -72,11 +75,11 @@ def add_member(project: dict, username: str, role: str) -> dict:
                            (project["id"], account["id"], role)).fetchone()
     if added is None:
         raise HTTPException(409, f"{account['username']} is already on this project.")
-    return {"account_id": account["id"], "username": account["username"], "role": role, "you": False}
+    return {"account_id": account["id"], "username": account["username"], "role": role, "you": False, "openrouter_allowed": False}
 
 
 def teammate_row(db, project_id: str, account_id: str) -> dict:
-    row = db.execute("""SELECT pm.account_id, a.username, pm.role FROM project_members pm
+    row = db.execute("""SELECT pm.account_id, a.username, pm.role, pm.openrouter_allowed FROM project_members pm
                         JOIN accounts a ON a.id = pm.account_id
                         WHERE pm.project_id = %s AND pm.account_id = %s""", (project_id, account_id)).fetchone()
     if row is None:
@@ -94,6 +97,19 @@ def change_role(project: dict, account_id: str, role: str) -> dict:
             raise HTTPException(409, "The owner's role can't be changed.")
         db.execute("UPDATE project_members SET role = %s WHERE project_id = %s AND account_id = %s", (role, project["id"], account_id))
     return {**public_member(row, project["account_id"]), "role": role}
+
+
+def set_openrouter(project: dict, account_id: str, allowed: bool) -> dict:
+    """The owner lets a teammate use (or stops them using) the owner's OpenRouter credit, which pays
+    for the OpenRouter coding agent's answers. Takes effect on the teammate's next send."""
+    require_owner(project)
+    with database() as db:
+        row = teammate_row(db, project["id"], account_id)
+        if row["role"] == "owner":
+            raise HTTPException(409, "The owner can always use their own OpenRouter credit.")
+        db.execute("UPDATE project_members SET openrouter_allowed = %s WHERE project_id = %s AND account_id = %s",
+                   (allowed, project["id"], account_id))
+    return public_member({**row, "openrouter_allowed": allowed}, project["account_id"])
 
 
 def remove_member(project: dict, account_id: str) -> None:

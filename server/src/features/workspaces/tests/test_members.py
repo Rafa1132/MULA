@@ -26,7 +26,8 @@ class MemberTests(AccountFixture, unittest.TestCase):
         self.assertEqual(self.open_ours(client).get("/api/project").status_code, 404, "not on the project yet")
         added = self.add("  SARI ", "editor")
         self.assertEqual(added.status_code, 201, added.text)
-        self.assertEqual(added.json(), {"account_id": account["id"], "username": "sari", "role": "editor", "you": False})
+        self.assertEqual(added.json(), {"account_id": account["id"], "username": "sari", "role": "editor", "you": False,
+                                         "openrouter_allowed": False})
         self.assertEqual(client.get("/api/project").json()["role"], "editor")
         listing = self.client.get("/api/project/members").json()
         self.assertEqual([(member["username"], member["role"], member["you"]) for member in listing["members"]],

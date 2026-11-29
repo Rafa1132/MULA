@@ -70,6 +70,7 @@ class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
         for registry in (runner.LIVE, jobs.HELPERS, jobs.JOBS):
             self.addCleanup(registry.clear)
         self.assertEqual(self.client.patch("/api/project/connect", json={"enabled": True}).status_code, 200)
+        self.assertEqual(self.client.put("/api/project/coding-agent", json={"agent": "claude"}, headers={"X-Mula-Project": self.project["id"]}).status_code, 200)
         secret = self.client.post("/api/connect/keys", json={"label": "laptop"}).json()["secret"]
         transport = httpx.ASGITransport(app=app)
         cookie = "; ".join(f"{name}={value}" for name, value in self.client.cookies.items())

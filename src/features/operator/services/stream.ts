@@ -16,7 +16,9 @@ export type AgentRequest = {
 export type ChatEvent = {
   type: "session" | "token" | "done" | "error" | "attachment" | "memory" | "request"
     // Claude Code chat mode (features/claude, server/src/features/claude_code/protocol.py):
-    | "init" | "commands" | "tool_use" | "tool_result" | "permission_request" | "permission_answered" | "compact" | "reset" | "result";
+    | "init" | "commands" | "tool_use" | "tool_result" | "permission_request" | "permission_answered" | "compact" | "reset" | "result"
+    // A model other than Claude answers: the OpenRouter coding agent (server/src/features/connect/openrouter.py).
+    | "answered_by";
   session_id?: string;
   // The chat a message was saved in (the Chats page); a draft chat learns its id from this.
   chat_id?: string;
