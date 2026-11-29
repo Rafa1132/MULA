@@ -57,20 +57,26 @@ docker compose --profile app run --rm --no-deps -T --entrypoint python3 api /app
 
 `./run-remote.sh` lets anyone with a clone use the VPS backend without an SSH key. On the VPS that
 needs Caddy (profile `public` in `docker-compose.vps.yml`, config in `docker/Caddyfile.public`), which
-gets a certificate and passes only `/api/*` and `/health` to the backend. `/mcp` and the runtime stay on
-the loopback.
+gets certificates for two addresses. `https://<host>` is the backend: `/api/*`, `/health` and the
+workspace MCP server with its OAuth sign-in; any other path there redirects to the web app.
+`https://app.<host>` (`MULA_WEB_HOST`) is the web app (service `web`): the landing page, sign-up with the
+invite code, and the app. The web app needs its own address because its `/api/*` routes are its own (they
+forward to the backend under other paths). `/mcp` and the runtime stay on the loopback.
 
 Do these in this order, so the server is never public with open sign-up:
 
 1. **Invite code first.** Add `MULA_INVITE_CODE=<at least 5 characters; `openssl rand -hex 16` is safest>` to `server/.env.hermes` and
    recreate `api`. Sign-up then needs the code (sign-in doesn't); share it privately, never in the repo.
 2. **Host name.** In `~/mula/.env`: `MULA_PUBLIC_HOST=<ip with dashes>.sslip.io` (a free name that points
-   at the IP), or your own domain with an A record to the VPS.
+   at the IP), or your own domain with an A record to the VPS. The web app is at `app.<that host>` unless
+   `MULA_WEB_HOST` says otherwise (with your own domain, add an A record for it too).
 3. **Open 80 and 443** in the VPS firewall (`sudo ufw allow 80,443/tcp`) and in the cloud provider's
    firewall, if it has one.
 4. **Start Caddy:**
    `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile public up -d caddy </dev/null`
-5. Check: `curl https://<host>/health` answers JSON with `"status": "ok"`, and `curl https://<host>/mcp` is 404.
+5. **Start the web app:** `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build web </dev/null`
+6. Check: `curl https://<host>/health` answers JSON with `"status": "ok"`, `https://app.<host>` opens the
+   landing page, `https://<host>` redirects there, and `curl https://<host>/mcp` is 404.
 
 If the host changes, update `DEFAULT_REMOTE_URL` in `scripts/run-remote.mjs`. To change the invite code, edit it
 and recreate `api`; existing accounts keep working. To go private again: `docker compose ... stop caddy`
