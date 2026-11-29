@@ -14,8 +14,6 @@ and the kill switch work unchanged. Its events use the runner's shapes ("token",
 "error"), so the page and Blocks need nothing new.
 """
 import asyncio
-import json
-import logging
 from pathlib import Path
 
 import httpx
@@ -24,17 +22,14 @@ from ...common import brains
 from ...common import config
 from ..claude_code import runner
 from ..voice.service import openrouter_key
-
-logger = logging.getLogger(__name__)
+from . import chat_models
 
 BRAIN = brains.BRAINS["qwen-openrouter"]
 MODEL = BRAIN["runtime_model"]
 # Shown under each reply this answers.
 NOTE = f"Answered by {BRAIN['name']} (OpenRouter), which can't see or change the project's files."
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-# What a reply and its context may cost: the newest messages that fit, and a capped answer.
-MAX_HISTORY_MESSAGES = 40
-MAX_HISTORY_CHARS = 60_000
+# What a reply may cost: its context is capped in chat_models, its answer here.
 MAX_REPLY_TOKENS = 4_000
 TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 
@@ -63,27 +58,6 @@ def available() -> bool:
     return bool(openrouter_key())
 
 
-def model_messages(history: list[dict], message: str) -> list[dict]:
-    """The prompt: the system rules, then the newest earlier messages that fit, then this message.
-
-    A teammate's message keeps its author's name, so the model can tell people apart. Replies that
-    were interrupted before any text, and tool rows, carry no text and are left out."""
-    kept = []
-    used = len(message)
-    for row in reversed(history):
-        text = row.get("text") or ""
-        if not text.strip() or row.get("role") not in ("user", "assistant"):
-            continue
-        if row["role"] == "user" and row.get("author"):
-            text = f"{row['author']}: {text}"
-        if len(kept) >= MAX_HISTORY_MESSAGES or used + len(text) > MAX_HISTORY_CHARS:
-            break
-        kept.append({"role": row["role"], "content": text})
-        used += len(text)
-    kept.reverse()
-    return [{"role": "system", "content": SYSTEM_PROMPT}, *kept, {"role": "user", "content": message}]
-
-
 def request_body(messages: list[dict]) -> dict:
     body = {"model": MODEL, "messages": messages, "stream": True, "max_tokens": MAX_REPLY_TOKENS,
             "usage": {"include": True}}
@@ -97,45 +71,6 @@ def request_body(messages: list[dict]) -> dict:
 def openrouter_client() -> httpx.AsyncClient:
     """A separate function so tests can swap in a fake transport; nothing reaches the network."""
     return httpx.AsyncClient(timeout=TIMEOUT)
-
-
-def parsed_chunk(line: str) -> dict | None:
-    """One server-sent event line as JSON, or None for comments, keep-alives and the end marker."""
-    if not line.startswith("data:"):
-        return None
-    data = line[len("data:"):].strip()
-    if not data or data == "[DONE]":
-        return None
-    try:
-        chunk = json.loads(data)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(chunk, dict):
-        return None
-    return chunk
-
-
-def chunk_text(chunk: dict) -> str:
-    """The answer text in a chunk. Qwen's thinking (`reasoning`) is not part of the answer."""
-    choices = chunk.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        return ""
-    delta = choices[0].get("delta")
-    if not isinstance(delta, dict):
-        return ""
-    content = delta.get("content")
-    if isinstance(content, str):
-        return content
-    return ""
-
-
-def chunk_tokens(chunk: dict, tokens: dict) -> None:
-    usage = chunk.get("usage")
-    if not isinstance(usage, dict):
-        return
-    for name, field in (("input", "prompt_tokens"), ("output", "completion_tokens")):
-        if isinstance(usage.get(field), int):
-            tokens[name] = usage[field]
 
 
 class OpenRouterTurn:
@@ -164,36 +99,10 @@ class OpenRouterTurn:
         # Tells the sender's page who is answering before the first word arrives; Blocks ignores it.
         yield {"type": "answered_by", "model": BRAIN["name"], "note": NOTE}
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-        tokens = {"input": 0, "output": 0}
-        try:
-            async with openrouter_client() as client:
-                async with client.stream("POST", OPENROUTER_CHAT_URL, json=request_body(self.messages), headers=headers) as response:
-                    if response.status_code != 200:
-                        yield {"type": "error", "detail": failure_for(response.status_code)}
-                        return
-                    async for line in response.aiter_lines():
-                        if self.stopping.is_set():
-                            # Stop: keep what was written; with no result the reply is noted as interrupted.
-                            return
-                        chunk = parsed_chunk(line)
-                        if chunk is None:
-                            continue
-                        if isinstance(chunk.get("error"), dict):
-                            # An error after the stream started (the host failed mid-answer).
-                            logger.warning("OpenRouter stopped an answer: %s", str(chunk["error"].get("code"))[:40])
-                            yield {"type": "error", "detail": "Qwen stopped partway through. Send again to retry."}
-                            return
-                        text = chunk_text(chunk)
-                        if text:
-                            yield {"type": "token", "content": text}
-                        chunk_tokens(chunk, tokens)
-        except httpx.TimeoutException:
-            yield {"type": "error", "detail": "Qwen took too long to answer. Try again."}
-            return
-        except httpx.HTTPError:
-            yield {"type": "error", "detail": "Couldn't reach OpenRouter, so Qwen couldn't answer. Try again."}
-            return
-        yield {"type": "result", "turns": 1, "tokens": tokens, "denied_tools": []}
+        async with openrouter_client() as client:
+            async for event in chat_models.stream_completion(client, OPENROUTER_CHAT_URL, request_body(self.messages), headers,
+                                                             self.stopping, FAILURE_MESSAGES):
+                yield event
 
     def decide(self, request_id: str, allow: bool) -> bool:
         # Nothing here asks for permission.
@@ -222,10 +131,18 @@ def failure_for(status: int) -> str:
     return message
 
 
+FAILURE_MESSAGES = chat_models.Failures(
+    status=failure_for,
+    midway="Qwen stopped partway through. Send again to retry.",
+    timeout="Qwen took too long to answer. Try again.",
+    unreachable="Couldn't reach OpenRouter, so Qwen couldn't answer. Try again.",
+)
+
+
 def begin(workspace: Path, chat_id: str, account_id: str, history: list[dict], message: str) -> OpenRouterTurn:
     """Starts Qwen's answer for the chat. One live turn per chat, as for every runtime."""
     if runner.live_turn(chat_id) is not None:
         raise runner.TurnError("This chat is still answering. Wait for it, or stop it first.", 409)
-    turn = OpenRouterTurn(workspace, chat_id, account_id, model_messages(history, message))
+    turn = OpenRouterTurn(workspace, chat_id, account_id, chat_models.model_messages(history, message, SYSTEM_PROMPT))
     runner.LIVE[turn] = chat_id
     return turn

@@ -11,6 +11,7 @@ In a project whose owner turns Connect on, each Claude Code turn runs on the **s
 - `sessions.py`: Claude's **session file** for each chat, uploaded after every turn and handed to the next computer to resume. A chat that last ran on the server offers the server's own session file.
 - `projects.py`: the owner's switch (`projects.connect_enabled`).
 - `agents.py`: each person's **coding agent** and who may use which (see Rules).
+- `chat_models.py`: what the chat-only agents (Local and OpenRouter) share: the prompt from the chat's history and the streamed chat-completions reader.
 - `openrouter.py`: the **OpenRouter agent**. A `OpenRouterTurn` looks like `runner.Turn` and streams OpenRouter's answer as the runner's `token` / `result` events.
 
 ## Routes
@@ -24,7 +25,8 @@ Device key (`Authorization: Bearer …`, project in `X-Mula-Project`, membership
 - A turn goes to the **sender's** helper. It never runs on someone else's machine.
 - **Each person picks a coding agent** (`agents.py`, `accounts.coding_agent`, migration 0015), asked in the chat the first time ("Coding agent: … · Change" afterwards). A send with none chosen is a 409 "Choose your coding agent first.", before anything is saved.
   - **Claude**: Claude Code through the sender's helper (everything on this page).
-  - **ChatGPT** (Codex) and **Local** (Ollama): listed as "Coming soon".
+  - **Local**: a model in Ollama on the sender's computer, run by their helper. Chat only, like OpenRouter: the server sends the whole prompt with the job (`chat_models.model_messages`, since the helper has no copy of the chat), and nothing is synced, leased or uploaded. The helper tells Mula which agents its computer can run on every poll (`X-Mula-Agents: claude,local`; Local only while Ollama answers with a model). A send with Local while Ollama isn't there is a 409 "Ollama isn't running…". Model: `MULA_LOCAL_MODEL`, else the first `ollama list` shows; address `MULA_OLLAMA_URL`. A newly started Ollama is noticed at the helper's next poll (up to 25 s).
+  - **ChatGPT** (Codex): listed as "Coming soon".
   - **OpenRouter**: Qwen 3.8 on the server (`openrouter.py`), the `qwen-openrouter` brain pinned to Chutes, on the server's OpenRouter key (`OPENROUTER_API_KEY`, or the runtime `.env` from `scripts/enable_openrouter.py`). Chat only: it sees the chat's newest 40 messages (about 60,000 characters), has no tools, and can't read or change files, so it needs no helper and no lease. Replies are capped at 4,000 tokens and noted "Answered by Qwen 3.8 27B (OpenRouter)…". Paid from the **owner's** credit: the owner may always use it; a teammate only once the owner ticks "OpenRouter (your credit)" for them in the Teammates panel (`project_members.openrouter_allowed`), and unticking it stops their next send. `MULA_OPENROUTER_AGENT=off`, or no key, takes it away for everyone. A workspace run still needs Claude.
 - With Claude chosen and the helper not running, the send is refused ("Open Mula Connect on your computer to send").
 - Only the **sender** answers Allow / Deny on their turn: it's their computer.

@@ -15,6 +15,7 @@ from ..chats import live as chat_live
 from ..chats import service as chats
 from ..cli_adapters import service as cli_service
 from ..connect import agents as connect_agents
+from ..connect import chat_models as connect_chat_models
 from ..connect import openrouter as connect_openrouter
 from ..connect import jobs as connect_jobs
 from ..connect import projects as connect_projects
@@ -173,18 +174,19 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
     if not members.can_change(project) and request.permission_mode != "plan":
         raise HTTPException(status_code=403, detail="Members talk to Claude in Plan only mode. Ask the owner to make you an editor.")
     # With Mula Connect on, the sender's own coding agent answers (features/connect/agents.py): Claude
-    # Code on their computer, or Qwen on the owner's OpenRouter key, which runs here, chat only, and so
-    # needs no lease. An unchosen or unusable agent, a busy chat, a project someone else is changing or
-    # an offline helper is refused here, before anything is saved.
+    # Code or a Local model on their computer, through their helper, or Qwen on the owner's OpenRouter
+    # key, which runs here. Local and OpenRouter only chat, so they need no lease. An unchosen or
+    # unusable agent, a busy chat, a project someone else is changing or an offline helper (or one
+    # that can't run the agent) is refused here, before anything is saved.
     remote = connect_projects.connect_enabled(project["id"])
-    use_openrouter = False
+    agent = None
     if remote:
-        use_openrouter = connect_agents.agent_for_send(project) == "openrouter"
-    if use_openrouter and request.workspace is not None:
+        agent = connect_agents.agent_for_send(project)
+    if agent in connect_agents.CHAT_ONLY and request.workspace is not None:
         raise HTTPException(status_code=409, detail="Running a workspace needs a coding agent on your computer (Claude). Pick it with 'Change' next to 'Coding agent' above the message box.")
-    if remote and not use_openrouter:
+    if agent in connect_agents.ON_HELPER:
         try:
-            connect_jobs.precheck(project, request.chat_id, request.permission_mode)
+            connect_jobs.precheck(project, request.chat_id, request.permission_mode, agent)
         except connect_jobs.JobError as error:
             raise HTTPException(status_code=error.status, detail=str(error)) from error
     # A chat that isn't this project's is a 404, and a missing folder a 409, before anything is saved.
@@ -204,9 +206,15 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
     reply_id = accounts.add_message(project["id"], "assistant", "", "Reply interrupted.", chat_id=chat_id)
     answered_by = None
     try:
-        if use_openrouter:
+        if agent == "openrouter":
             turn = connect_openrouter.begin(cli_service.workspace_folder(project["id"]), chat_id, project["account_id"], history, message)
             answered_by = connect_openrouter.NOTE
+        elif agent == "local":
+            # The helper has no copy of the chat, so the whole prompt goes with the job.
+            prompt = connect_chat_models.model_messages(history, message, connect_agents.LOCAL_PROMPT)
+            turn = connect_jobs.begin(chat_id, cli_service.workspace_folder(project["id"]), project, message,
+                                      claude_session, resume, request.permission_mode, system_note, agent="local", messages=prompt)
+            answered_by = connect_agents.LOCAL_NOTE
         elif remote:
             turn = connect_jobs.begin(chat_id, cli_service.workspace_folder(project["id"]), project, message,
                                       claude_session, resume, request.permission_mode, system_note)
@@ -247,8 +255,10 @@ async def claude_code_turn(project: dict, request: ChatRequest, session_id: UUID
     if failure is not None:
         raise HTTPException(status_code=502, detail=failure)
     model = "claude-code"
-    if use_openrouter:
+    if agent == "openrouter":
         model = connect_openrouter.MODEL
+    elif agent == "local":
+        model = "local"
     return ChatResponse(reply=blocks.text(), model=model, session_id=session_id, chat_id=chat_id)
 
 

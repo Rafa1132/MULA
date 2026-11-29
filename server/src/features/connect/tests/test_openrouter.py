@@ -2,6 +2,7 @@
 
 OpenRouter is a fake transport here: nothing reaches the network and no credit is spent."""
 import json
+import time
 import unittest
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ import httpx
 from src.common import config
 from src.features.auth import service as accounts
 from src.features.claude_code import runner
-from src.features.connect import openrouter
+from src.features.connect import chat_models, jobs, openrouter, routes
 from src.features.connect.tests.test_connect import ConnectCase
 
 
@@ -177,23 +178,47 @@ class OpenRouterSendTests(AgentCase, unittest.TestCase):
         self.assertEqual(self.fake.requests, [])
 
 
+class LocalAgentTests(AgentCase, unittest.TestCase):
+    def test_local_is_offered_and_a_send_needs_ollama_on_your_computer(self):
+        by_id = {choice["id"]: choice for choice in self.client.get("/api/project/coding-agent").json()["choices"]}
+        self.assertTrue(by_id["local"]["available"])
+        self.assertEqual(self.choose("local").status_code, 200)
+        # The helper is online but said it can only run Claude Code.
+        jobs.helper_for(self.account["id"]).last_seen = time.monotonic()
+        response = self.send()
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Ollama isn't running", response.json()["detail"])
+        self.assertEqual(self.client.get("/api/chats").json()["chats"], [], "nothing saved")
+
+    def test_workspace_runs_need_claude(self):
+        self.pick_agent(self.account["id"], "local")
+        response = self.send(workspace="report", kind="run")
+        self.assertEqual(response.status_code, 409)
+
+    def test_the_helper_names_only_agents_mula_knows(self):
+        self.assertEqual(routes.helper_agents("claude, local,codex,../x"), ("claude", "local"))
+        self.assertEqual(routes.helper_agents(""), ())
+        self.assertIsNone(routes.helper_agents(None))
+
+
 class PromptTests(unittest.TestCase):
     def test_older_messages_are_dropped_first_and_empty_ones_skipped(self):
         history = [{"role": "user", "text": "x" * 100, "author": "sari"},
                    {"role": "assistant", "text": "", "author": None},
                    {"role": "assistant", "text": "short answer", "author": None}]
-        with patch.object(openrouter, "MAX_HISTORY_CHARS", 50):
-            messages = openrouter.model_messages(history, "now")
+        with patch.object(chat_models, "MAX_HISTORY_CHARS", 50):
+            messages = chat_models.model_messages(history, "now", "rules")
         self.assertEqual([message["content"] for message in messages[1:]], ["short answer", "now"])
-        messages = openrouter.model_messages(history, "now")
+        messages = chat_models.model_messages(history, "now", "rules")
+        self.assertEqual(messages[0], {"role": "system", "content": "rules"})
         self.assertEqual(messages[1]["content"], "sari: " + "x" * 100, "a teammate's message keeps their name")
 
     def test_thinking_and_keepalives_are_not_part_of_the_answer(self):
-        self.assertIsNone(openrouter.parsed_chunk(": OPENROUTER PROCESSING"))
-        self.assertIsNone(openrouter.parsed_chunk("data: [DONE]"))
-        self.assertIsNone(openrouter.parsed_chunk("data: {not json"))
-        chunk = openrouter.parsed_chunk('data: {"choices": [{"delta": {"reasoning": "hmm", "content": null}}]}')
-        self.assertEqual(openrouter.chunk_text(chunk), "")
+        self.assertIsNone(chat_models.parsed_chunk(": OPENROUTER PROCESSING"))
+        self.assertIsNone(chat_models.parsed_chunk("data: [DONE]"))
+        self.assertIsNone(chat_models.parsed_chunk("data: {not json"))
+        chunk = chat_models.parsed_chunk('data: {"choices": [{"delta": {"reasoning": "hmm", "content": null}}]}')
+        self.assertEqual(chat_models.chunk_text(chunk), "")
 
 
 if __name__ == "__main__":

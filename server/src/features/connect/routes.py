@@ -130,14 +130,24 @@ def me(account: dict = Depends(device)):
     return {"username": account["username"]}
 
 
+def helper_agents(header: str | None) -> tuple[str, ...] | None:
+    """The coding agents a helper says its computer can run, from `X-Mula-Agents: claude,local`.
+    Unknown names are dropped; no header (a helper from before coding agents) means no change."""
+    if header is None:
+        return None
+    named = {part.strip() for part in header[:200].split(",")}
+    return tuple(agent for agent in jobs.HELPER_AGENTS if agent in named)
+
+
 @router.get("/connect/jobs")
-async def next_job(request: Request, account: dict = Depends(device)):
+async def next_job(request: Request, account: dict = Depends(device),
+                   x_mula_agents: str | None = Header(default=None, alias="X-Mula-Agents")):
     """Long-poll: the next turn this person sent, or {"job": null} after a while."""
 
     async def connected() -> bool:
         return not await request.is_disconnected()
 
-    return {"job": await jobs.next_job(account["id"], connected)}
+    return {"job": await jobs.next_job(account["id"], connected, helper_agents(x_mula_agents))}
 
 
 @router.post("/connect/jobs/{job_id}/events", status_code=204)

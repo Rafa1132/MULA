@@ -60,6 +60,14 @@ EVENT_FIELDS: dict[str, dict[str, type | tuple]] = {
     "error": {"detail": str},
     "commands": {"commands": list},
     "control_response": {"request_id": str},
+    # A model other than Claude answers (the Local agent); the page shows its name.
+    "answered_by": {"model": str, "note": str},
+}
+# The coding agents a helper may say it can run (agents.py), and why a send can't use a missing one.
+HELPER_AGENTS = ("claude", "local")
+MISSING_AGENT = {
+    "claude": "Claude Code isn't installed on your computer. Install it and run `claude auth login`, then send again.",
+    "local": "Ollama isn't running on your computer. Start it, pull a model (for example `ollama pull qwen3`), then send again.",
 }
 # Present in these events, but of any JSON type.
 EVENT_ANY_FIELDS = {"tool_use": ("input",), "permission_request": ("input",), "compact": ("before", "after"),
@@ -79,6 +87,9 @@ class Helper:
         self.jobs: asyncio.Queue = asyncio.Queue()
         self.last_seen = 0.0
         self.polling = 0
+        # What the person's computer said it can run on its last poll. A helper from before coding
+        # agents says nothing, and could only ever run Claude Code.
+        self.agents: tuple[str, ...] = ("claude",)
 
     def online(self) -> bool:
         return self.polling > 0 or time.monotonic() - self.last_seen < ONLINE_SECONDS
@@ -265,14 +276,22 @@ def checked_event(event) -> dict:
     return event
 
 
-def precheck(project: dict, chat_id: str | None, mode: str) -> None:
-    """What a send checks before anything is saved: the sender's helper is online, the chat isn't
-    answering, and (for a turn that may change files) nobody holds the project."""
+def changes_files(agent: str, mode: str) -> bool:
+    """Whether a turn may change the project's files: Claude outside Plan only. The Local agent only
+    chats, so it never needs the project's lease and uploads nothing."""
+    return agent == "claude" and mode != "plan"
+
+
+def precheck(project: dict, chat_id: str | None, mode: str, agent: str = "claude") -> None:
+    """What a send checks before anything is saved: the sender's helper is online and can run their
+    coding agent, the chat isn't answering, and (for a turn that may change files) nobody holds the project."""
     if not is_online(project["account_id"]):
         raise JobError("Open Mula Connect on your computer to send. This project runs Claude on each person's own computer.", 409)
+    if agent not in helper_for(project["account_id"]).agents:
+        raise JobError(MISSING_AGENT[agent], 409)
     if chat_id is not None and runner.live_turn(chat_id) is not None:
         raise JobError("This chat is still answering. Wait for it, or stop it first.", 409)
-    if mode != "plan":
+    if changes_files(agent, mode):
         try:
             lease.require_free(project["id"])
         except HTTPException as error:
@@ -280,9 +299,12 @@ def precheck(project: dict, chat_id: str | None, mode: str) -> None:
 
 
 def begin(chat_id: str, workspace: Path, project: dict, message: str, session_id: str, resume: bool,
-          mode: str, system_note: str | None) -> RemoteTurn:
+          mode: str, system_note: str | None, agent: str = "claude", messages: list[dict] | None = None) -> RemoteTurn:
     """Queues a turn for the sender's helper. 409 if the chat is busy or the helper is offline, or
-    (for a turn that may change files) while someone else holds the project."""
+    (for a turn that may change files) while someone else holds the project.
+
+    `agent` says what the helper runs: Claude Code, or the Local model, which gets the whole prompt
+    in `messages` (chat_models.model_messages), since the chat's history lives here."""
     if runner.live_turn(chat_id) is not None:
         raise JobError("This chat is still answering. Wait for it, or stop it first.", 409)
     if not is_online(project["account_id"]):
@@ -291,18 +313,22 @@ def begin(chat_id: str, workspace: Path, project: dict, message: str, session_id
         raise JobError(f"Use a message of 1-{runner.MAX_MESSAGE_CHARS} characters.", 422)
     if mode not in runner.PERMISSION_MODES:
         raise JobError("Choose a permission mode: manual, acceptEdits, auto or plan.", 422)
-    # Plan only turns change nothing, so they need no lease and upload no files.
-    changes_files = mode != "plan"
+    if agent not in HELPER_AGENTS:
+        raise JobError("That coding agent doesn't run on your computer.", 422)
+    # Plan only turns and Local answers change nothing, so they need no lease and upload no files.
+    may_change = changes_files(agent, mode)
     job_id = uuid4().hex
-    if changes_files:
+    if may_change:
         try:
             lease.acquire(project["id"], project["account_id"], job_id)
         except HTTPException as error:
             raise JobError(error.detail, error.status_code) from error
     job = {"id": job_id, "project_id": project["id"], "project_name": project["display_name"], "chat_id": chat_id,
            "message": message, "session_id": session_id, "resume": resume, "mode": mode, "system_note": system_note,
-           "push_files": changes_files}
-    turn = RemoteTurn(workspace, project["id"], project["account_id"], chat_id, job, changes_files)
+           "push_files": may_change, "agent": agent}
+    if messages is not None:
+        job["messages"] = messages
+    turn = RemoteTurn(workspace, project["id"], project["account_id"], chat_id, job, may_change)
     JOBS[turn.id] = turn
     runner.LIVE[turn] = chat_id
     turn.watchdog = asyncio.ensure_future(turn.watch())
@@ -310,13 +336,15 @@ def begin(chat_id: str, workspace: Path, project: dict, message: str, session_id
     return turn
 
 
-async def next_job(account_id: str, connected=None) -> dict | None:
+async def next_job(account_id: str, connected=None, agents: tuple[str, ...] | None = None) -> dict | None:
     """The helper's long-poll: the next job for this person, or None after POLL_SECONDS.
 
     `connected` (an async callable) says whether the polling helper is still there. A helper that
     quit mid-poll leaves its request waiting here; without this check that dead request would take
     the next job, which would then hold the project until it timed out."""
     helper = helper_for(account_id)
+    if agents is not None:
+        helper.agents = agents
     helper.polling += 1
     helper.last_seen = time.monotonic()
     try:
