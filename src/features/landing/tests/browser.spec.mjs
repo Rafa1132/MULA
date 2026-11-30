@@ -69,14 +69,13 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await fakeApi(page);
     await page.goto(baseURL + "/");
-    await page.getByRole("heading", { level: 1, name: "A little clarity for your everyday operations." }).waitFor();
-    await page.getByRole("heading", { name: "How it works" }).waitFor();
-    assert.equal(await page.getByRole("listitem").count(), 3);
-    assert.equal(await page.getByRole("link", { name: "Get started" }).count(), 2);
-    assert.equal(await page.getByRole("link", { name: "Log in" }).count(), 3);
-    assert.ok(await page.getByText("[PLACEHOLDER", { exact: false }).count() >= 1);
-    for (const locator of [page.locator(".landing-lead"), page.locator(".landing-eyebrow"), page.locator(".landing-steps li p").first(),
-      page.getByRole("link", { name: "Get started" }).first(), page.locator(".landing-step-number").first()]) {
+    // Black in both themes, with the title and the three ways in.
+    await page.getByRole("heading", { level: 1, name: "MULA Demo" }).waitFor();
+    assert.equal(await page.locator(".landing").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(0, 0, 0)");
+    assert.equal(await page.getByRole("link", { name: "Log in" }).getAttribute("href"), "/login");
+    assert.equal(await page.getByRole("link", { name: "Get started" }).getAttribute("href"), "/register");
+    assert.equal(await page.getByRole("link", { name: "Go to Mula Workspace" }).getAttribute("href"), "/workspace");
+    for (const locator of [page.locator(".landing-title"), page.getByRole("link", { name: "Log in" }), page.getByRole("link", { name: "Get started" })]) {
       const ratio = await contrastOf(locator);
       assert.ok(ratio >= 4.5, `${scheme}: contrast ${ratio.toFixed(2)} for ${await locator.evaluate((element) => element.className)}`);
     }
@@ -85,11 +84,10 @@ try {
     await page.close();
   }
 
-  // Keyboard: the first stops are the logo, Log in and Get started.
+  // Keyboard: the first stops are Log in, then Get started.
   const keys = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await fakeApi(keys);
   await keys.goto(baseURL + "/");
-  await keys.keyboard.press("Tab");
   await keys.keyboard.press("Tab");
   assert.equal(await keys.evaluate(() => document.activeElement.textContent), "Log in");
   await keys.keyboard.press("Tab");
@@ -124,11 +122,9 @@ try {
   await strict.getByRole("alert").filter({ hasText: "Incorrect username or password." }).waitFor();
   assert.equal(await strict.getByRole("link", { name: "Create an account" }).getAttribute("href"), "/register");
 
-  // Signed in already: the landing page offers the workspace, and /login goes straight there.
+  // Signed in already: /login goes straight to the workspace.
   const returning = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await fakeApi(returning, { signedIn: true });
-  await returning.goto(baseURL + "/");
-  await returning.getByRole("link", { name: "Go to your workspace" }).first().waitFor();
   await returning.goto(baseURL + "/login");
   await returning.waitForURL("**/workspace");
 
