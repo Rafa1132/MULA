@@ -4,6 +4,8 @@ A project's ICM workspaces (`features/icm`) for outside coding agents such as Cl
 
 ## Connecting an agent (one click)
 
+The quickest way for Claude Code and Codex is **Settings → Coding agents → Connect**, which links the login and adds every project's server at once, with no key to paste (`connect/README.md`, "One-click Connect"). The per-project setup below stays for other apps and for doing it by hand.
+
 On a project's Workspaces page, **Connect a coding agent** → pick Claude Code, Codex or Other → **Connect**. Mula makes an **agent key** (`mula_agent_…`, `connect_keys.purpose = 'agent'`, migration `0013_agent_keys`) and shows, once, a setup with the server address and key already in it:
 
 - **Claude Code:** one `claude mcp add --scope user …` command. User scope keeps the key out of project folders that might be committed.

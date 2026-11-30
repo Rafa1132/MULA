@@ -9,9 +9,13 @@ Two kinds of caller:
   so a teammate removed from a project loses it on their helper at once. A device key never opens
   the web app's own routes.
 """
+import ipaddress
 import json
+from typing import Literal
+from pathlib import Path as FilePath
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...common import config
@@ -21,7 +25,7 @@ from ..chats.routes import CHAT_ID
 from ..claude_code import service as claude_service
 from ..workspaces import service as workspaces
 from ..workspaces.access import HEADER, current_project
-from . import agents, files, jobs, keys, linking, projects, sessions
+from . import agents, computer_setup, files, jobs, keys, linking, projects, sessions, setup_codes
 
 router = APIRouter(prefix="/api")
 
@@ -54,6 +58,24 @@ class IdentityReport(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     claude: dict | None = None
     codex: dict | None = None
+
+
+class SetupCodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agent: Literal["claude", "codex"]
+
+
+class RedeemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    code: str = Field(max_length=20)
+    label: str = Field(max_length=keys.LABEL_LIMIT * 2)
+
+
+class SetupRequest(BaseModel):
+    """One-click Connect from a computer: which agents to connect, and the logins it is signed in to."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agents: list[Literal["claude", "codex"]] = Field(min_length=1, max_length=2)
+    identities: IdentityReport
 
 
 class EventBatch(BaseModel):
@@ -120,6 +142,14 @@ def link_agent(agent: str = Path(max_length=20), account: dict = Depends(account
     helper = jobs.helper_for(account["id"])
     linking.link(account["id"], agent, jobs.is_online(account["id"]), helper.identities)
     return linking.view(account["id"], jobs.is_online(account["id"]))
+
+
+@router.post("/me/setup-codes", status_code=201)
+def make_setup_code(request: SetupCodeRequest, account: dict = Depends(accounts.current_account)):
+    """For the hosted web app, which can't reach the person's computer: a one-line command with a
+    one-time code that connects this agent there (setup_codes.py, scripts/connect.sh)."""
+    code = setup_codes.new_code(account["id"])
+    return {"code": code, "command": setup_codes.command(code, request.agent), "expires_in": setup_codes.CODE_SECONDS}
 
 
 @router.delete("/me/linked-agents/{agent}")
@@ -282,3 +312,49 @@ def report_identities(request: IdentityReport, account: dict = Depends(device)):
     masked labels only (connect/identities.py), never an email or a token."""
     jobs.helper_for(account["id"]).identities = linking.checked_report(request.model_dump())
     return Response(status_code=204)
+
+
+# --- one-click Connect ---------------------------------------------------------------------------
+
+CONNECT_SCRIPT = FilePath(__file__).resolve().parents[3] / "scripts" / "connect.sh"
+SCRIPT_SERVER = "__MULA_SERVER__"
+
+
+def client_address(request: Request) -> str:
+    """Who is asking, for the redeem limit. Behind Caddy every request comes from the loopback, so the
+    address Caddy forwarded counts then, and only then."""
+    peer = ""
+    if request.client is not None:
+        peer = request.client.host
+    try:
+        loopback = ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        loopback = False
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if loopback and forwarded:
+        return forwarded[:64]
+    return peer or "unknown"
+
+
+@router.post("/connect/setup-codes/redeem", status_code=201)
+def redeem_setup_code(request: RedeemRequest, http: Request):
+    """The pasted command trades its one-time code for this computer's key (connect.sh). No sign-in:
+    the code is the proof, and it works once."""
+    return setup_codes.redeem(request.code, request.label, client_address(http))
+
+
+@router.post("/connect/setup")
+def set_up_computer(request: SetupRequest, account: dict = Depends(device)):
+    """One-click Connect: link the logins this computer reports and hand it one MCP key per project
+    (computer_setup.py). The helper adds them to Claude Code or Codex itself."""
+    report = linking.checked_report(request.identities.model_dump())
+    agents_wanted = list(dict.fromkeys(request.agents))
+    return computer_setup.set_up(account, agents_wanted, report)
+
+
+@router.get("/connect/connect.sh", response_class=PlainTextResponse)
+def connect_script():
+    """The script the hosted Settings page's one-line command runs (scripts/connect.sh), with this
+    server's own address filled in from config, never from the request."""
+    script = CONNECT_SCRIPT.read_text(encoding="utf-8").replace(SCRIPT_SERVER, config.server_url())
+    return PlainTextResponse(script, media_type="text/plain; charset=utf-8")

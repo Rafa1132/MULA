@@ -5,6 +5,13 @@
 
 Server side and the helper: `server/src/features/connect/README.md`. Proxy routes: `src/app/api/connect/keys`, `src/app/api/project/connect`. The helper talks to the Mula server directly, not through this app.
 
+## Coding agents: Connect (`LinkedAgents`)
+
+**Settings → Coding agents → Connect** links your Claude or ChatGPT login and adds Mula's tools to Claude Code or Codex (server: `connect/README.md`, "One-click Connect").
+
+- On the local web app it calls `src/app/api/local-connect/agent` (`connectAgent` in `server/local-helper.ts`): it reuses or makes this computer's key, runs `mula_connect.py --setup <agent>` with the key in its environment only (90 s limit), checks the JSON it prints (`setupResult`), and starts the helper. The row then says how many projects got the tools.
+- On the hosted site it asks `src/app/api/me/setup-codes` for a one-time code and shows the one line to paste in Terminal, with Copy. The page checks that line's shape (`checkedSetupCode`) before showing it, then checks every 5 s until the agent turns up linked or the code expires.
+
 ## Connect this computer (one click, no key to copy)
 
 When Mula runs on your own computer (`./run-remote.sh` or `./run-claude-chat.sh`, which set `MULA_LOCAL_CONNECT=true`), the web app starts the helper itself (`server/local-helper.ts`, route `src/app/api/local-connect`):

@@ -33,6 +33,19 @@ Device key (`Authorization: Bearer …`, project in `X-Mula-Project`, membership
 - Only the **sender** answers Allow / Deny on their turn: it's their computer.
 - Members still talk in Plan only; Plan only turns take no lease and upload nothing.
 
+## One-click Connect (Settings → Coding agents → Connect)
+
+One button links a Claude or ChatGPT login **and** adds every project's Mula tools to Claude Code or Codex on that computer. No key to make or paste.
+
+- `POST /api/connect/setup` (computer key; `computer_setup.py`): takes the login report (same shape as `/api/connect/identities`), links each agent that isn't linked yet (a different login already linked is reported, not replaced), then makes one agent key per project, labelled `Claude Code · <computer>` or `Codex · <computer>`. Connecting again revokes that computer's earlier automatic keys. Projects with the same name get `-<4 id chars>` on their server name.
+- `mula_connect.py --setup claude|codex|claude,codex` (`agent_setup.py`) runs that on the computer and exits with a JSON summary:
+  - **Claude Code**: `claude mcp add-json --scope user <name>` with a `headersHelper` that runs `scripts/mula_mcp_header.py`, which reads the key from `.runtime/connect/agents/<project>-claude.key` (folder 0700, file 0600). The key is never in a command line or in `~/.claude.json`.
+  - **Codex** has no header helper, so its key goes in its own `[mcp_servers.<name>]` block in `config.toml` (as the manual setup does). Other lines are kept byte for byte; a `config.toml.before-mula` copy is made once.
+  - Only Mula's own entries are replaced: a server of the same name that isn't a `/workspace-mcp/` address is left alone and reported.
+- **Local web app**: the button runs it directly (`src/app/api/local-connect/agent`), then makes sure the helper is running.
+- **Hosted site** (`setup_codes.py`): `POST /api/me/setup-codes` gives a one-time code (10 minutes, works once, only its HMAC kept, in memory) and the line `curl -fsSL <server>/api/connect/connect.sh | bash -s -- <code> claude`. `scripts/connect.sh` checks git, Python 3.11+ and the agent, sets up Mula in `~/Mula` (`MULA_DIR`), trades the code at `POST /api/connect/setup-codes/redeem` (no sign-in; 10 tries a minute per address; every refusal is the same 404) for a computer key, runs `--setup`, and starts the helper with `nohup`. It doesn't come back after a reboot; paste a new line then. The server fills in its own address when it serves the script.
+- **Remove** unlinks but leaves the MCP entries: their tools refuse until the agent is linked again.
+
 ## The helper
 
 `server/scripts/mula_connect.py` (stdlib + httpx). It reads `MULA_CONNECT_KEY` and `MULA_URL` from its environment (never arguments) and keeps each project's mirror in `~/MulaConnect/projects/<id>/files` (`MULA_CONNECT_HOME`). For each job: pull what differs, restore the chat's session (if it can't, start fresh with a note), run `claude` through the same `runner.Turn` as the server, stream events in small batches, upload what changed, save the session, then send the result and finish. Up to 4 turns at once (different chats). A revoked key stops it.

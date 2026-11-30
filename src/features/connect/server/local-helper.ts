@@ -201,3 +201,109 @@ export async function connectThisComputer(cookie: string, root: string, onlyIfSa
   await waitUntilOnline(cookie, username);
   return localStatus(cookie, root);
 }
+
+// One-click Connect (Settings → Coding agents → Connect): link this computer's Claude or ChatGPT login
+// and add every project's Mula tools to Claude Code or Codex, by running `mula_connect.py --setup`
+// once (server/src/features/connect/agent_setup.py), then make sure Mula Connect keeps running.
+export const AGENTS = ["claude", "codex"] as const;
+export type Agent = (typeof AGENTS)[number];
+export type AgentStatus = { linked: boolean; login: string | null; problem: string | null };
+export type AddedServer = { project: string; name: string; agent: string };
+export type SkippedServer = AddedServer & { reason: string };
+export type SetupResult = { agents: Record<string, AgentStatus>; added: AddedServer[]; skipped: SkippedServer[] };
+
+const SETUP_WAIT_MS = 90_000;
+const OUTPUT_CHARS = 200_000;
+
+export function isAgent(value: unknown): value is Agent {
+  return typeof value === "string" && (AGENTS as readonly string[]).includes(value);
+}
+
+function text(value: unknown) {
+  if (typeof value === "string") return value;
+  return "";
+}
+
+/** The last line `--setup` printed, as a checked result; throws when it isn't one. */
+export function setupResult(stdout: string): SetupResult {
+  const lines = stdout.trim().split("\n");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(lines[lines.length - 1] ?? "");
+  } catch {
+    throw new Error("Mula Connect didn't say what it set up. See .runtime/logs/connect.log.");
+  }
+  if (typeof raw !== "object" || raw === null) throw new Error("Mula Connect sent an answer this page can't read.");
+  const result = raw as { agents?: unknown; added?: unknown; skipped?: unknown };
+  const agents: Record<string, AgentStatus> = {};
+  if (typeof result.agents === "object" && result.agents !== null) {
+    for (const [agent, status] of Object.entries(result.agents as Record<string, Record<string, unknown>>)) {
+      if (!isAgent(agent) || typeof status !== "object" || status === null) continue;
+      let login: string | null = null;
+      if (typeof status.login === "string") login = status.login;
+      let problem: string | null = null;
+      if (typeof status.problem === "string") problem = status.problem;
+      agents[agent] = { linked: status.linked === true, login, problem };
+    }
+  }
+  const list = (value: unknown) => {
+    if (!Array.isArray(value)) return [];
+    return value.filter((item) => typeof item === "object" && item !== null);
+  };
+  const added = list(result.added).map((item) => ({ project: text(item.project), name: text(item.name), agent: text(item.agent) }));
+  const skipped = list(result.skipped).map((item) => ({
+    project: text(item.project), name: text(item.name), agent: text(item.agent), reason: text(item.reason),
+  }));
+  return { agents, added, skipped };
+}
+
+/** Runs `mula_connect.py --setup <agent>` with the computer key in its environment only. */
+function runSetup(root: string, key: string, agent: Agent): Promise<SetupResult> {
+  const python = venvPython(root);
+  const script = join(root, "server", "scripts", "mula_connect.py");
+  if (!existsSync(python) || !existsSync(script)) {
+    throw new Error("Connect needs Mula's Python setup on this computer (server/.venv). Follow server/README.md, then try again.");
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(python, [script, "--setup", agent], {
+      cwd: root, env: { ...process.env, MULA_CONNECT_KEY: key, MULA_URL: backendUrl() }, stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => { stdout = (stdout + chunk).slice(-OUTPUT_CHARS); });
+    child.stderr?.on("data", (chunk) => { stderr = (stderr + chunk).slice(-OUTPUT_CHARS); });
+    const timer = setTimeout(() => child.kill(), SETUP_WAIT_MS);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(new Error(`Mula Connect couldn't start: ${error.message}`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        // stderr is the helper's own message (it never prints the key); its last line says what went wrong.
+        const last = stderr.trim().split("\n").pop() || "Mula Connect stopped before it finished.";
+        reject(new Error(last.slice(0, 300)));
+        return;
+      }
+      try {
+        resolve(setupResult(stdout));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+export async function connectAgent(cookie: string, root: string, agent: Agent): Promise<SetupResult> {
+  if (!localConnectAvailable()) throw new Error("This copy of Mula can't start programs on a computer.");
+  const username = await signedIn(cookie);
+  if (username === null) throw new Error("Sign in first.");
+  const path = keyFile(root, username);
+  if (path === null) throw new Error("This account's name can't be used for a saved key.");
+  let key = await savedKey(path, username);
+  if (key === null) key = await newKey(cookie, path);
+  const result = await runSetup(root, key, agent);
+  // Mula's tools and chats on this computer go through the long-running helper, so start it too.
+  if (!helperRunning(username)) startHelper(root, username, key);
+  return result;
+}
