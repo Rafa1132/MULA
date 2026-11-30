@@ -1,9 +1,14 @@
-import { CATALOGUE_ENTRIES } from "../data.ts";
+import { AGENT_TEMPLATES, CATALOGUE_ENTRIES } from "../data.ts";
 import type { Price } from "../data.ts";
 
 /** The entry with this id, or undefined. */
 export function findEntry(id: string) {
   return CATALOGUE_ENTRIES.find((entry) => entry.id === id);
+}
+
+/** A template the Catalogue lists, or undefined: the old sample entries no longer have pages. */
+export function findListedEntry(id: string) {
+  return AGENT_TEMPLATES.find((entry) => entry.id === id);
 }
 
 /**

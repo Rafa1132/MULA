@@ -615,7 +615,7 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
             <div className="chat-phone-only"><ProjectSwitcher /></div>
           </>}
           end={<div className="chat-phone-only">
-            <a className="mobile-team-link" href={projectPath(projectId, "/workspaces")}>Workspaces</a>
+            <a className="mobile-team-link" href={projectPath(projectId, "/workspaces")}>Agents</a>
             <a className="mobile-team-link" href={projectPath(projectId, "/memory")}>Memory</a>
             <button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button>
           </div>}>

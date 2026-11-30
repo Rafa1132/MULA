@@ -103,6 +103,13 @@ function previews(id: string, name: string, captions: string[]): Screenshot[] {
   return captions.map((caption, index) => ({ src: `/catalogue/${id}/${index + 1}.png`, alt: `${name}: ${caption}` }));
 }
 
+/**
+ * What the Catalogue page lists: agent templates only, for now. There are none yet, so the page is
+ * empty. CATALOGUE_ENTRIES below (the old sample agents and apps) is no longer listed; My apps, which is
+ * hidden for now, still reads it.
+ */
+export const AGENT_TEMPLATES: CatalogueEntry[] = [];
+
 export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
   {
     id: "operator",

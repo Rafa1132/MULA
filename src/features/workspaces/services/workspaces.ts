@@ -13,7 +13,7 @@ export const MAX_ZIP_BYTES = 5_000_000;
 // The server's limit on a new workspace's "what it's for" line (features/icm/workspaces.py).
 export const MAX_DESCRIPTION = 300;
 
-const FALLBACK = "Mula couldn't load your workspaces. Please try again.";
+const FALLBACK = "Mula couldn't load your agents. Please try again.";
 
 /** A failed call's message, plus the validator's findings when the server sent them. */
 export class WorkspaceError extends Error {
@@ -88,7 +88,7 @@ export async function createWorkspace(name: string, description: string): Promis
   return (await call("/api/workspaces", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: checkedName(name), description: description.trim() }),
-  }, "The workspace couldn't be created.")).json();
+  }, "The agent couldn't be created.")).json();
 }
 
 export async function getWorkspaceRun(chatId: string, signal?: AbortSignal): Promise<WorkspaceRun> {
@@ -115,7 +115,7 @@ export async function uploadWorkspace(file: File, addToProject: boolean): Promis
   if (problem) throw new WorkspaceError(problem);
   let path = "/api/inventory/workspaces";
   if (addToProject) path += "?add=true";
-  return (await call(path, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file }, "The workspace couldn't be uploaded.")).json();
+  return (await call(path, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file }, "The agent couldn't be uploaded.")).json();
 }
 
 export async function setUpTemplate(): Promise<void> {
@@ -126,7 +126,7 @@ export async function setUpTemplate(): Promise<void> {
 export async function downloadWorkspace(name: string, from: "project" | "inventory"): Promise<void> {
   let path = `/api/workspaces/${checkedName(name)}/download`;
   if (from === "inventory") path = `/api/inventory/workspaces/${checkedName(name)}/download`;
-  const blob = await (await call(path, {}, "The workspace couldn't be downloaded.")).blob();
+  const blob = await (await call(path, {}, "The agent couldn't be downloaded.")).blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -147,7 +147,7 @@ export function slugify(typed: string): string {
 export function zipProblem(file: { name: string; size: number }): string {
   if (!file.name.toLowerCase().endsWith(".zip")) return "Choose a .zip file of a workspace.";
   if (file.size === 0) return "That file is empty.";
-  if (file.size > MAX_ZIP_BYTES) return "That file is too big; workspaces are at most 5 MB.";
+  if (file.size > MAX_ZIP_BYTES) return "That file is too big; agents are at most 5 MB.";
   return "";
 }
 
