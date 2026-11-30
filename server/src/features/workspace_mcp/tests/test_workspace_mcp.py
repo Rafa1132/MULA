@@ -17,6 +17,7 @@ from src.features.icm.tests.support import make_workspace
 from src.main import app
 from src.features.workspace_mcp import files, routes, tools  # after src.main: routes needs the app's import order
 from tests.support.account_fixture import AccountFixture
+from tests.support.linked_agents import link_agent
 
 SAMPLE = "weekly-sales-report"
 ACCEPT = "application/json, text/event-stream"
@@ -29,6 +30,9 @@ class McpCase(AccountFixture, unittest.TestCase):
         # The SDK only accepts a localhost Host header (DNS rebinding protection).
         self.mcp = self.enterContext(TestClient(app, base_url="http://127.0.0.1:8000"))
         self.key = self.client.post("/api/connect/keys", json={"label": "laptop"}).json()["secret"]
+        # MCP tools need a linked agent (connect/linking.py); the linking tests unlink it themselves.
+        link_agent(self.account["id"], "claude")
+        link_agent(self.account["id"], "codex")
         self.folder = claude_service.private_folder(self.project["id"])
         self.next_id = 0
 
@@ -69,6 +73,7 @@ class McpCase(AccountFixture, unittest.TestCase):
         self.assertEqual(other.post("/api/auth/signup", json={"username": "sari", "password": "long-password-123"}).status_code, 201)
         added = self.client.post("/api/project/members", json={"username": "sari", "role": role})
         self.assertEqual(added.status_code, 201, added.text)
+        link_agent(added.json()["account_id"], "claude")
         return other.post("/api/connect/keys", json={"label": "sari's laptop"}).json()["secret"]
 
 
@@ -169,6 +174,22 @@ class BuildTests(McpCase):
         self.ok("delete_workspace_file", workspace="new-flow", path="shared/voice.md")
         self.assertFalse((self.folder / ".claude/skills/new-flow/shared/voice.md").exists())
         self.assertIn("already exists", self.refused("create_workspace", name="new-flow"))
+
+    def test_deleting_a_stages_last_file_removes_the_empty_stage(self):
+        # Renaming a stage is write-new then delete-old; an empty old folder would still count as a stage.
+        self.ok("create_workspace", name="new-flow")
+        workspace = self.folder / ".claude/skills/new-flow"
+        self.ok("write_workspace_file", workspace="new-flow", path="stages/01-old/references/a.md", content="x")
+        self.ok("write_workspace_file", workspace="new-flow", path="stages/01-old/CONTEXT.md", content="x")
+        self.ok("write_workspace_file", workspace="new-flow", path="shared/keep.md", content="x")
+        self.ok("delete_workspace_file", workspace="new-flow", path="stages/01-old/references/a.md")
+        self.assertTrue((workspace / "stages/01-old").is_dir(), "a folder that still holds a file stays")
+        deleted = self.ok("delete_workspace_file", workspace="new-flow", path="stages/01-old/CONTEXT.md")
+        self.assertFalse((workspace / "stages").exists(), "empty folders go, all the way up")
+        self.assertNotIn("missing-contract", [issue["check"] for issue in deleted["issues"]])
+        self.assertTrue((workspace / "shared/keep.md").is_file())
+        self.ok("delete_workspace_file", workspace="new-flow", path="shared/keep.md")
+        self.assertTrue((workspace / "SKILL.md").is_file(), "the workspace folder itself is never removed")
 
     def test_files_are_capped(self):
         self.ok("create_workspace", name="new-flow")

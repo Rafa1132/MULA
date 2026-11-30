@@ -61,6 +61,87 @@ export async function listKeys(): Promise<KeyList> {
   return result;
 }
 
+/** One agent in Settings → Coding agents (server: connect/linking.py). `login` is a masked label. */
+export type LinkedAgent = { id: "claude" | "codex"; name: string; linked: boolean; login: string | null; linked_at: string | null };
+export type LinkedAgents = { agents: LinkedAgent[]; online: boolean };
+
+function checkedLinks(result: unknown): LinkedAgents {
+  const value = result as LinkedAgents;
+  if (!value || !Array.isArray(value.agents) || typeof value.online !== "boolean") {
+    throw new Error("The server sent coding agents Mula can't read.");
+  }
+  return value;
+}
+
+export async function readLinkedAgents(): Promise<LinkedAgents> {
+  return checkedLinks(await (await call("/api/me/linked-agents", {}, "Couldn't load your coding agents.")).json());
+}
+
+/** Links the login your Mula Connect helper reports for this agent. */
+export async function linkAgent(agent: LinkedAgent["id"]): Promise<LinkedAgents> {
+  return checkedLinks(await (await call(`/api/me/linked-agents/${agent}`, { method: "POST" }, "Couldn't add it.")).json());
+}
+
+export async function unlinkAgent(agent: LinkedAgent["id"]): Promise<LinkedAgents> {
+  return checkedLinks(await (await call(`/api/me/linked-agents/${agent}`, { method: "DELETE" }, "Couldn't remove it.")).json());
+}
+
+/** The line under a linked or unlinked agent in Settings. */
+export function linkStatus(agent: LinkedAgent) {
+  if (agent.linked && agent.login) return `Linked: ${agent.login}`;
+  if (agent.linked) return "Linked";
+  return "Not linked";
+}
+
+/** What one-click Connect did on this computer (server/local-helper.ts → mula_connect.py --setup). */
+export type SetupResult = {
+  agents: Record<string, { linked: boolean; login: string | null; problem: string | null }>;
+  added: { project: string; name: string; agent: string }[];
+  skipped: { project: string; name: string; agent: string; reason: string }[];
+};
+
+/** Local web app: links this computer's login for `agent` and adds Mula's tools to it. */
+export async function connectAgentHere(agent: LinkedAgent["id"]): Promise<SetupResult> {
+  const response = await call("/api/local-connect/agent", { method: "POST", body: JSON.stringify({ agent }) }, "Couldn't connect it.");
+  return response.json();
+}
+
+/** The line under an agent after a local Connect: what was linked, and how many projects got Mula's tools. */
+export function setupSummary(result: SetupResult, agent: LinkedAgent["id"]) {
+  const status = result.agents[agent];
+  if (!status) return "Mula Connect didn't report on this agent.";
+  if (!status.linked) return status.problem || "It isn't linked.";
+  let app = "Claude Code";
+  if (agent === "codex") app = "Codex";
+  const added = result.added.filter((server) => server.agent === agent).length;
+  let projects = `${added} projects`;
+  if (added === 1) projects = "1 project";
+  let summary = `Mula's tools added to ${app} for ${projects}.`;
+  const skipped = result.skipped.filter((server) => server.agent === agent);
+  if (skipped.length > 0) summary += ` Skipped ${skipped.map((server) => server.name).join(", ")}: ${skipped[0].reason}`;
+  return summary;
+}
+
+export type SetupCode = { code: string; command: string; expires_in: number };
+const CODE_PATTERN = /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/;
+const COMMAND_PATTERN = /^curl -fsSL https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?\/api\/connect\/connect\.sh \| bash -s -- [A-Za-z0-9]{4}-[A-Za-z0-9]{4} (claude|codex)$/;
+
+/** Checks the server's code and command before the page shows a line people paste into Terminal. */
+export function checkedSetupCode(result: unknown): SetupCode {
+  const value = result as SetupCode;
+  if (!value || typeof value.code !== "string" || !CODE_PATTERN.test(value.code) || typeof value.command !== "string"
+    || !COMMAND_PATTERN.test(value.command) || !value.command.includes(` ${value.code} `) || typeof value.expires_in !== "number") {
+    throw new Error("The server sent a command Mula won't show. Reload and try again.");
+  }
+  return value;
+}
+
+/** Hosted site: a one-time code and the one line to paste on the computer that has the agent. */
+export async function makeSetupCode(agent: LinkedAgent["id"]): Promise<SetupCode> {
+  const response = await call("/api/me/setup-codes", { method: "POST", body: JSON.stringify({ agent }) }, "Couldn't make a setup command.");
+  return checkedSetupCode(await response.json());
+}
+
 /** A new key; `secret` is shown this once. */
 export async function createKey(label: string): Promise<{ key: DeviceKey; secret: string }> {
   const response = await call("/api/connect/keys", { method: "POST", body: JSON.stringify({ label }) }, "Couldn't make a key.");

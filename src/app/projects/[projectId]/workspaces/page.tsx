@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { GoTo, ModeSwitch, WorkspacesPage } from "@/features/workspaces";
 import { interTight } from "@/common/styles/fonts";
 
-export const metadata: Metadata = { title: "Mula · Workspaces" };
+export const metadata: Metadata = { title: "Mula · Agents" };
 
 // Claude Code mode shows the project's ICM workspaces; Hermes mode has none and shows My agents.
 export default function Page() {

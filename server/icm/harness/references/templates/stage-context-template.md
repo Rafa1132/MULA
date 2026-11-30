@@ -1,6 +1,6 @@
 # Stage [NN]: [Stage Name]
 
-[One sentence: what this stage does.]
+[One sentence: what this stage does.] Last updated: [YYYY-MM-DD]
 
 ## Inputs
 

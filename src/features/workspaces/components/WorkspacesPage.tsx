@@ -62,12 +62,12 @@ export default function WorkspacesPage() {
   const owner = list !== null && isOwner(list.role);
   const projectId = state.projectId;
 
-  return <Shell state={state} loadingText="Opening your workspaces…" section="/workspaces">
+  return <Shell state={state} loadingText="Opening your agents…" section="/workspaces">
     <div className="chats-intro">
-      <h1>Workspaces</h1>
-      <p>Each workspace is one workflow with numbered stages. Open one to work in it; every chat is one run.</p>
+      <h1>Agents</h1>
+      <p>Each agent is one workflow with numbered stages. Open one to work with it; every chat is one run.</p>
     </div>
-    {list && <div className="ws-actions" aria-label="Add a workspace">
+    {list && <div className="ws-actions" aria-label="Add an agent">
       {owner && <>
         <button className="ws-button ws-button-quiet" onClick={() => void openInventory()} disabled={working}>Add from inventory</button>
         <button className="ws-button ws-button-quiet" onClick={() => fileInput.current?.click()} disabled={working}>Upload .zip</button>
@@ -77,7 +77,7 @@ export default function WorkspacesPage() {
     </div>}
     {agentSetup && <AgentSetup projectId={projectId} onClose={() => setAgentSetup(false)} />}
     {owner && list && !list.template && <div className="ws-panel">
-      <p>This project uses your folder <code>{list.folder.path}</code>. Mula hasn&apos;t added its ICM files (AGENTS.md, CLAUDE.md and the workspace harness) there, so new workspaces can&apos;t be built yet.</p>
+      <p>This project uses your folder <code>{list.folder.path}</code>. Mula hasn&apos;t added its ICM files (AGENTS.md, CLAUDE.md and the agent builder) there, so new agents can&apos;t be built yet.</p>
       <button className="ws-button ws-button-quiet" disabled={working} onClick={() => void act(async () => { await setUpTemplate(); return "The ICM files were added to your folder."; })}>Set up ICM here</button>
     </div>}
     {state.error && <p className="error" role="alert">{state.error}</p>}
@@ -85,7 +85,7 @@ export default function WorkspacesPage() {
     {notice && <p className="ws-notice" role="status">{notice}</p>}
     {inventory && <div className="ws-panel">
       <div className="ws-panel-head"><strong>Your inventory</strong><button className="text-button" onClick={() => setInventory(null)}>Close</button></div>
-      {inventory.length === 0 && <p className="chats-empty">Your inventory is empty. Save a workspace from its page to keep a copy.</p>}
+      {inventory.length === 0 && <p className="chats-empty">Your inventory is empty. Save an agent from its page to keep a copy.</p>}
       <ul className="ws-rows">
         {inventory.map((item) => <li key={item.name}>
           <span><strong>{displayName(item.name)}</strong> <span className="ws-tag">V{item.version}</span><br /><span className="ws-muted">{item.description}</span></span>
@@ -97,7 +97,7 @@ export default function WorkspacesPage() {
         </li>)}
       </ul>
     </div>}
-    {list && <ul className="chats-grid" aria-label="Workspaces">
+    {list && <ul className="chats-grid" aria-label="Agents">
       {owner && <li><NewWorkspaceCard projectId={projectId} canBuild={list.template} /></li>}
       {list.workspaces.map((workspace) => {
         const problems = issueLabel(workspace.issues);
@@ -110,7 +110,7 @@ export default function WorkspacesPage() {
         if (problems && workspace.status === "ready") meta += ` · ${problems}`;
         return <li key={workspace.name}>
           <a className={`chats-card ws-status-${workspace.status}`} href={workspaceHref(projectId, workspace.name)}>
-            <span className="chats-kind">Workspace · {statusLabel(workspace.status)}</span>
+            <span className="chats-kind">Agent · {statusLabel(workspace.status)}</span>
             <strong className="chats-title">{displayName(workspace.name)}</strong>
             <span className="ws-description">{workspace.description}</span>
             <span className="ws-tag">{originLabel(workspace.inventory_version)}</span>
@@ -119,7 +119,7 @@ export default function WorkspacesPage() {
         </li>;
       })}
     </ul>}
-    {list && list.workspaces.length === 0 && !owner && <p className="chats-empty">No workspaces yet. The project owner can create one.</p>}
+    {list && list.workspaces.length === 0 && !owner && <p className="chats-empty">No agents yet. The project owner can create one.</p>}
   </Shell>;
 }
 
@@ -138,7 +138,7 @@ function NewWorkspaceCard({ projectId, canBuild }: { projectId: string; canBuild
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (!name) {
-      setProblem("Give the workspace a name with at least one letter or digit.");
+      setProblem("Give the agent a name with at least one letter or digit.");
       return;
     }
     setWorking(true);
@@ -147,7 +147,7 @@ function NewWorkspaceCard({ projectId, canBuild }: { projectId: string; canBuild
       await createWorkspace(name, description);
       window.location.assign(workspaceChatHref(projectId, name, "new", true));
     } catch (failure) {
-      let message = "The workspace couldn't be created.";
+      let message = "The agent couldn't be created.";
       if (failure instanceof Error) message = failure.message;
       setProblem(message);
       setWorking(false);
@@ -158,14 +158,14 @@ function NewWorkspaceCard({ projectId, canBuild }: { projectId: string; canBuild
     let meta = "Name it, then build it in a chat";
     if (!canBuild) meta = "Set up ICM here first";
     return <button className="chats-card chats-new ws-new" onClick={() => setOpen(true)} disabled={!canBuild}>
-      <span className="chats-kind">New workspace</span>
-      <strong className="chats-title">Create a workspace</strong>
+      <span className="chats-kind">New agent</span>
+      <strong className="chats-title">Create an agent</strong>
       <span className="chats-meta">{meta}</span>
     </button>;
   }
 
-  return <form className="ws-form" onSubmit={(event) => void create(event)} aria-label="New workspace">
-    <span className="chats-kind">New workspace</span>
+  return <form className="ws-form" onSubmit={(event) => void create(event)} aria-label="New agent">
+    <span className="chats-kind">New agent</span>
     <label>Name
       <input autoFocus value={typed} maxLength={80} onChange={(event) => setTyped(event.target.value)} placeholder="Weekly sales report" />
     </label>

@@ -13,7 +13,7 @@ without Connect still answer with the server's own runtime and ignore the choice
 from fastapi import HTTPException
 
 from ...common.database import database
-from . import openrouter
+from . import linking, openrouter
 
 AGENTS = {
     "claude": {"label": "Claude", "detail": "Claude Code on your computer, with your own Claude login."},
@@ -63,7 +63,10 @@ def openrouter_allowed(project: dict) -> bool:
 
 
 def unavailable_reason(project: dict, agent: str) -> str | None:
-    """Why this person can't use `agent` in this project now, or None when they can."""
+    """Why this person can't use `agent` in this project now, or None when they can. Claude and
+    ChatGPT need their login linked to the account first (Settings → Coding agents, linking.py)."""
+    if agent in linking.AGENTS and not linking.is_linked(project["account_id"], agent):
+        return linking.not_linked_reason(agent)
     if agent == "openrouter":
         if not openrouter.available():
             return "This Mula server doesn't offer OpenRouter."

@@ -1,4 +1,4 @@
-"""A small, valid three-stage workspace written into a temp folder, for tests to break on purpose."""
+"""A small, valid three-stage workspace (ICM Layers 0 to 3) written into a temp folder, for tests to break on purpose."""
 
 from pathlib import Path
 
@@ -16,6 +16,26 @@ Turns last week's orders into a short report.
 | Task | Go To |
 |------|-------|
 | Collect | `stages/01-collect/CONTEXT.md` |
+"""
+
+AGENTS = """# Weekly Sales Report
+
+Layer 0: where you are. Turns last week's orders into a short report.
+
+## Routing
+
+| Task | Go To |
+|------|-------|
+| Collect | `stages/01-collect/CONTEXT.md` |
+"""
+
+ROUTING = """# Weekly Sales Report
+
+## Task Routing
+
+| Task Type | Go To | Description |
+|-----------|-------|-------------|
+| Collect | `stages/01-collect/CONTEXT.md` | Gathers the orders |
 """
 
 COLLECT = """# Stage 01: Collect
@@ -98,6 +118,9 @@ def make_workspace(root: Path, name: str = "weekly-sales-report") -> Path:
     folder = root / name
     files = {
         "SKILL.md": SKILL.format(name=name),
+        "AGENTS.md": AGENTS,
+        "CLAUDE.md": "@AGENTS.md\n",
+        "CONTEXT.md": ROUTING,
         "stages/01-collect/CONTEXT.md": COLLECT,
         "stages/02-analyse/CONTEXT.md": ANALYSE,
         "stages/02-analyse/references/rules.md": "# Rules\n\nA change is 10% or more.\n",

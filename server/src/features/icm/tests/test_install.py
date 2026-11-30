@@ -141,7 +141,7 @@ class ChatFolderTests(unittest.TestCase):
 
     def test_notes_hold_only_the_name_and_paths(self):
         note = workspaces.system_note("weekly-sales-report", "icm/weekly-sales-report/2026-11-28-3f9a01bc")
-        self.assertIn(".claude/skills/weekly-sales-report/SKILL.md", note)
+        self.assertIn(".claude/skills/weekly-sales-report/AGENTS.md", note)
         self.assertIn("icm/weekly-sales-report/2026-11-28-3f9a01bc/<stage>/output/", note)
         build = workspaces.build_note("weekly-sales-report", "icm/weekly-sales-report/builds/2026-11-28-3f9a01bc")
         self.assertIn(".mula/harness/SKILL.md", build)

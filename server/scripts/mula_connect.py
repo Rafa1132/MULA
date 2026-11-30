@@ -24,6 +24,11 @@ yourself are overwritten or removed at the next sync. Work in Mula's chat, not i
 
 Run it with the backend's Python and leave it open while you use Mula:
     server/.venv/bin/python server/scripts/mula_connect.py
+
+One-click Connect runs it once with `--setup claude` (or `codex`, or `claude,codex`): it links this
+computer's login to your Mula account, adds each of your projects' Mula tools to Claude Code or Codex
+(connect/agent_setup.py), prints what it did as JSON, and exits. Settings → Coding agents → Connect
+does this for you; so does the one-line command the hosted site gives.
 Problems go to stderr, never with the key.
 """
 import asyncio
@@ -31,6 +36,8 @@ import base64
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -40,13 +47,17 @@ import httpx
 # would on the server: same arguments, same permission modes, never a bypass.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.features.claude_code import runner  # noqa: E402
-from src.features.connect import chat_models, codex, files  # noqa: E402
+from src.features.cli_adapters import registry  # noqa: E402
+from src.features.cli_adapters.safety import build_environment  # noqa: E402
+from src.features.connect import agent_setup, chat_models, codex, files, identities  # noqa: E402
 from src.features.connect.sessions import claude_folder_name  # noqa: E402
 
 DEFAULT_URL = "http://127.0.0.1:8000"
 # Longer than the server's long-polls (25 s), so an empty poll ends on the server's side.
 TIMEOUT = httpx.Timeout(60, connect=10)
 MAX_RETRY_SECONDS = 30
+# How often the helper tells Mula which Claude and ChatGPT logins this computer uses (linking).
+IDENTITY_SECONDS = 30
 # Turns this computer runs at once (in different chats).
 MAX_RUNNING = 4
 # Events are sent in small batches: a reply streams as hundreds of tokens.
@@ -169,6 +180,8 @@ class Helper:
         # Ollama gets a client of its own, so the device key never goes anywhere but Mula.
         self.ollama_url = ollama_url.rstrip("/")
         self.local = httpx.AsyncClient(timeout=LOCAL_TIMEOUT)
+        # When the logins were last reported (the event loop's clock); None until the first time.
+        self.identities_reported: float | None = None
 
     # --- folders -----------------------------------------------------------------------------
 
@@ -198,6 +211,7 @@ class Helper:
         log(f"connected as {me['username']}; waiting for your messages in Mula (Ctrl+C to stop)")
         delay = 1
         while True:
+            await self.report_identities_if_due()
             try:
                 agents = await self.agents()
                 job = (await self.call("GET", "/api/connect/jobs", headers={"X-Mula-Agents": ",".join(agents)})).json()["job"]
@@ -225,6 +239,58 @@ class Helper:
             task.add_done_callback(self.running.discard)
 
     # --- what this computer can run -----------------------------------------------------------
+
+    async def identities(self) -> dict:
+        """Which Claude and ChatGPT logins this computer uses: fingerprints and masked labels only
+        (connect/identities.py)."""
+        return {"claude": await identities.claude_identity(),
+                "codex": identities.codex_identity(identities.codex_home(codex.environment()))}
+
+    async def report_identities_if_due(self) -> None:
+        """Tells Mula on start and every IDENTITY_SECONDS, so linking an agent in Settings and the
+        check before each Claude or ChatGPT turn see the login this computer uses now."""
+        loop = asyncio.get_running_loop()
+        if self.identities_reported is not None and loop.time() - self.identities_reported < IDENTITY_SECONDS:
+            return
+        self.identities_reported = loop.time()
+        try:
+            await self.call("POST", "/api/connect/identities", json=await self.identities())
+        except (httpx.HTTPError, MulaError) as error:
+            log(f"couldn't tell Mula which Claude and ChatGPT logins this computer uses: {error}")
+
+    async def set_up(self, wanted: list[str]) -> dict:
+        """One-click Connect: link this computer's logins and add every project's Mula tools to Claude
+        Code or Codex. Problems with one agent or server are reported, not raised."""
+        report = await self.identities()
+        body = {"agents": wanted, "identities": {agent: report[agent] for agent in wanted}}
+        result = (await self.call("POST", "/api/connect/setup", json=body)).json()
+        root = Path(__file__).resolve().parents[2]
+        header_script = Path(__file__).resolve().parent / "mula_mcp_header.py"
+        claude_backend = registry.ADAPTERS["claude-session"].backend
+        claude_env = build_environment(claude_backend)
+        claude_binary = shutil.which(claude_backend.binary, path=claude_env.get("PATH"))
+        codex_config = identities.codex_home(codex.environment()) / "config.toml"
+        added: list[dict] = []
+        skipped: list[dict] = []
+        for raw in result.get("servers", []):
+            try:
+                server = agent_setup.checked_server(raw)
+                if server["agent"] == "claude":
+                    if claude_binary is None:
+                        raise agent_setup.SetupError(identities.CLAUDE_NOT_INSTALLED)
+                    agent_setup.save_key(root, server)
+                    helper = agent_setup.header_command(Path(sys.executable), header_script, server["project_id"], "claude")
+                    reason = agent_setup.add_to_claude(claude_binary, server, helper, claude_env)
+                else:
+                    reason = agent_setup.add_to_codex(codex_config, server)
+            except (agent_setup.SetupError, OSError, subprocess.SubprocessError) as error:
+                reason = str(error)
+            entry = {"project": raw.get("project"), "name": raw.get("name"), "agent": raw.get("agent")}
+            if reason is None:
+                added.append(entry)
+            else:
+                skipped.append({**entry, "reason": reason})
+        return {"agents": result.get("agents", {}), "added": added, "skipped": skipped}
 
     async def agents(self) -> list[str]:
         """The coding agents this computer can run, told to Mula on every poll. Claude Code is always
@@ -525,7 +591,22 @@ class Helper:
         await self.local.aclose()
 
 
-async def main() -> int:
+def setup_agents(argv: list[str]) -> list[str] | None:
+    """The agents after `--setup` (claude, codex or both), None without it. Anything else is refused."""
+    if len(argv) == 0:
+        return None
+    if len(argv) != 2 or argv[0] != "--setup":
+        raise SystemExit("usage: mula_connect.py [--setup claude|codex|claude,codex]")
+    wanted = list(dict.fromkeys(part.strip() for part in argv[1].split(",") if part.strip()))
+    if not wanted or any(agent not in agent_setup.AGENTS for agent in wanted):
+        raise SystemExit("--setup takes claude, codex or claude,codex")
+    return wanted
+
+
+async def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    setup = setup_agents(argv)
     key = os.environ.get("MULA_CONNECT_KEY", "").strip()
     if not key:
         log("set MULA_CONNECT_KEY to a key from Settings → Connect a computer in Mula")
@@ -536,6 +617,9 @@ async def main() -> int:
     ollama_url = os.environ.get("MULA_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL
     helper = Helper(client, home, ollama_url)
     try:
+        if setup is not None:
+            print(json.dumps(await helper.set_up(setup)))
+            return 0
         await helper.run()
     except MulaError as error:
         log(str(error))

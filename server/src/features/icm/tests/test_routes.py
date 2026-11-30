@@ -142,7 +142,7 @@ class RunChatTests(WorkspaceRouteCase):
         for stage in ("01-collect", "02-analyse", "03-report"):
             self.assertTrue((self.folder() / run / stage / "output").is_dir(), stage)
         note = self.note()
-        self.assertIn(f".claude/skills/{SAMPLE}/SKILL.md", note)
+        self.assertIn(f".claude/skills/{SAMPLE}/AGENTS.md", note)
         self.assertIn(run, note)
         self.assertNotIn("Start this week's report", " ".join(self.seen()["argv"]))
 

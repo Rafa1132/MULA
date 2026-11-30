@@ -6,9 +6,10 @@ import { ConnectSwitch } from "@/features/connect";
 import type { TeamRole, Teammate } from "../services/teammates";
 import { ROLE_HINTS, ROLE_LABELS, addTeammate, allowOpenRouter, changeRole, cleanUsername, listTeammates, removeTeammate } from "../services/teammates";
 
-type Props = { projectId: string; projectName: string; onClose: () => void };
+// onClose is left out on the Team page, where the panel is the page itself and has nothing to close.
+type Props = { projectId: string; projectName: string; onClose?: () => void };
 
-/** Inside a project card (owner only): who is on the project, adding someone by username, roles. */
+/** For the owner, inside a project card or on the Team page: who is on the project, adding someone by username, roles. */
 export default function TeammatesPanel({ projectId, projectName, onClose }: Props) {
   const [teammates, setTeammates] = useState<Teammate[] | null>(null);
   const [username, setUsername] = useState("");
@@ -53,7 +54,7 @@ export default function TeammatesPanel({ projectId, projectName, onClose }: Prop
   }
 
   return <section className="teammates" aria-labelledby={headingId}
-    onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+    onKeyDown={(event) => { if (event.key === "Escape" && onClose) { event.preventDefault(); onClose(); } }}>
     <h4 id={headingId}>Teammates on {projectName}</h4>
     {teammates === null && !error && <p className="teammates-loading" role="status">Loading…</p>}
     {teammates !== null && <ul className="teammates-list">
@@ -108,8 +109,8 @@ export default function TeammatesPanel({ projectId, projectName, onClose }: Prop
     <ConnectSwitch projectId={projectId} />
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="teammates-notice" role="status">{notice}</p>}
-    <div className="project-card-actions">
+    {onClose && <div className="project-card-actions">
       <button type="button" className="account-toggle" onClick={onClose}>Done</button>
-    </div>
+    </div>}
   </section>;
 }

@@ -39,3 +39,15 @@ test("the helper starts with the venv's Python on every system", () => {
   assert.ok(venvPython("/mula", "linux").endsWith("bin/python"));
   assert.ok(venvPython("/mula", "win32").includes("Scripts") && venvPython("/mula", "win32").endsWith("python.exe"));
 });
+
+test("only a well-formed --setup answer reaches the page", async () => {
+  const { isAgent, setupResult } = await import("../server/local-helper.ts");
+  assert.ok(isAgent("claude") && isAgent("codex") && !isAgent("gemini") && !isAgent(undefined));
+  const line = JSON.stringify({ agents: { claude: { linked: true, login: "ra…", problem: null }, gemini: { linked: true } },
+    added: [{ project: "Shop", name: "shop-mcp", agent: "claude", secret: "never shown" }], skipped: "nope" });
+  const result = setupResult(`some log line\n${line}\n`);
+  assert.deepEqual(Object.keys(result.agents), ["claude"]);
+  assert.deepEqual(result.added, [{ project: "Shop", name: "shop-mcp", agent: "claude" }], "only known fields pass");
+  assert.deepEqual(result.skipped, []);
+  assert.throws(() => setupResult("Traceback (most recent call last)"));
+});

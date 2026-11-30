@@ -1,5 +1,7 @@
 # Catalogue (prototype)
 
+> **For now the page lists agent templates only, and there are none yet** (`AGENT_TEMPLATES` in `data.ts`), so it shows an empty Agents section and no search. The sample agents and apps below stay in `CATALOGUE_ENTRIES` for My apps (hidden from the sidebar for now) and the tests, but have no cards and no detail pages (`findListedEntry`). Everything below describes the page as it was with the samples.
+
 A page at `/catalogue` listing the agents and apps a business could add to Mula. It is a **prototype on mock data**: nothing here calls the backend except the usual signed-in check. Pressing **Add** on an app puts it in My apps (`src/features/apps/`) through a shared browser-side store; pressing it on an agent changes the card only until the page is reloaded.
 
 ## What is real and what is not

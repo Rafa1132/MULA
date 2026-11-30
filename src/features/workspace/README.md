@@ -25,6 +25,7 @@ The page at `/workspace`: everything above the projects. A signed-in user lands 
 | `services/entry.ts` | Entrance, focus rule and entrance storage (pure, unit-tested) |
 | `components/ProjectCard.tsx` | One project: links, rename, GitHub placeholder |
 | `components/OpenFirstProject.tsx` | Redirect for pre-project addresses |
+| `components/TeamMembersPage.tsx` | The project's **Team** page (`/projects/<id>/team`, sidebar → Team): the owner gets `TeammatesPanel` (add by username, roles, remove); everyone else sees the list. `/team` opens the first project's |
 | `services/projects.ts` | `fetchWorkspace`, `fetchProjects`, `createProject`, `renameProject`; errors carry the HTTP `status` |
 | `tests/entry.test.mjs` | Unit tests for `services/entry.ts` |
 | `tests/entry.browser.spec.mjs` | Optional Playwright check of the entry screen (fakes the API and the audio): entrance and reduced motion, focus, the welcome and its caption, mute, voice off, start without sound, naming the assistant, a proposed project created from its card, phone width, contrast |

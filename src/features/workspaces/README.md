@@ -2,6 +2,8 @@
 
 The pages for ICM workspaces (server side: `server/src/features/icm/README.md`). They show only in Claude Code mode; `ModeSwitch` keeps the Hermes pages (`features/team`, `features/inventory`) otherwise. Not to be confused with `features/workspace` (singular), the account's list of projects.
 
+Inside a project, people see workspaces as **Agents**: the sidebar item, page titles, cards, buttons and messages say "agent". Addresses (`/workspaces/…`), code names and the API keep "workspace", and so do the chat starters sent to the ICM builder, which works in workspaces.
+
 | Route | Component | Shows |
 |---|---|---|
 | `/projects/<id>/workspaces` | `WorkspacesPage` | A dashed **New workspace** card first (owner): a name (saved as a folder name, previewed) and an optional "what it's for", then **Create** makes a Draft and opens its build chat. Then the workspace cards (Draft or Ready, origin, stages, runs). **Add from inventory**, **Upload .zip**, and **Set up ICM here** for a chosen folder without the template. |

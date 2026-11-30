@@ -8,7 +8,10 @@ A workspace is one ICM workflow packaged as a Claude Code skill in `.claude/skil
 
 ```
 [workspace-name]/
-├── SKILL.md                 (Layers 0 and 1: what this workspace is, folder map, stage routing, triggers)
+├── AGENTS.md                (Layer 0: where am I? folder map, triggers, routing, what to load)
+├── CLAUDE.md                (Layer 0 for Claude: the one line "@AGENTS.md")
+├── CONTEXT.md               (Layer 1: where do I go? task routing and shared resources)
+├── SKILL.md                 (frontmatter that makes the folder a Claude Code skill; points to AGENTS.md)
 ├── setup/
 │   └── questionnaire.md     (one-time setup; fills {{PLACEHOLDERS}})
 ├── shared/                  (Layer 3: facts and rules used by several stages)
@@ -21,7 +24,7 @@ A workspace is one ICM workflow packaged as a Claude Code skill in `.claude/skil
         └── ...
 ```
 
-`SKILL.md` replaces the workspace CLAUDE.md and CONTEXT.md of plain ICM. A skill has one entry file, so Layers 0 and 1 live together in it.
+Layers 0 and 1 are the files plain ICM uses: Layer 0 at the top of the workspace and `CONTEXT.md` beside it. Layer 0 is written once, as `AGENTS.md`, the name Codex and ChatGPT read; `CLAUDE.md` holds only `@AGENTS.md`, so Claude reads the same file (the project's own Layer 0 works the same way). `SKILL.md` adds nothing to the layers: Mula needs it to find the workspace (its frontmatter gives the name and description), and Claude Code loads the workspace as a skill through it. It only says to start at `AGENTS.md`.
 
 ## Runs Live Outside the Workspace
 
@@ -51,7 +54,15 @@ description: [One or two sentences: what this workspace produces, and when to us
 - `name`: lowercase letters, digits and hyphens, at most 64 characters, the same as the folder name.
 - `description`: at most 1024 characters. Say what it produces and when to use it.
 
-Then the body, under 80 lines: a one-sentence purpose, the folder map, a Triggers table (`setup`, `status`), a Routing table (task to stage CONTEXT.md), a What to Load table, and how stage handoffs work. Use `references/templates/skill-template.md`.
+Then a short body: one sentence of purpose and where to start (`AGENTS.md`, then `CONTEXT.md`). Use `references/templates/skill-template.md`.
+
+## AGENTS.md and CLAUDE.md (Layer 0)
+
+Under 50 lines, and it routes without describing: a one-sentence purpose with a `Last updated:` date, the folder map, Runs, a Triggers table (`setup`, `status`), a Routing table (task to stage CONTEXT.md), a What to Load table, and the workspace's naming conventions. Rules, tone and examples belong in references. Use `references/templates/workspace-agents-template.md` and save it as `AGENTS.md`. `CLAUDE.md` is the single line `@AGENTS.md`.
+
+## CONTEXT.md (Layer 1)
+
+Routing only, with a `Last updated:` date: a Task Routing table (task, stage CONTEXT.md, what the stage does) and a Shared Resources table. Use `references/templates/workspace-context-template.md`.
 
 ## Stage Contracts: the Layer Column
 
@@ -84,5 +95,5 @@ Use `references/templates/stage-context-template.md`.
 Mula's validator runs whenever a workspace is listed, uploaded or saved. A workspace with errors stays a Draft; with none it is Ready:
 
 - Errors stop it: a bad `SKILL.md` frontmatter, a stage without Inputs, Process or Outputs, an input with no Layer, a missing Layer 3 file, a Layer 4 input from a later stage, an output outside the stage's `output/`, a path that escapes its folder, a symbolic link, a placeholder with no question or a question with no placeholder, a conditional block that does not wrap whole sections.
-- Warnings are shown: CONTEXT.md over 80 lines, a reference file over 200 lines, names that are not lowercase-with-hyphens, em dashes, a stage that does not read the stage before it.
+- Warnings are shown: a missing `CLAUDE.md`, `AGENTS.md` or top-level `CONTEXT.md`, a `CLAUDE.md` that is neither `@AGENTS.md` nor the same as `AGENTS.md`, AGENTS.md over 50 lines, CONTEXT.md over 80 lines, a reference file over 200 lines, names that are not lowercase-with-hyphens, em dashes, a stage that does not read the stage before it.
 - Uploaded workspaces may only contain text files (`.md`, `.txt`, `.json`, `.csv`, `.yaml`, `.yml`).

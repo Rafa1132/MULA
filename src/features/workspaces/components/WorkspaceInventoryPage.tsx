@@ -54,7 +54,7 @@ export default function WorkspaceInventoryPage() {
   return <Shell state={state} loadingText="Opening your inventory…" section="/inventory">
     <div className="chats-intro">
       <h1>Inventory</h1>
-      <p>Workspaces saved in your Mula account. Add one to this project, or download it as a .zip.</p>
+      <p>Agents saved in your Mula account. Add one to this project, or download it as a .zip.</p>
     </div>
     {owner && <div className="ws-actions">
       <button className="ws-button ws-button-quiet" onClick={() => fileInput.current?.click()} disabled={working}>Upload .zip</button>
@@ -63,11 +63,11 @@ export default function WorkspaceInventoryPage() {
     {state.error && <p className="error" role="alert">{state.error}</p>}
     <IssueList issues={issues} />
     {notice && <p className="ws-notice" role="status">{notice}</p>}
-    {saved.length === 0 && <p className="chats-empty">Nothing saved yet. Open a Ready workspace and choose Save to my inventory.</p>}
-    <ul className="chats-grid" aria-label="Saved workspaces">
+    {saved.length === 0 && <p className="chats-empty">Nothing saved yet. Open a Ready agent and choose Save to my inventory.</p>}
+    <ul className="chats-grid" aria-label="Saved agents">
       {saved.map((item) => <li key={item.name}>
         <div className="chats-card">
-          <span className="chats-kind">Workspace · V{item.version}</span>
+          <span className="chats-kind">Agent · V{item.version}</span>
           <strong className="chats-title">{displayName(item.name)}</strong>
           <span className="ws-description">{item.description}</span>
           <span className="chats-meta">Saved {formatChatDate(item.updated_at)}</span>

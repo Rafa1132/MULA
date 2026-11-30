@@ -81,3 +81,7 @@
 .teammates-add-row input { flex: 1 1 140px; min-width: 0; }
 .teammates-add small { font-size: 12px; line-height: 1.5; }
 .teammates-notice { margin: 0; font-size: 13px; }
+/* The Team page (TeamMembersPage): the teammates panel as a page of its own. */
+.team-members { display: grid; gap: 12px; max-width: 720px; }
+.team-members h1 { margin: 0; font-size: 28px; font-weight: 500; }
+.team-members > p { margin: 0; color: var(--muted); font-size: 14px; }

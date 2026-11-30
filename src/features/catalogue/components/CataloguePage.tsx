@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AccountForm } from "@/features/auth";
 import { Icon, Sidebar, ProjectSwitcher } from "@/common/components";
-import { addApp, useAddedApps } from "../../apps/services/addedApps.ts";
-import { CATALOGUE_ENTRIES } from "../data.ts";
+import { AGENT_TEMPLATES } from "../data.ts";
 import type { CatalogueEntry, CatalogueStatus, CatalogueType } from "../data.ts";
 import { includesHint, searchCatalogue } from "../services/plugins.ts";
 import { resultCount } from "../services/search.ts";
@@ -14,19 +13,18 @@ import "../catalogue.css";
 import { useProjectId } from "@/common/hooks/useProjectId";
 import { projectPath } from "@/common/services/project";
 
-const SECTIONS: { type: CatalogueType; title: string }[] = [{ type: "agent", title: "Agents" }, { type: "app", title: "Apps" }];
+// Agent templates only, for now (data.ts). Apps come back as a second section when there are some.
+const SECTIONS: { type: CatalogueType; title: string }[] = [{ type: "agent", title: "Agents" }];
 
 function initialStatuses() {
   const statuses: Record<string, CatalogueStatus> = {};
-  for (const entry of CATALOGUE_ENTRIES) statuses[entry.id] = entry.status;
+  for (const entry of AGENT_TEMPLATES) statuses[entry.id] = entry.status;
   return statuses;
 }
 
-/** An entry as the page shows it: added apps come from the shared store. Without a launchUrl, Open goes to My apps. */
-function withCurrentStatus(entry: CatalogueEntry, agentStatuses: Record<string, CatalogueStatus>, addedApps: readonly string[]): CatalogueEntry {
-  if (entry.type === "agent") return { ...entry, status: agentStatuses[entry.id] };
-  if (!addedApps.includes(entry.id)) return entry;
-  return { ...entry, status: "added", href: "/apps" };
+/** An entry as the page shows it, with this visit's Add applied. */
+function withCurrentStatus(entry: CatalogueEntry, agentStatuses: Record<string, CatalogueStatus>): CatalogueEntry {
+  return { ...entry, status: agentStatuses[entry.id] };
 }
 
 export default function CataloguePage() {
@@ -39,8 +37,6 @@ export default function CataloguePage() {
   const [notice, setNotice] = useState("");
   // Prototype only: adding an agent changes its card for this visit and is not saved.
   const [statuses, setStatuses] = useState(initialStatuses);
-  // Added apps are shared with My apps through one store (apps/services/addedApps.ts).
-  const addedApps = useAddedApps();
   const searchField = useRef<HTMLInputElement>(null);
 
   // Only the account check reaches the backend, as on every signed-in page.
@@ -68,16 +64,11 @@ export default function CataloguePage() {
     finally { setBusy(false); }
   }
 
-  const entries = useMemo(() => CATALOGUE_ENTRIES.map((entry) => withCurrentStatus(entry, statuses, addedApps)), [statuses, addedApps]);
+  const entries = useMemo(() => AGENT_TEMPLATES.map((entry) => withCurrentStatus(entry, statuses)), [statuses]);
   // Plugins never get cards; a plugin that matches brings in its parent instead.
   const matches = searchCatalogue(entries, query);
 
   function add(entry: CatalogueEntry) {
-    if (entry.type === "app") {
-      addApp(entry.id);
-      setNotice(`${entry.name} added. Find it in My apps.`);
-      return;
-    }
     setStatuses({ ...statuses, [entry.id]: "added" });
     setNotice(`${entry.name} added for this visit. This prototype does not save agents yet.`);
   }
@@ -96,7 +87,16 @@ export default function CataloguePage() {
   if (!account) return <AccountForm onSignedIn={load} />;
 
   let results;
-  if (matches.length === 0) {
+  if (entries.length === 0) {
+    results = (
+      <section className="catalogue-section" aria-labelledby="catalogue-section-agent">
+        <h2 id="catalogue-section-agent">Agents</h2>
+        <div className="catalogue-empty">
+          <p>No agent templates yet. They&apos;ll show up here once there are some.</p>
+        </div>
+      </section>
+    );
+  } else if (matches.length === 0) {
     results = (
       <div className="catalogue-empty">
         <h2>Nothing matches “{query.trim()}”</h2>
@@ -125,15 +125,15 @@ export default function CataloguePage() {
   return <div className="catalogue-shell">
     <Sidebar active="catalogue" username={account.username} onSignOut={signOut} busy={busy} />
     <main className="catalogue-main">
-      <header className="topbar"><ProjectSwitcher section="/catalogue" /><div className="topbar-actions"><a className="mobile-team-link" href={projectPath(projectId)}>Chat</a><a className="mobile-team-link" href={projectPath(projectId, "/agents")}>My agents</a><button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button></div></header>
+      <header className="topbar"><ProjectSwitcher section="/catalogue" /><div className="topbar-actions"><a className="mobile-team-link" href={projectPath(projectId)}>Chat</a><a className="mobile-team-link" href={projectPath(projectId, "/workspaces")}>Agents</a><button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button></div></header>
       <div className="catalogue-heading">
         <div className="eyebrow">CATALOGUE</div>
-        <h1>Agents and apps for your business.</h1>
-        <p>A prototype with sample entries. Added apps appear in My apps and are remembered in this browser; added agents last only for this visit.</p>
+        <h1>Agent templates for your business.</h1>
+        <p>Start a new agent from a ready-made template.</p>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <SearchField id="catalogue-search" label="Search the catalogue" placeholder="Name, task or tag, such as “stock”"
-        query={query} onQueryChange={setQuery} resultText={resultCount(matches.length)} inputRef={searchField} />
+      {entries.length > 0 && <SearchField id="catalogue-search" label="Search the catalogue" placeholder="Name, task or tag, such as “stock”"
+        query={query} onQueryChange={setQuery} resultText={resultCount(matches.length)} inputRef={searchField} />}
       {notice && <p className="catalogue-notice" role="status">{notice}</p>}
       {results}
     </main>

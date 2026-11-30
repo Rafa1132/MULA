@@ -12,7 +12,9 @@ Mula's take on Jake Van Clief's Interpretable Context Methodology ([RinDig/Inter
 ├── .mula-icm                             the template was installed once; never re-installed
 ├── .mula/harness/                        Mula's builder harness (server/icm/harness/), replaced when it changes
 ├── .claude/skills/<workspace>/           one workspace (a Claude Code skill)
-│   ├── SKILL.md                          frontmatter name + description; folder map, routing
+│   ├── AGENTS.md, CLAUDE.md ("@AGENTS.md") Layer 0: folder map, triggers, routing, what to load
+│   ├── CONTEXT.md                        Layer 1: task routing, shared resources
+│   ├── SKILL.md                          frontmatter name + description; points to AGENTS.md
 │   ├── setup/questionnaire.md            fills {{PLACEHOLDERS}} once
 │   ├── shared/                           Layer 3 for every stage
 │   └── stages/NN-name/CONTEXT.md         Inputs (Layer | Source | File | Section | Why) / Process / Outputs …

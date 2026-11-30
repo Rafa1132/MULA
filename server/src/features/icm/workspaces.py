@@ -204,8 +204,8 @@ def run_status(folder: Path, run_path: str | None, stage_names: list[str]) -> li
 def system_note(name: str, run_path: str) -> str:
     """For a run chat."""
     checked_name(name)
-    return (f"This chat runs the Mula workspace \"{name}\". Follow .claude/skills/{name}/SKILL.md "
-            f"and its stage CONTEXT.md files. This chat's run folder is {run_path}/ ; write stage outputs "
+    return (f"This chat runs the Mula workspace \"{name}\". Start with .claude/skills/{name}/AGENTS.md "
+            f"(Layer 0; SKILL.md if it has none), then its CONTEXT.md and stage CONTEXT.md files. This chat's run folder is {run_path}/ ; write stage outputs "
             f"only into {run_path}/<stage>/output/ and nowhere else.")
 
 

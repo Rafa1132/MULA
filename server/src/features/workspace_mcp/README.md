@@ -4,6 +4,8 @@ A project's ICM workspaces (`features/icm`) for outside coding agents such as Cl
 
 ## Connecting an agent (one click)
 
+The quickest way for Claude Code and Codex is **Settings → Coding agents → Connect**, which links the login and adds every project's server at once, with no key to paste (`connect/README.md`, "One-click Connect"). The per-project setup below stays for other apps and for doing it by hand.
+
 On a project's Workspaces page, **Connect a coding agent** → pick Claude Code, Codex or Other → **Connect**. Mula makes an **agent key** (`mula_agent_…`, `connect_keys.purpose = 'agent'`, migration `0013_agent_keys`) and shows, once, a setup with the server address and key already in it:
 
 - **Claude Code:** one `claude mcp add --scope user …` command. User scope keeps the key out of project folders that might be committed.
@@ -34,6 +36,16 @@ The Claude app's and claude.ai's **Add custom connector** take a name and a URL,
 The access token **is an agent key** for that project, labelled with the app's name. It shows in the project's Connect a coding agent list, and Disconnect revokes it. It doesn't expire on its own, so there are no refresh tokens. The page escapes every value, can't be framed, runs no scripts, and never redirects to an address the app didn't register.
 
 The panel's **Claude app** choice shows only the URL to paste.
+
+## A linked agent is required
+
+Nothing is linked by default. Each person adds their own **Claude** and/or **ChatGPT** login in **Settings → Coding agents** (`connect/linking.py`, migration `0016_linked_agents`); the Mula Connect helper on their computer reports which login it sees, and only a fingerprint reaches Mula. On **every tool call** (`tools.caller_project`), after the membership check:
+
+- a connection made for Claude (Claude Code, or an OAuth app named like Claude / claude.ai) needs **Claude** linked;
+- one made for ChatGPT (Codex, or an app named like ChatGPT / OpenAI / Codex) needs **ChatGPT** linked;
+- any other app (Cursor, VS Code, Gemini CLI, Windsurf, Other) and a computer key need **at least one** linked agent.
+
+Otherwise the tool answers "Link Claude to your Mula account (Settings → Coding agents) to use these tools." The key stays valid, so linking again makes the same connection work without reconnecting; removing the link stops it at once. Each key's agent is `connect_keys.agent`, set from its app's name when it is made (`linking.agent_for_client`) and filled in for older keys by the migration. A Claude Code or Codex connection can't be made, and the OAuth page refuses a Claude or ChatGPT app, until that agent is linked.
 
 ## Signing in (both kinds of key)
 

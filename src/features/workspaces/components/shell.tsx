@@ -69,8 +69,9 @@ export function Shell({ state, loadingText, section, children }: ShellProps) {
     return <main className="account-screen"><div><p role="alert">{state.error}</p><button className="account-submit" onClick={state.reload}>Retry</button></div></main>;
   }
   if (!state.account) return <AccountForm onSignedIn={state.reload} />;
-  let active: "workspaces" | "inventory" = "workspaces";
+  let active: "workspaces" | "inventory" | "team" = "workspaces";
   if (section === "/inventory") active = "inventory";
+  if (section === "/team") active = "team";
   return <div className="chats-shell">
     <Sidebar active={active} username={state.account.username} onSignOut={signOut} />
     <main className="chats-main">

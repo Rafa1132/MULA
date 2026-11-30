@@ -114,6 +114,17 @@ button:active:not(:disabled) { transform: scale(.97); transition-duration: .08s;
 .avatar { display: grid; place-items: center; border-radius: 50%; width: 32px; height: 32px; background: var(--accent-soft); color: var(--accent-text); font-weight: 500; font-size: 13px; flex-shrink: 0; }
 .sidebar-bottom strong { font-size: 13px; font-weight: 500; overflow: hidden; display: block; text-overflow: ellipsis; min-width: 0; }
 .signout { margin-left: auto; }
+/* Hiding the sidebar (Sidebar.tsx): every page shell is a grid whose first column is the sidebar, so a
+   hidden sidebar collapses whichever shell holds it, with no per-page rule. */
+.sidebar { position: relative; }
+:has(> .sidebar-hidden) { grid-template-columns: minmax(0, 1fr) !important; padding-left: 44px; }
+.sidebar.sidebar-hidden { display: none; }
+.sidebar-handle { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; }
+.sidebar-handle:hover { box-shadow: inset -2px 0 0 var(--edge); }
+.sidebar-reveal { position: fixed; top: 0; left: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 20; }
+.sidebar-show { position: fixed; top: 14px; left: 12px; z-index: 21; }
+.sidebar-show svg { transform: rotate(-90deg); }
+@media (max-width: 650px) { .sidebar-handle, .sidebar-reveal, .sidebar-show { display: none; } }
 .main-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .topbar { display: none; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; min-height: 60px; }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }

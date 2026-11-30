@@ -46,16 +46,16 @@ export default function WorkspaceDetailPage() {
   let problems = "";
   if (detail) problems = issueLabel(countIssues(detail.issues));
 
-  return <Shell state={state} loadingText="Opening the workspace…" section="/workspaces">
-    <a className="text-button chat-all-link" href={workspacesHref(projectId)}>← Workspaces</a>
+  return <Shell state={state} loadingText="Opening the agent…" section="/workspaces">
+    <a className="text-button chat-all-link" href={workspacesHref(projectId)}>← Agents</a>
     {detail && <>
       <div className="chats-intro">
-        <span className="chats-kind">Workspace · {statusLabel(detail.status)} · {originLabel(detail.inventory_version)}</span>
+        <span className="chats-kind">Agent · {statusLabel(detail.status)} · {originLabel(detail.inventory_version)}</span>
         <h1>{displayName(detail.name)}</h1>
         <p>{detail.description}</p>
       </div>
       <div className="ws-actions">
-        {detail.status === "ready" && isOwner(detail.role) && <a className="ws-button ws-button-quiet" href={workspaceChatHref(projectId, detail.name, "new", true)}>Edit workspace</a>}
+        {detail.status === "ready" && isOwner(detail.role) && <a className="ws-button ws-button-quiet" href={workspaceChatHref(projectId, detail.name, "new", true)}>Edit agent</a>}
         {detail.status === "ready" && isOwner(detail.role) && <button className="ws-button ws-button-quiet" disabled={working} onClick={() => void act(async () => {
           const saved = await saveToInventory(detail.name);
           setDetail({ ...detail, inventory_version: saved.version });
@@ -79,13 +79,13 @@ function DraftView({ detail, projectId }: { detail: WorkspaceDetail; projectId: 
   let continueHref = workspaceChatHref(projectId, detail.name, "new", true);
   if (detail.builds.length > 0) continueHref = workspaceChatHref(projectId, detail.name, detail.builds[0].id);
   return <>
-    <p className="ws-muted">This workspace is a Draft. Build it in a chat; once it passes Mula&apos;s checks it turns Ready and you can start runs.</p>
+    <p className="ws-muted">This agent is a Draft. Build it in a chat; once it passes Mula&apos;s checks it turns Ready and you can start runs.</p>
     <ul className="chats-grid" aria-label="Build chats">
       {owner && <li>
         <a className="chats-card chats-new" href={continueHref}>
           <span className="chats-kind">Build</span>
           <strong className="chats-title">Continue building</strong>
-          <span className="chats-meta">With the workspace harness</span>
+          <span className="chats-meta">With the agent builder</span>
         </a>
       </li>}
       <li>

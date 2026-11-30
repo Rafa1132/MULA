@@ -1,39 +1,98 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import Icon from "./Icon";
 import ProjectSwitcher from "./ProjectSwitcher";
 import { useProjectId } from "../hooks/useProjectId";
 import { projectPath } from "../services/project";
+import { isToggleShortcut, readSidebarHidden, saveSidebarHidden, shouldToggleAfterDrag } from "../services/sidebar";
 
-type Section = "workspace" | "board" | "inbox" | "catalogue" | "apps" | "inventory" | "workspaces" | "memory";
+// "inbox" and "apps" stay accepted so their (now unlisted) pages still render with a sidebar.
+type Section = "workspace" | "workspaces" | "team" | "board" | "inbox" | "catalogue" | "apps" | "inventory" | "memory";
 
 type Props = {
   // "workspace" is the project's chat, kept under its old name so callers don't change.
-  // "workspaces" is the ICM workspaces page (features/workspaces); Hermes mode shows My agents there.
+  // "workspaces" is the ICM workspaces page (features/workspaces), shown to people as Agents.
   active: Section;
   username: string;
   onSignOut: () => void;
   busy?: boolean;
 };
 
-const ITEMS: { section: Section; path: string; icon: "home" | "board" | "inbox" | "catalogue" | "app" | "tool" | "folder" | "memory"; label: string }[] = [
+type Item = { section: Section; path: string; icon: "home" | "agent" | "team" | "board" | "catalogue" | "tool" | "memory"; label: string };
+
+// Inbox is gone from the list and My apps is hidden for now; their pages still open by address.
+const ITEMS: Item[] = [
   // /chats opens the Chats page; a project that runs the single-conversation chat is sent on to it.
   { section: "workspace", path: "/chats", icon: "home", label: "Chat" },
+  // Inside a project, workspaces are called Agents. The address stays /workspaces so links keep working.
+  { section: "workspaces", path: "/workspaces", icon: "agent", label: "Agents" },
+  { section: "team", path: "/team", icon: "team", label: "Team" },
   { section: "board", path: "/board", icon: "board", label: "Board" },
-  { section: "inbox", path: "/inbox", icon: "inbox", label: "Inbox" },
   { section: "catalogue", path: "/catalogue", icon: "catalogue", label: "Catalogue" },
-  { section: "apps", path: "/apps", icon: "app", label: "My apps" },
   { section: "inventory", path: "/inventory", icon: "tool", label: "Inventory" },
-  { section: "workspaces", path: "/workspaces", icon: "folder", label: "Workspaces" },
   { section: "memory", path: "/memory", icon: "memory", label: "Memory" },
 ];
 
-/** The project page's left side: the project switcher, the project's sections, and the account. */
+/**
+ * The project page's left side: the project switcher, the project's sections, and the account.
+ * It hides with ⌘B / Ctrl+B or by dragging its right edge to the left, and comes back the same ways
+ * (or with the button at the top left). The choice is remembered in this browser (services/sidebar.ts).
+ */
 export default function Sidebar({ active, username, onSignOut, busy = false }: Props) {
   const projectId = useProjectId();
+  const [hidden, setHidden] = useState(false);
+  const dragStart = useRef<number | null>(null);
+
+  useEffect(() => {
+    setHidden(readSidebarHidden());
+  }, []);
+
+  function changeHidden(next: boolean) {
+    setHidden(next);
+    saveSidebarHidden(next);
+  }
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isToggleShortcut(event)) return;
+      event.preventDefault();
+      setHidden((current) => {
+        saveSidebarHidden(!current);
+        return !current;
+      });
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function startDrag(event: ReactPointerEvent<HTMLElement>) {
+    dragStart.current = event.clientX;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function endDrag(event: ReactPointerEvent<HTMLElement>) {
+    if (dragStart.current === null) return;
+    const moved = event.clientX - dragStart.current;
+    dragStart.current = null;
+    if (shouldToggleAfterDrag(hidden, moved)) changeHidden(!hidden);
+  }
+
   let section = "";
   const current = ITEMS.find((item) => item.section === active);
   if (current) section = current.path;
+  let toggleLabel = "Hide sidebar (⌘B)";
+  if (hidden) toggleLabel = "Show sidebar (⌘B)";
+  if (hidden) {
+    return <>
+      <aside className="sidebar sidebar-hidden" data-hidden="true" aria-label="Project sidebar (hidden)" />
+      <div className="sidebar-reveal" onPointerDown={startDrag} onPointerUp={endDrag} aria-hidden="true" />
+      <button type="button" className="icon-button sidebar-show" aria-label={toggleLabel} title={toggleLabel} onClick={() => changeHidden(false)}>
+        <Icon name="chevron" />
+      </button>
+    </>;
+  }
   return (
       <aside className="sidebar">
         <ProjectSwitcher section={section} />
@@ -53,6 +112,8 @@ export default function Sidebar({ active, username, onSignOut, busy = false }: P
           <strong>{username}</strong>
           <button className="icon-button signout" aria-label="Sign out" onClick={onSignOut} disabled={busy}><Icon name="exit" /></button>
         </div>
+        <div className="sidebar-handle" role="separator" aria-orientation="vertical" aria-label="Drag left to hide the sidebar"
+          title={toggleLabel} onPointerDown={startDrag} onPointerUp={endDrag} />
       </aside>
   );
 }

@@ -77,7 +77,7 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
 
   return <div className="ws-panel" role="region" aria-label="Connect a coding agent">
     <div className="ws-panel-head"><strong>Connect a coding agent</strong><button className="text-button" onClick={onClose}>Close</button></div>
-    <p>Let any AI app that speaks MCP use this project&apos;s workspaces and chats: Claude, ChatGPT, Codex, Cursor, VS Code, Gemini and more. Pick it, press Connect, and paste what appears.</p>
+    <p>Let any AI app that speaks MCP use this project&apos;s agents and chats: Claude, ChatGPT, Codex, Cursor, VS Code, Gemini and more. Pick it, press Connect, and paste what appears.</p>
     {!made && <div className="ws-agent-pick">
       <div className="ws-agent-clients" role="radiogroup" aria-label="Which agent">
         {CLIENTS.map((item) => <button key={item.id} type="button" role="radio" aria-checked={client === item.id}
@@ -102,7 +102,7 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
         <button className="ws-button" onClick={() => void copy(setup)}>{copyLabel}</button>
         <button className="text-button" onClick={() => setMade(null)}>Done</button>
       </div>
-      <p className="ws-muted">This holds the agent&apos;s key, so Mula shows it only now. Don&apos;t share it; it opens this project&apos;s workspaces as you. Lost it? Disconnect below and connect again.</p>
+      <p className="ws-muted">This holds the agent&apos;s key, so Mula shows it only now. Don&apos;t share it; it opens this project&apos;s agents as you. Lost it? Disconnect below and connect again.</p>
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
     {list && list.connections.length > 0 && <ul className="ws-rows" aria-label="Connected agents">
@@ -112,7 +112,7 @@ export function AgentSetup({ projectId, onClose }: { projectId: string; onClose:
           onClick={() => void act(() => disconnectAgent(projectId, connection.id))}>Disconnect</button>
       </li>)}
     </ul>}
-    {list && <p className="ws-muted">Name: <code>{list.name}</code> · Server: <code>{list.url}</code>. As the owner or an editor your agent can also run and build workspaces; as a member it only reads them.</p>}
+    {list && <p className="ws-muted">Name: <code>{list.name}</code> · Server: <code>{list.url}</code>. As the owner or an editor your agent can also run and build agents; as a member it only reads them.</p>}
   </div>;
 }
 
