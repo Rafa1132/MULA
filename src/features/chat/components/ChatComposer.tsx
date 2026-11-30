@@ -158,8 +158,9 @@ export default function ChatComposer({ composer, inputId, label, placeholder, ma
   let pill = <div className="composer-pill">{form}</div>;
   if (wrap) pill = <>{wrap(form)}</>;
 
+  // `above` can be tall (the coding-agent picker); its own scrolling box keeps the page within the screen.
   return <div className="chat-composer">
-    {above}
+    {above && <div className="chat-composer-above">{above}</div>}
     {slashOpen && <ul id={listId} className="slash-menu" role="listbox" aria-label="Commands">
       {matches.map((command, index) => <li key={command.name} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex}
         aria-disabled={!command.available} data-active={index === activeIndex} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(command)}>
