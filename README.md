@@ -88,7 +88,7 @@ The launcher uses the existing installation; it reports missing setup instead of
 
 ## Pages and projects
 
-- `/` is the public landing page; `/login` and `/register` sign in or create an account and go to `/workspace`.
+- `/` is the public landing page: "MULA Demo" on black with Log in, Get started and Go to Mula Workspace; `/login` and `/register` sign in or create an account and go to `/workspace`.
 - `/workspace` lists the account's **projects**. Each project is a separate business with its own Operator conversation, agents, memory and apps; a project with no name shows as "Untitled project" until it is renamed. Invite teammates and a GitHub connection are marked "Coming soon".
 - The workspace's **assistant** (the orchestrator) is the owner's own, across projects. The first time, it asks a few skippable questions in its chat and writes the answers to the owner's `USER.md` (`.runtime/users/<account>/USER.md`, never shared with teammates), then offers a personality (tone, formality, English or Bahasa Indonesia, emoji). It reads each accessible project's memory summary. `/settings` edits both and restarts the questions.
 - A project's pages live under `/projects/<id>/` (chat, Catalogue, My apps, My agents, Memory). The top-left of every project page shows the project's name and switches projects. The older addresses (`/memory`, `/agents`, …) open the same page in the first project.

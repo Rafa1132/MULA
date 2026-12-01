@@ -88,6 +88,11 @@ a.text-button.chat-all-link:hover { color: var(--ink); opacity: 1; }
 
 /* The `/` command menu above the composer (components/ChatComposer.tsx). */
 .chat-composer { position: relative; }
+/* What sits above the message field (errors, the coding-agent picker) gives up room first: it shrinks
+   to what is left under the orb and scrolls, so the field never ends below the screen. */
+.chat-stage .chat-composer { flex-shrink: 1; min-height: 0; }
+.chat-composer > * { flex-shrink: 0; }
+.chat-composer > .chat-composer-above { flex: 0 1 auto; min-height: 0; max-height: 45dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .slash-menu { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; margin: 0 0 8px; padding: 6px; list-style: none; max-height: 280px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .slash-menu li { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
 .slash-menu li[data-active="true"] { background: var(--line); }

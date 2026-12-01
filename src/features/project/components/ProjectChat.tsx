@@ -52,11 +52,6 @@ const WATCH_RETRY_MAX_MS = 15000;
 // The project's orchestrating agent, as it is named in server/agents/operator.md.
 const AGENT_NAME = "Operator";
 
-const suggestions = [
-  { title: "Find my next step", text: "Help me choose the next practical step for my business. Ask me what you need to know." },
-  { title: "Plan my day", text: "Help me create a daily operations checklist for my business." },
-  { title: "Think through an idea", text: "I have a business idea. Help me think it through and decide where to begin." },
-];
 
 type Props = {
   // Which chat this is, on the Chats page: a chat's id, or "new" for a draft that its first message
@@ -595,8 +590,9 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
   let section: "workspace" | "workspaces" = "workspace";
   let backHref = projectPath(projectId, "/chats");
   let backLabel = "← All chats";
-  let offered = suggestions;
-  if (starters) offered = starters;
+  // Only an agent's own chats offer starters; the Operator's empty chat shows none.
+  let empty = null;
+  if (starters) empty = <ChatSuggestions intro="Start with one of these, or write your own." items={starters} onPick={suggest} disabled={busy} />;
   if (workspace) {
     speaker = displayName(workspace);
     section = "workspaces";
@@ -620,7 +616,7 @@ export default function ProjectChat({ chatId, workspace, kind = "run", starters,
             <button className="mobile-signout icon-button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button>
           </div>}>
           <ChatMessages lines={lines} speaker={speaker} onPlay={composer.playReply} playable={composer.canPlay}
-            empty={<ChatSuggestions intro="Every beginning starts with a conversation." items={offered} onPick={suggest} disabled={busy} />}
+            empty={empty}
             extra={(line) => (requestsById.get(line.id) ?? []).map((request) => <AgentRequestCard key={request.id} request={request} disabled={busy}
               onApprove={(id) => void approveRequest(id)} onDecline={(id) => void declineRequest(id)} />)} />
           <ChatComposer composer={composer} inputId="message" label={`Message ${speaker}`} placeholder={`Message ${speaker}`} maxLength={MAX_MESSAGE}

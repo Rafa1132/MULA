@@ -23,7 +23,7 @@ type Props = {
   end?: ReactNode;
   /** Under the conversation, outside it (the workspace's "Your projects" cue). */
   footer?: ReactNode;
-  /** Makes the orb a pointer target too (the workspace's "Tap to begin"). */
+  /** Makes the orb a pointer target too. */
   onOrbClick?: () => void;
   id?: string;
   className?: string;
