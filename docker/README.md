@@ -88,8 +88,7 @@ they choose; give the invite code only to people you'd let do that.
 ## Customer Service on WhatsApp
 
 Meta calls the backend at `https://<host>/api/channels/whatsapp/webhook/<id>`, through the public HTTPS
-address above (Caddy passes `/api/*`). Two settings in `server/.env.hermes`, then recreate `api` (the
-migration `0006_customer_service` runs on start):
+address above (Caddy passes `/api/*`). Two settings in `server/.env.hermes`, then recreate `api`:
 
 - `MULA_SECRET_KEY=<openssl rand -hex 32>`: encrypts each workspace's WhatsApp token and app secret. New
   installs get one from `server/scripts/setup_hermes.py`. Keep it with your backups: if it changes, stored

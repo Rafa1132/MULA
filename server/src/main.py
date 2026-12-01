@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     # The schema is owned by the migrations; bring it up to date before serving anything.
     try:
         database.migrate()
-    except database.DatabaseNotConfigured as error:
+    except (database.DatabaseNotConfigured, database.SchemaFromOldMigrations) as error:
         raise RuntimeError(str(error)) from error
     except Exception as error:
         raise RuntimeError(f"The application database is not reachable or could not be migrated: {type(error).__name__}. Check MULA_DATABASE_URL and that PostgreSQL is running.") from error

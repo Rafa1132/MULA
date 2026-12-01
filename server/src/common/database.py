@@ -19,6 +19,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 import psycopg
 from psycopg.errors import UniqueViolation  # noqa: F401  (re-exported for callers)
 from psycopg.rows import dict_row
@@ -39,6 +40,11 @@ _pool = None
 
 class DatabaseNotConfigured(RuntimeError):
     """MULA_DATABASE_URL is missing; the message says how to fix it."""
+
+
+class SchemaFromOldMigrations(RuntimeError):
+    """The schema records an Alembic revision this folder no longer has (the chain before the
+    0001_baseline squash). There is no upgrade path; the message says how to recreate it."""
 
 
 def connection_options(schema: str) -> str:
@@ -113,11 +119,40 @@ def migrate(url: str | None = None, schema: str | None = None, revision: str = "
     config.set_main_option("script_location", str(MIGRATIONS))
     config.attributes["url"] = url
     config.attributes["schema"] = schema
+    refuse_unknown_revision(config, url, schema)
     command.upgrade(config, revision)
 
 
+def recorded_revision(url: str, schema: str) -> str | None:
+    """The revision in the schema's alembic_version table, or None for a schema never migrated."""
+    with connect(url, schema, autocommit=True) as connection:
+        table = connection.execute("SELECT to_regclass('alembic_version') AS name").fetchone()["name"]
+        if table is None:
+            return None
+        row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+    if row is None:
+        return None
+    return row["version_num"]
+
+
+def refuse_unknown_revision(config: Config, url: str, schema: str) -> None:
+    """Stop with a clear message instead of Alembic's "Can't locate revision" when the schema was
+    built by the old revisions (for example 0016_linked_agents) that 0001_baseline replaced."""
+    recorded = recorded_revision(url, schema)
+    if recorded is None:
+        return
+    known = {script.revision for script in ScriptDirectory.from_config(config).walk_revisions()}
+    if recorded in known:
+        return
+    raise SchemaFromOldMigrations(
+        f"The database schema '{schema}' is at revision {recorded}, from the migrations that "
+        "0001_baseline replaced. It can't be upgraded: recreate the database (or drop and recreate "
+        "the schema) and start the backend again. See server/README.md, 'Database'."
+    )
+
+
 def downgrade(url: str, schema: str, revision: str) -> None:
-    """Take the schema back to an earlier revision; only the SQLite copy script uses this."""
+    """Take the schema back to an earlier revision ("base" drops every table); tests use this."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
     config.attributes["url"] = url

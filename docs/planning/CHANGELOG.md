@@ -2,6 +2,20 @@
 
 Dates use Asia/Jakarta. Entries before 13 November 2026 are condensed. Each entry names its author.
 
+## 1 December 2026 — Database migrations squashed into one baseline (El Kahfi, with Claude)
+
+Request: the database starts fresh (the data so far was test data, and it moves to a managed PostgreSQL), so squash the 16 Alembic revisions into one.
+
+Changed:
+- **`server/migrations/versions/0001_baseline.py`** replaces `0001_initial` through `0016_linked_agents`. It creates the same tables, columns, constraints and indexes, in foreign-key order. The only intended difference: `library_workspaces` constraints are named after the table, not the old `library_agents`. The old revisions and their data backfills stay in git history.
+- **Old databases are refused clearly.** `database.migrate()` checks the recorded revision first; a schema still at an old revision (such as `0016_linked_agents`) stops the backend with `SchemaFromOldMigrations` and how to recreate it, instead of Alembic's "Can't locate revision". There is no upgrade path from the old chain.
+- **Removed** `server/scripts/migrate_sqlite_to_postgres.py` and its test: it copied the pre-PostgreSQL SQLite file into revision `0001_initial`, which no longer exists. Also removed the tests of the old backfills (0002 projects from accounts, 0005 links from delegations, 0007 chats from history, 0008 column removal).
+- `server/README.md` ("Database") explains the baseline and how to recreate a database; `docker/README.md` no longer names `0006_customer_service`.
+
+Not changed: no row-level security, Board or memory tables yet (planned with Rafung); the app still runs migrations at startup with its own database user.
+
+Checks: a schema built by the old 16 revisions and one built by `0001_baseline` were dumped with `pg_dump --schema-only` and compared; they differ only in the three `library_workspaces` constraint names. The full backend suite (710 tests) passes against a local `mula_test` database.
+
 ## 22 November 2026 — Customer Service agent on WhatsApp (Muhammad Rafandi, with Claude)
 
 Request: a built-in Customer Service agent that answers customers over the WhatsApp Business Cloud API, from a knowledge base, handing anything else to the owner. Choices: WhatsApp only, so there is no order lookup (order questions become handoff tickets); `cryptography` added for encrypting secrets.

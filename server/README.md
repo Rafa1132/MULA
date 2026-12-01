@@ -224,22 +224,18 @@ Inspect it read-only:
 psql "$(grep ^MULA_DATABASE_URL= server/.env.hermes | cut -d= -f2-)" -c '\dt'
 ```
 
-Back up before a start that applies a new revision: `pg_dump --no-owner "$URL" > .runtime/backups/mula-<date>.sql` (keep the file private; it holds password hashes and chat history). Revision `0002_workspaces_projects` renames each business table's `account_id` to `project_id` and gives every existing account a workspace and one project with the account's id.
+Back up before a start that applies a new revision: `pg_dump --no-owner "$URL" > .runtime/backups/mula-<date>.sql` (keep the file private; it holds password hashes and chat history).
 
-Schema changes are new revisions under `migrations/versions/`, applied by the backend at the next start, or by hand with `server/.venv/bin/alembic -c server/alembic.ini upgrade head` (it needs `MULA_DATABASE_URL` in the environment).
-
-### Moving from the old SQLite file
-
-Installations from before PostgreSQL kept everything in `.runtime/accounts.sqlite3`. Copy it once:
+The schema starts from one revision, `0001_baseline`, which squashed the 16 earlier revisions (`0001_initial` to `0016_linked_agents`, still in git history) on 1 December 2026, when the database started fresh. A database built by those old revisions can't be upgraded: the backend refuses to start with a message naming the old revision. Recreate it, which deletes its data:
 
 ```sh
-createdb mula                                                                    # Homebrew; skip with Docker
-echo "MULA_DATABASE_URL=postgresql://localhost/mula" >> server/.env.hermes        # if setup did not write it
-server/.venv/bin/python server/scripts/migrate_sqlite_to_postgres.py             # report counts
-server/.venv/bin/python server/scripts/migrate_sqlite_to_postgres.py --apply     # copy, then ./run.sh
+dropdb mula && createdb mula                                                       # Homebrew
+docker compose down && docker volume rm mula_mula-postgres && docker compose up -d postgres   # Docker
 ```
 
-The script opens the file read-only and never changes it. It copies every table in one transaction, keeps message ids, and compares row counts on both sides; a difference exits with status 1. It refuses to write into tables that already hold rows unless you add `--replace`. The leftover `memory_*` tables from the old memory service are listed and not copied. Keep the SQLite file until you have checked the app on PostgreSQL; until then, rolling back is checking out the previous commit. After that, back up with `pg_dump -Fc mula > mula.dump`.
+For the test database, `dropdb mula_test && createdb mula_test` (or the same through `docker exec mula-postgres`).
+
+Schema changes are new revisions under `migrations/versions/`, applied by the backend at the next start, or by hand with `server/.venv/bin/alembic -c server/alembic.ini upgrade head` (it needs `MULA_DATABASE_URL` in the environment).
 
 ## Project profiles and memory
 
