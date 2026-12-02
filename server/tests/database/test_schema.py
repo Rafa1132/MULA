@@ -46,6 +46,36 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         self.assertIn("0016_linked_agents", str(caught.exception))
         self.assertIn("recreate", str(caught.exception))
 
+    def test_the_app_starts_only_on_a_current_schema(self):
+        """ensure_current is what the app runs at startup instead of migrating."""
+        database.ensure_current()
+        self.assertEqual(database.latest_revision(), "0001_baseline")
+        database.downgrade(database.DATABASE_URL, self.schema, "base")
+        with self.assertRaises(database.SchemaNotCurrent) as caught:
+            database.ensure_current()
+        self.assertIn("has no tables yet", str(caught.exception))
+        self.assertIn("server/scripts/migrate.py", str(caught.exception))
+        database.migrate()
+        database.ensure_current()
+
+    def test_the_app_refuses_a_schema_from_the_old_migrations(self):
+        with database.database() as db:
+            db.execute("UPDATE alembic_version SET version_num = '0016_linked_agents'")
+        with self.assertRaises(database.SchemaFromOldMigrations):
+            database.ensure_current()
+
+    def test_migrations_use_the_owner_login_and_the_app_its_own(self):
+        database.configure("postgresql://app@example/db", self.schema, "postgresql://owner@example/db")
+        self.assertEqual((database.DATABASE_URL, database.MIGRATION_URL),
+                         ("postgresql://app@example/db", "postgresql://owner@example/db"))
+        database.configure("postgresql://only@example/db", self.schema)
+        self.assertEqual(database.MIGRATION_URL, "postgresql://only@example/db")
+
+    def test_public_schema_sends_no_search_path(self):
+        """Neon's pooler refuses search_path at connect time; public is the default anyway."""
+        self.assertIsNone(database.connection_options("public"))
+        self.assertEqual(database.connection_options("test_x"), '-c search_path="test_x"')
+
     def test_claude_session_columns_are_nullable(self):
         with database.database() as db:
             columns = {(row["table_name"], row["column_name"]): row["is_nullable"] for row in db.execute(

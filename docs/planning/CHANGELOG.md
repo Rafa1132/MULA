@@ -2,6 +2,19 @@
 
 Dates use Asia/Jakarta. Entries before 13 November 2026 are condensed. Each entry names its author.
 
+## 2 December 2026 — The app no longer migrates; a separate step does (El Kahfi, with Claude)
+
+Request: take table building out of the app's startup, so the app can log in as a row-only user and row-level security will apply to it (Postgres lets a table's owner skip it).
+
+Changed:
+- **Two logins.** `MULA_DATABASE_URL` is the running app's login (on Neon: `mula_app`, rows only, through the `-pooler` host). New `MULA_MIGRATION_URL` is the table owner's login (on Neon: the owner, direct host), used only to migrate; empty means the same as `MULA_DATABASE_URL`, so a local database with one login works as before.
+- **Migration step** `server/scripts/migrate.py`: brings the schema to the latest revision with the owner's login and prints the revision, never a connection string. `./run.sh` (`scripts/run.py`) and `docker/api-start.sh` run it before the backend; a failure stops the start.
+- **The backend only checks.** At startup `database.ensure_current()` reads the recorded revision and refuses to start, naming the command, when the schema is empty, behind, or from the old revisions. It never changes the schema.
+- **Pooler support.** Neon's pooler refuses a `search_path` sent at connect time, so `connection_options` sends none for the default `public` schema; tests, which use their own schemas and connect directly, still send it.
+- `migrations/env.py` prefers `MULA_MIGRATION_URL` when Alembic is run by hand. `server/.env.example` and `server/README.md` ("Database") describe both logins and how `mula_app` was made.
+
+Checks: new schema tests (startup check on an empty, current and old schema; the two URLs; no search_path for `public`). Full backend suite: 714 tests, 713 pass; `claude_code` `test_a_turn_nobody_reads_is_cleaned_up` fails about 2 runs in 5 even alone (a timing race in that test, in code this change doesn't touch). On Neon: the migration step ran as the owner (already at `0001_baseline`), and a backend started on port 8001 passed its startup check as `mula_app` through the pooler.
+
 ## 1 December 2026 — Database migrations squashed into one baseline (El Kahfi, with Claude)
 
 Request: the database starts fresh (the data so far was test data, and it moves to a managed PostgreSQL), so squash the 16 Alembic revisions into one.

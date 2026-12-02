@@ -19,9 +19,13 @@ HERMES_HOME = os.getenv("HERMES_HOME", "").strip()
 # The runtime's command-line launcher, which the Board feature runs for `hermes kanban`. Empty means
 # the install's own path, <repo>/.runtime/hermes-source/.hermes/bin/hermes (also /app/... in Docker).
 MULA_HERMES_BIN = os.getenv("MULA_HERMES_BIN", "").strip()
-# The application database (accounts, sessions, chat history, agent settings, forecast runs,
-# tool tickets, agent requests). Empty means the backend refuses to start; see common/database.py.
+# The application database (accounts, projects, chats, keys). The running app's login: in
+# production a row-only login such as mula_app, possibly through a pooler. Empty means the backend
+# refuses to start; see common/database.py.
 MULA_DATABASE_URL = os.getenv("MULA_DATABASE_URL", "").strip()
+# The table owner's login, used only by the migration step (server/scripts/migrate.py). Empty
+# means the same login as MULA_DATABASE_URL (a local database with one login).
+MULA_MIGRATION_URL = os.getenv("MULA_MIGRATION_URL", "").strip()
 # Schema inside that database; tests and rehearsals use one of their own.
 MULA_DATABASE_SCHEMA = os.getenv("MULA_DATABASE_SCHEMA", "public").strip() or "public"
 # Where per-account files live (the memory stores under workspaces/). Not the database.

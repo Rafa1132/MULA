@@ -211,7 +211,20 @@ Accounts and visible history live in the PostgreSQL database; back it up with `p
 
 ## Database
 
-The application database is PostgreSQL (`src/common/database.py`): accounts, login sessions, workspaces and projects with their members, and per project the chat history, agent settings, map positions, forecast runs, tool tickets and agent requests. `MULA_DATABASE_URL` in `server/.env.hermes` names it. The backend runs the Alembic migrations in `migrations/` at startup and refuses to start without the URL or with an unreachable server. Each account's memory store stays a SQLite file under `.runtime/workspaces/` (see `docs/memory-and-sqlite.md`); `MULA_DATA_DIR` moves that folder.
+The application database is PostgreSQL (`src/common/database.py`): accounts, login sessions, workspaces and projects with their members, and per project the chat history, agent settings, map positions, forecast runs, tool tickets and agent requests. `MULA_DATABASE_URL` in `server/.env.hermes` names it. Each account's memory store stays a SQLite file under `.runtime/workspaces/` (see `docs/memory-and-sqlite.md`); `MULA_DATA_DIR` moves that folder.
+
+Two logins, two jobs:
+
+| Setting | Login | Used by | May |
+|---|---|---|---|
+| `MULA_MIGRATION_URL` | the table owner (Neon: `MulaDB_owner`, direct host) | the **migration step**, `server/.venv/bin/python server/scripts/migrate.py` | create and change tables (runs the Alembic revisions in `migrations/`) |
+| `MULA_DATABASE_URL` | the app (Neon: `mula_app`, `-pooler` host) | the running backend | read and write rows only |
+
+The migration step runs first: `./run.sh` runs it before the server, and `docker/api-start.sh` before the backend in the container. The backend never changes the schema. At startup it only checks that the schema is at the latest revision and refuses to start otherwise, with the command to run. Because the app's login owns no table, row-level security will apply to it (Postgres lets a table's owner skip it). Leave `MULA_MIGRATION_URL` empty for a local database with one login: the step then uses `MULA_DATABASE_URL`.
+
+The `mula_app` login was made once on Neon with the owner login: `CREATE ROLE mula_app LOGIN PASSWORD '…'`, `GRANT CONNECT` on the database, `USAGE` on schema `public`, `SELECT, INSERT, UPDATE, DELETE` on all tables, `USAGE, SELECT` on all sequences, and the same two as `ALTER DEFAULT PRIVILEGES IN SCHEMA public` so tables from later revisions are covered.
+
+Neon's pooler refuses a `search_path` sent at connect time, so the backend sends one only for a schema other than `public` (tests, which connect directly).
 
 Two ways to run PostgreSQL locally:
 
@@ -235,7 +248,7 @@ docker compose down && docker volume rm mula_mula-postgres && docker compose up 
 
 For the test database, `dropdb mula_test && createdb mula_test` (or the same through `docker exec mula-postgres`).
 
-Schema changes are new revisions under `migrations/versions/`, applied by the backend at the next start, or by hand with `server/.venv/bin/alembic -c server/alembic.ini upgrade head` (it needs `MULA_DATABASE_URL` in the environment).
+Schema changes are new revisions under `migrations/versions/`, applied by the migration step (`server/scripts/migrate.py`, run by `./run.sh` and the Docker start script), or by hand with `server/.venv/bin/alembic -c server/alembic.ini upgrade head` (it needs `MULA_MIGRATION_URL`, or `MULA_DATABASE_URL`, in the environment).
 
 ## Project profiles and memory
 

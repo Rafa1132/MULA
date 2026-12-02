@@ -43,13 +43,15 @@ async def lifespan(app: FastAPI):
     leaking = profiles.profiles_with_runtime_memory()
     if leaking:
         raise RuntimeError(f"{len(leaking)} account profile(s) have the runtime's memory on. Run server/scripts/provision_profiles.py --apply.")
-    # The schema is owned by the migrations; bring it up to date before serving anything.
+    # The schema is owned by the migration step (server/scripts/migrate.py), which runs with the
+    # table owner's login before the app starts. The app's own login may only read and write rows,
+    # so here it only checks that the schema is current and refuses to serve otherwise.
     try:
-        database.migrate()
-    except (database.DatabaseNotConfigured, database.SchemaFromOldMigrations) as error:
+        database.ensure_current()
+    except (database.DatabaseNotConfigured, database.SchemaFromOldMigrations, database.SchemaNotCurrent) as error:
         raise RuntimeError(str(error)) from error
     except Exception as error:
-        raise RuntimeError(f"The application database is not reachable or could not be migrated: {type(error).__name__}. Check MULA_DATABASE_URL and that PostgreSQL is running.") from error
+        raise RuntimeError(f"The application database is not reachable: {type(error).__name__}. Check MULA_DATABASE_URL and that PostgreSQL is running.") from error
     # A mounted app's own lifespan does not run, so start the agent tools here.
     async with tool_gateway.running(), workspace_mcp_gateway.running():
         try:

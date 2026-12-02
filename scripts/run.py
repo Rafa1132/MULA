@@ -91,6 +91,16 @@ def ensure_database(url, timeout=60):
     raise RuntimeError("The compose PostgreSQL did not become ready. See `docker compose logs postgres`.")
 
 
+def migrate_database():
+    """The migration step, before the server: the server only checks the schema and refuses to
+    start when it is behind. Uses MULA_MIGRATION_URL (or MULA_DATABASE_URL) from the env file."""
+    print("Migrating Database…", flush=True)
+    result = subprocess.run([str(ROOT / "server/.venv/bin/python"), str(ROOT / "server/scripts/migrate.py")],
+                            cwd=ROOT / "server")
+    if result.returncode != 0:
+        raise RuntimeError("The migration step failed; see the message above.")
+
+
 def stop_children(children):
     for name, process in reversed(children):
         if process.poll() is None:
@@ -165,6 +175,7 @@ def main():
                 launch("Ollama", ["ollama", "serve"], ROOT,
                        lambda: responds("http://127.0.0.1:11434/api/tags"), stack, children)
             ensure_database(settings.get("MULA_DATABASE_URL", ""))
+            migrate_database()
             # The server starts before Hermes: Hermes connects to the server's agent tools
             # (/mcp) once at startup and stops trying after three failed attempts, which would
             # leave every agent without its tools (remember, forecasts, ask_agent) until Hermes
