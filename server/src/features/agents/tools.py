@@ -119,16 +119,18 @@ BoardCard = Annotated[str, Field(max_length=40, description="The card id from bo
 
 
 def tool_board_line(card: dict) -> str:
-    agent = card["agent"] or "no agent"
-    return f"{card['id']} [{card['column']}] {card['title']} ({agent})"
+    assignee = "nobody"
+    if card["assignee"] is not None:
+        assignee = card["assignee"]["name"]
+    return f"{card['id']} [{card['column']}] {card['title']} (for {assignee})"
 
 
-@server.tool(description="List the cards on this project's Board, grouped as todo, working, needs_you and done, with each card's id and agent.",
+@server.tool(description="List the cards on this project's Board, in the columns todo, in_progress, review and done, with each card's id and who is supposed to work on it.",
              annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 async def board_list(ticket: Ticket) -> str:
     try:
         caller = service.resolve_ticket(ticket, "board_list")
-        result = await board.board(board.project_for_tools(caller["project_id"]))
+        result = board.board(board.project_for_tools(caller["project_id"]))
     except EXPECTED as error:
         raise tool_failure(error) from error
     if not result["cards"]:
@@ -136,20 +138,20 @@ async def board_list(ticket: Ticket) -> str:
     return "\n".join(tool_board_line(card) for card in result["cards"])
 
 
-@server.tool(description="Add a card to this project's Board when the owner asks for a task to be tracked. It waits in To do: nothing runs until the owner presses Start on the Board page. Assign it to one of the project's agents by id, or leave it unassigned.",
+@server.tool(description="Add a card to this project's Board in To do when the owner asks for a task to be tracked. Say who is supposed to work on it: one of the project's agents by id, a teammate by username, or nobody. The Board only tracks work; adding a card starts nothing.",
              annotations=ToolAnnotations(destructive_hint=False, open_world_hint=False))
 async def board_add_card(ticket: Ticket,
                          title: Annotated[str, Field(min_length=1, max_length=200, description="A short title for the task.")],
                          notes: Annotated[str, Field(max_length=4000, description="What needs doing and any details the owner gave.")] = "",
-                         agent: Annotated[str | None, Field(max_length=40, description="The id of the agent that should do it, or null.")] = None) -> str:
+                         assignee: Annotated[str | None, Field(max_length=40, description="An agent id or a teammate's username, or null for nobody.")] = None) -> str:
     try:
         caller = service.resolve_ticket(ticket, "board_add_card")
-        card = await board.create(board.project_for_tools(caller["project_id"]), title.strip(), notes.strip(), agent,
-                                  CATALOG[caller["agent_id"]]["name"])
+        project = board.project_for_tools(caller["project_id"])
+        card = board.create(project, title.strip(), notes.strip(), board.assignee_from_text(project, assignee),
+                            CATALOG[caller["agent_id"]]["name"])
     except EXPECTED as error:
         raise tool_failure(error) from error
-    return (f"Added card {card['id']} “{card['title']}” to To do. It does not run until the owner presses Start "
-            "on the Board page; tell them so.")
+    return f"Added card {card['id']} “{card['title']}” to To do on the Board."
 
 
 @server.tool(description="Add a comment to a card on this project's Board, for example a note the owner wants recorded.",
@@ -158,7 +160,7 @@ async def board_comment(ticket: Ticket, card: BoardCard,
                         text: Annotated[str, Field(min_length=1, max_length=2000, description="The comment.")]) -> str:
     try:
         caller = service.resolve_ticket(ticket, "board_comment")
-        await board.comment(board.project_for_tools(caller["project_id"]), card, CATALOG[caller["agent_id"]]["name"], text.strip())
+        board.comment(board.project_for_tools(caller["project_id"]), card, CATALOG[caller["agent_id"]]["name"], text.strip())
     except EXPECTED as error:
         raise tool_failure(error) from error
     return f"Commented on {card}."

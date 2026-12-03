@@ -1,250 +1,262 @@
-"""The project's Board: the Mula runtime's kanban, one board per project.
+"""The project's Board: a plain kanban stored in Mula's own database, one board per project.
 
-Rule that everything here keeps: **a card only runs when someone presses Start.** The runtime runs
-any `ready` card on its next dispatcher tick and promotes a card without parents to `ready` on its
-own, so every card is created `blocked` (the one state the dispatcher never releases) and Start is
-the runtime's `unblock`. Agents may add and comment on cards from chat (see agents/tools.py), never
-start, finish or archive them.
+Cards sit in one of four columns (`status`): todo, in_progress, review, done. Each card tracks who is
+supposed to work on it: a teammate or one of the project's agents, or nobody yet. That is tracking
+only: moving or assigning a card never starts any work. Every change is recorded in the card's
+history (`board_activity`), next to its comments.
 
-Columns the page shows, from the runtime's status:
-- todo: parked and never started (`blocked` with no `started_at`), or sent back before it began;
-- working: `ready` (waiting for the dispatcher, shown as "Starting") or `running`;
-- needs_you: `blocked` after a run (the agent asked for help) or `review`;
-- done: `done`. Archived cards are hidden.
+Every function takes the `project` from `workspaces.access.current_project` (or
+`project_for_tools`), so the caller is already a member, and every query names that project, so a
+card id from another project is simply "not found".
 """
+
+from datetime import datetime
+import re
+import secrets
 
 from fastapi import HTTPException
 
-from ...common import brains, profiles
-from ..auth import accounts
 from ...common.agent_catalog import CATALOG
-from ..operator import runtime as operator_runtime
-from ..team import service as team
-from . import runtime
+from ...common.database import database
 
-COLUMNS = ("todo", "working", "needs_you", "done")
-# The runtime writes this author on comments it adds itself, such as a block reason.
-RUNTIME_AUTHORS = {"default", "user", "system", ""}
+COLUMNS = ("todo", "in_progress", "review", "done")
+COLUMN_LABELS = {"todo": "To do", "in_progress": "In progress", "review": "Review", "done": "Done"}
+# Card ids look like t_3f9c0a1b2d4e5f60. Checked before any query.
+CARD_ID = re.compile(r"t_[0-9a-f]{8,32}")
+# Bounds so one project can't grow without limit; far above what a person tracks by hand.
+MAX_OPEN_CARDS = 1000
+MAX_ACTIVITY = 500
 
-
-def column_for(task: dict) -> str | None:
-    """The page column for a runtime task, or None for one that is hidden (archived)."""
-    status = task.get("status")
-    if status == "archived":
-        return None
-    if status == "done":
-        return "done"
-    if status in ("ready", "running"):
-        return "working"
-    if status == "review":
-        return "needs_you"
-    if status == "blocked":
-        if task.get("started_at"):
-            return "needs_you"
-        return "todo"
-    # todo, triage and scheduled shouldn't happen on a Mula board; none of them runs on its own.
-    return "todo"
-
-
-def agent_profiles(project_id: str) -> dict[str, str]:
-    """Runtime profile name -> agent id, for the project's agents."""
-    return {profiles.profile_name(project_id, agent_id): agent_id for agent_id in CATALOG}
-
-
-# Agents a card can be given. Template agents (today only Customer Service, which talks to customers
-# on a channel) aren't Board workers.
+# Agents a card can be assigned to. Template agents (today only Customer Service, which talks to
+# customers on a channel) aren't Board workers.
 BOARD_AGENTS = [agent_id for agent_id, agent in CATALOG.items() if not agent["template"]]
 
+CARD_FIELDS = """c.id, c.title, c.notes, c.status, c.assignee_account_id, c.assignee_agent, c.created_by,
+                 c.created_at, c.updated_at, c.started_at, c.completed_at,
+                 a.username AS assignee_username, pm.account_id IS NOT NULL AS assignee_is_member"""
+CARD_JOINS = """LEFT JOIN accounts a ON a.id = c.assignee_account_id
+                LEFT JOIN project_members pm ON pm.project_id = c.project_id AND pm.account_id = c.assignee_account_id"""
 
-def require_agent(agent_id: str | None) -> str | None:
-    if agent_id is None:
+
+def require_card_id(card_id: str) -> str:
+    if not isinstance(card_id, str) or not CARD_ID.fullmatch(card_id):
+        raise HTTPException(404, "That card isn't on this board.")
+    return card_id
+
+
+def require_column(status: str) -> str:
+    if status not in COLUMNS:
+        raise HTTPException(422, "Choose To do, In progress, Review or Done.")
+    return status
+
+
+def seconds(moment: datetime | None) -> float | None:
+    """Times go to the page as Unix seconds, like the rest of the Board's API always did."""
+    if moment is None:
         return None
-    if agent_id not in BOARD_AGENTS:
-        raise HTTPException(422, "Choose one of the project's agents, or none.")
-    return agent_id
+    return moment.timestamp()
 
 
-def author_name(author: str, project_id: str) -> str:
-    agent_id = agent_profiles(project_id).get(author)
-    if agent_id is not None:
-        return CATALOG[agent_id]["name"]
-    if author in RUNTIME_AUTHORS:
-        return "Board"
-    return author
+def public_assignee(row: dict) -> dict | None:
+    """Who the card is for. `current` is false for a teammate who has since left the project: the
+    card still says who it was given to, and the page shows that they left."""
+    if row["assignee_agent"] is not None:
+        agent_id = row["assignee_agent"]
+        name = agent_id
+        if agent_id in CATALOG:
+            name = CATALOG[agent_id]["name"]
+        return {"kind": "agent", "id": agent_id, "name": name, "current": agent_id in BOARD_AGENTS}
+    if row["assignee_account_id"] is not None:
+        return {"kind": "member", "id": row["assignee_account_id"], "name": row["assignee_username"] or "a former teammate",
+                "current": bool(row["assignee_is_member"])}
+    return None
 
 
-def public_card(task: dict, project_id: str) -> dict:
-    agent_id = agent_profiles(project_id).get(task.get("assignee") or "")
-    agent_name = None
-    if agent_id is not None:
-        agent_name = CATALOG[agent_id]["name"]
+def public_card(row: dict) -> dict:
     return {
-        "id": task["id"],
-        "title": task.get("title") or "",
-        "notes": task.get("body") or "",
-        "column": column_for(task),
-        "status": task.get("status"),
-        "agent": agent_id,
-        "agent_name": agent_name,
-        "created_by": task.get("created_by") or "",
-        "created_at": task.get("created_at"),
-        "started_at": task.get("started_at"),
-        "completed_at": task.get("completed_at"),
-        "result": task.get("result") or "",
-        "last_error": task.get("last_failure_error") or "",
+        "id": row["id"],
+        "title": row["title"],
+        "notes": row["notes"],
+        "column": row["status"],
+        "assignee": public_assignee(row),
+        "created_by": row["created_by"],
+        "created_at": seconds(row["created_at"]),
+        "updated_at": seconds(row["updated_at"]),
+        "started_at": seconds(row["started_at"]),
+        "completed_at": seconds(row["completed_at"]),
     }
 
 
-def failure(error: runtime.KanbanError) -> HTTPException:
-    if error.missing:
-        return HTTPException(404, "That card isn't on this board.")
-    return HTTPException(409, "The Board couldn't make that change. Refresh and try again.")
+def assignee_options(db, project_id: str) -> list[dict]:
+    """Everyone a card can be given to: the project's people (owner first), then its agents."""
+    rows = db.execute("""SELECT pm.account_id, a.username FROM project_members pm JOIN accounts a ON a.id = pm.account_id
+                         WHERE pm.project_id = %s
+                         ORDER BY CASE pm.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, a.username""",
+                      (project_id,)).fetchall()
+    people = [{"kind": "member", "id": row["account_id"], "name": row["username"]} for row in rows]
+    agents = [{"kind": "agent", "id": agent_id, "name": CATALOG[agent_id]["name"]}
+              for agent_id in sorted(BOARD_AGENTS, key=lambda agent_id: CATALOG[agent_id]["order"])]
+    return people + agents
 
 
-async def call(project: dict, args: list[str], stdin: str | None = None, as_json: bool = False):
-    await runtime.ensure_board(project["id"], project.get("display_name") or project.get("name") or "")
-    try:
-        return await runtime.on_board(project["id"], args, stdin, as_json)
-    except runtime.KanbanError as error:
-        raise failure(error) from error
-
-
-def project_for_tools(project_id: str) -> dict:
-    """The project a tool ticket names, in the shape the routes' current_project gives."""
-    with accounts.database() as db:
-        row = db.execute("SELECT id, name FROM projects WHERE id = %s AND archived_at IS NULL", (project_id,)).fetchone()
+def resolve_assignee(db, project_id: str, assignee: dict | None) -> tuple[str | None, str | None, str]:
+    """(account id, agent id, display name) for a chosen assignee, or a 422 when it isn't one of
+    this project's people or agents. `None` means nobody."""
+    if assignee is None:
+        return None, None, "nobody"
+    if assignee["kind"] == "agent":
+        if assignee["id"] not in BOARD_AGENTS:
+            raise HTTPException(422, "Choose one of the project's teammates or agents, or nobody.")
+        return None, assignee["id"], CATALOG[assignee["id"]]["name"]
+    row = db.execute("""SELECT a.username FROM project_members pm JOIN accounts a ON a.id = pm.account_id
+                        WHERE pm.project_id = %s AND pm.account_id = %s""", (project_id, assignee["id"])).fetchone()
     if row is None:
-        raise HTTPException(404, "This project was not found.")
-    return {"id": str(row["id"]), "name": row["name"] or "", "display_name": row["name"] or ""}
+        raise HTTPException(422, "Choose one of the project's teammates or agents, or nobody.")
+    return assignee["id"], None, row["username"]
 
 
-def agents_for_picker() -> list[dict]:
-    return [{"id": agent_id, "name": CATALOG[agent_id]["name"]} for agent_id in sorted(BOARD_AGENTS, key=lambda agent_id: CATALOG[agent_id]["order"])]
+def record(db, card_id: str, kind: str, author: str, body: str = "") -> None:
+    db.execute("INSERT INTO board_activity (card_id, kind, author, body) VALUES (%s, %s, %s, %s)", (card_id, kind, author, body))
 
 
-async def board(project: dict) -> dict:
-    tasks = await call(project, ["list", "--json"], as_json=True)
-    if not isinstance(tasks, list):
-        raise HTTPException(502, "The Board's runtime gave an unreadable answer.")
-    cards = []
-    for task in tasks:
-        if isinstance(task, dict) and column_for(task) is not None:
-            cards.append(public_card(task, project["id"]))
-    # Newest first within a column; the page groups them.
-    cards.sort(key=lambda card: card["created_at"] or 0, reverse=True)
-    return {"columns": list(COLUMNS), "cards": cards, "agents": agents_for_picker()}
-
-
-async def details(project: dict, card_id: str) -> dict:
-    """One card with its comments and runs."""
-    runtime.require_card_id(card_id)
-    shown = await call(project, ["show", card_id, "--json"], as_json=True)
-    if not isinstance(shown, dict) or not isinstance(shown.get("task"), dict):
-        raise HTTPException(502, "The Board's runtime gave an unreadable answer.")
-    card = public_card(shown["task"], project["id"])
-    if card["column"] is None:
+def locked_card(db, project: dict, card_id: str) -> dict:
+    """The card's row, locked for this transaction so two changes at once apply one after the other."""
+    require_card_id(card_id)
+    row = db.execute("""SELECT id, status, assignee_account_id, assignee_agent FROM board_cards
+                        WHERE id = %s AND project_id = %s AND archived_at IS NULL FOR UPDATE""",
+                     (card_id, project["id"])).fetchone()
+    if row is None:
         raise HTTPException(404, "That card isn't on this board.")
-    card["comments"] = [
-        {"author": author_name(comment.get("author") or "", project["id"]), "body": comment.get("body") or "", "created_at": comment.get("created_at")}
-        for comment in shown.get("comments") or [] if isinstance(comment, dict)
-    ]
-    card["runs"] = [
-        {"status": run.get("status"), "outcome": run.get("outcome"), "summary": run.get("summary") or "", "error": run.get("error") or "",
-         "started_at": run.get("started_at"), "ended_at": run.get("ended_at")}
-        for run in shown.get("runs") or [] if isinstance(run, dict)
-    ]
-    card["latest_summary"] = shown.get("latest_summary") or ""
+    return row
+
+
+def board(project: dict) -> dict:
+    """Every open card, newest first (the page groups them into columns), and who cards can go to."""
+    with database() as db:
+        rows = db.execute(f"""SELECT {CARD_FIELDS} FROM board_cards c {CARD_JOINS}
+                              WHERE c.project_id = %s AND c.archived_at IS NULL
+                              ORDER BY c.created_at DESC, c.id""", (project["id"],)).fetchall()
+        options = assignee_options(db, project["id"])
+    return {"columns": list(COLUMNS), "cards": [public_card(row) for row in rows], "assignees": options,
+            "you": project["account_id"]}
+
+
+def details(project: dict, card_id: str) -> dict:
+    """One card with its comments and its history (who created, moved, assigned or edited it)."""
+    require_card_id(card_id)
+    with database() as db:
+        row = db.execute(f"""SELECT {CARD_FIELDS} FROM board_cards c {CARD_JOINS}
+                             WHERE c.id = %s AND c.project_id = %s AND c.archived_at IS NULL""",
+                         (card_id, project["id"])).fetchone()
+        if row is None:
+            raise HTTPException(404, "That card isn't on this board.")
+        activity = db.execute("SELECT kind, author, body, created_at FROM board_activity WHERE card_id = %s ORDER BY id",
+                              (card_id,)).fetchall()
+    card = public_card(row)
+    card["comments"] = [{"author": entry["author"], "body": entry["body"], "created_at": seconds(entry["created_at"])}
+                        for entry in activity if entry["kind"] == "comment"]
+    card["history"] = [{"kind": entry["kind"], "author": entry["author"], "body": entry["body"], "created_at": seconds(entry["created_at"])}
+                       for entry in activity if entry["kind"] != "comment"]
     return card
 
 
-async def create(project: dict, title: str, notes: str, agent_id: str | None, created_by: str) -> dict:
-    """A new card, always parked in To do: created `blocked`, so nothing runs until Start."""
-    require_agent(agent_id)
-    args = ["create", "--initial-status", "blocked", "--created-by", created_by, "--body-file", "-", "--json"]
-    if agent_id is not None:
-        args += ["--assignee", profiles.profile_name(project["id"], agent_id)]
-    # `--` ends the options, so a title that starts with "-" is still a title.
-    args += ["--", title]
-    task = await call(project, args, stdin=notes, as_json=True)
-    if not isinstance(task, dict) or "id" not in task:
-        raise HTTPException(502, "The Board's runtime gave an unreadable answer.")
-    return public_card(task, project["id"])
+def create(project: dict, title: str, notes: str, assignee: dict | None, created_by: str, status: str = "todo") -> dict:
+    """A new card in the chosen column (To do by default), for the chosen person or agent."""
+    require_column(status)
+    card_id = "t_" + secrets.token_hex(8)
+    with database() as db:
+        open_cards = db.execute("SELECT count(*) AS n FROM board_cards WHERE project_id = %s AND archived_at IS NULL",
+                                (project["id"],)).fetchone()["n"]
+        if open_cards >= MAX_OPEN_CARDS:
+            raise HTTPException(409, f"The Board holds at most {MAX_OPEN_CARDS} cards. Archive finished ones first.")
+        account_id, agent_id, assignee_name = resolve_assignee(db, project["id"], assignee)
+        db.execute("""INSERT INTO board_cards (id, project_id, title, notes, status, assignee_account_id, assignee_agent, created_by,
+                                               started_at, completed_at)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
+                              CASE WHEN %s IN ('in_progress', 'review', 'done') THEN now() END,
+                              CASE WHEN %s = 'done' THEN now() END)""",
+                   (card_id, project["id"], title, notes, status, account_id, agent_id, created_by, status, status))
+        body = f"Created in {COLUMN_LABELS[status]}"
+        if assignee is not None:
+            body += f" for {assignee_name}"
+        record(db, card_id, "created", created_by, body + ".")
+    return details(project, card_id)
 
 
-async def update(project: dict, card_id: str, title: str | None, notes: str | None, agent_id: str | None, change_agent: bool) -> dict:
-    card = await details(project, card_id)
-    if card["status"] == "running":
-        raise HTTPException(409, "The agent is working on this card. Wait until it finishes.")
-    edit = ["edit", card_id]
-    if title is not None:
-        edit.append(f"--title={title}")
-    if notes is not None:
-        edit.append(f"--body={notes}")
-    if len(edit) > 2:
-        await call(project, edit)
-    if change_agent:
-        require_agent(agent_id)
-        profile = "none"
-        if agent_id is not None:
-            profile = profiles.profile_name(project["id"], agent_id)
-        await call(project, ["assign", card_id, profile])
-    return await details(project, card_id)
+def update(project: dict, card_id: str, author: str, title: str | None = None, notes: str | None = None,
+           status: str | None = None, assignee: dict | None = None, change_assignee: bool = False) -> dict:
+    """Change any of a card's title, notes, column or assignee; each change goes into its history."""
+    if status is not None:
+        require_column(status)
+    with database() as db:
+        current = locked_card(db, project, card_id)
+        edited = []
+        if title is not None:
+            db.execute("UPDATE board_cards SET title = %s WHERE id = %s", (title, card_id))
+            edited.append("title")
+        if notes is not None:
+            db.execute("UPDATE board_cards SET notes = %s WHERE id = %s", (notes, card_id))
+            edited.append("notes")
+        if edited:
+            record(db, card_id, "edited", author, "Edited the " + " and ".join(edited) + ".")
+        if status is not None and status != current["status"]:
+            # started_at is the first time work began; completed_at only holds while the card is Done.
+            db.execute("""UPDATE board_cards SET status = %s,
+                              started_at = COALESCE(started_at, CASE WHEN %s IN ('in_progress', 'review', 'done') THEN now() END),
+                              completed_at = CASE WHEN %s = 'done' THEN now() END
+                          WHERE id = %s""", (status, status, status, card_id))
+            record(db, card_id, "moved", author, f"Moved from {COLUMN_LABELS[current['status']]} to {COLUMN_LABELS[status]}.")
+        if change_assignee:
+            account_id, agent_id, assignee_name = resolve_assignee(db, project["id"], assignee)
+            if (account_id, agent_id) != (current["assignee_account_id"], current["assignee_agent"]):
+                db.execute("UPDATE board_cards SET assignee_account_id = %s, assignee_agent = %s WHERE id = %s",
+                           (account_id, agent_id, card_id))
+                body = f"Assigned to {assignee_name}."
+                if assignee is None:
+                    body = "Unassigned."
+                record(db, card_id, "assigned", author, body)
+        db.execute("UPDATE board_cards SET updated_at = now() WHERE id = %s", (card_id,))
+    return details(project, card_id)
 
 
-async def start(project: dict, card_id: str) -> dict:
-    """Start (or continue) a card: the only way a card begins to run.
-
-    The worker runs as the card's agent with that agent's brain: chat sends the brain with every
-    turn, but a board worker would otherwise use the profile's default (local Qwen), so the brain
-    is copied onto the card first. The same checks as a chat turn apply: the brain must be set up,
-    and the agent's profile must exist and be served by the runtime."""
-    card = await details(project, card_id)
-    if card["column"] not in ("todo", "needs_you"):
-        raise HTTPException(409, "Only a card in To do or Needs you can be started.")
-    agent_id = card["agent"]
-    if agent_id is None:
-        raise HTTPException(409, "Choose an agent for this card first.")
-    config = team.settings(project["id"], agent_id)
-    brain_id = config["brain"]
-    try:
-        await operator_runtime.require_model(brains.alias_for(brain_id))
-        operator_runtime.account_base_url(project["id"], None, agent_id, config["runtime_toolsets"])
-    except operator_runtime.HermesError as error:
-        raise HTTPException(error.status_code, str(error)) from error
-    brain = brains.BRAINS[brain_id or brains.DEFAULT_BRAIN]
-    if "runtime_model" in brain:
-        await call(project, ["set-model", card_id, brain["runtime_model"], "--provider", brain["provider"]])
-    else:
-        await call(project, ["set-model", card_id, "none"])
-    await call(project, ["unblock", card_id])
-    return await details(project, card_id)
+def comment(project: dict, card_id: str, author: str, text: str) -> dict:
+    with database() as db:
+        locked_card(db, project, card_id)
+        count = db.execute("SELECT count(*) AS n FROM board_activity WHERE card_id = %s", (card_id,)).fetchone()["n"]
+        if count >= MAX_ACTIVITY:
+            raise HTTPException(409, "This card's thread is full. Start a new card to continue.")
+        record(db, card_id, "comment", author, text)
+        db.execute("UPDATE board_cards SET updated_at = now() WHERE id = %s", (card_id,))
+    return details(project, card_id)
 
 
-async def send_back(project: dict, card_id: str) -> dict:
-    """Undo a Start that the dispatcher hasn't picked up yet: back to To do."""
-    card = await details(project, card_id)
-    if card["status"] != "ready":
-        raise HTTPException(409, "Only a card that is still starting can be sent back.")
-    await call(project, ["block", card_id])
-    return await details(project, card_id)
+def archive(project: dict, card_id: str) -> None:
+    """Hide the card from the Board. It stays in the database with its history."""
+    with database() as db:
+        locked_card(db, project, card_id)
+        db.execute("UPDATE board_cards SET archived_at = now(), updated_at = now() WHERE id = %s", (card_id,))
 
 
-async def finish(project: dict, card_id: str, finished_by: str) -> dict:
-    card = await details(project, card_id)
-    if card["column"] not in ("todo", "needs_you"):
-        raise HTTPException(409, "A card can be marked done from To do or Needs you.")
-    await call(project, ["complete", card_id, "--summary", f"Marked done by {finished_by}."])
-    return await details(project, card_id)
+def project_for_tools(project_id: str) -> dict:
+    """The project a tool ticket names, in the shape the routes' current_project gives. Tools act
+    as the agent, not as a person, so there is no account."""
+    with database() as db:
+        row = db.execute("SELECT id, name FROM projects WHERE id = %s AND archived_at IS NULL", (project_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "This project was not found.")
+    return {"id": str(row["id"]), "name": row["name"] or "", "display_name": row["name"] or "", "account_id": None}
 
 
-async def comment(project: dict, card_id: str, author: str, text: str) -> dict:
-    runtime.require_card_id(card_id)
-    await call(project, ["comment", card_id, "--author", author, "--", text])
-    return await details(project, card_id)
-
-
-async def archive(project: dict, card_id: str) -> None:
-    card = await details(project, card_id)
-    if card["column"] == "working":
-        raise HTTPException(409, "A card can't be archived while it is working.")
-    await call(project, ["archive", card_id])
+def assignee_from_text(project: dict, text: str | None) -> dict | None:
+    """What a chat tool names as the assignee: an agent id, a teammate's username, or nothing."""
+    if text is None or not text.strip():
+        return None
+    name = text.strip().lower()
+    if name in BOARD_AGENTS:
+        return {"kind": "agent", "id": name}
+    with database() as db:
+        row = db.execute("""SELECT pm.account_id FROM project_members pm JOIN accounts a ON a.id = pm.account_id
+                            WHERE pm.project_id = %s AND a.username = %s""", (project["id"], name)).fetchone()
+    if row is None:
+        raise HTTPException(422, "Assign the card to one of the project's agents (by id) or teammates (by username), or nobody.")
+    return {"kind": "member", "id": row["account_id"]}

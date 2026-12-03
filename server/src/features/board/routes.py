@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -5,6 +7,8 @@ from ..workspaces.access import current_project
 from . import service
 
 router = APIRouter(prefix="/api/board")
+
+Column = Literal["todo", "in_progress", "review", "done"]
 
 
 def readable(value: str, label: str) -> str:
@@ -14,11 +18,25 @@ def readable(value: str, label: str) -> str:
     return value
 
 
+def readable_notes(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("Notes need readable text.")
+    return value.strip()
+
+
+class Assignee(BaseModel):
+    """Who a card is for: a teammate (their account id) or one of the project's agents (its id)."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["member", "agent"]
+    id: str = Field(min_length=1, max_length=64)
+
+
 class NewCard(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     title: str = Field(min_length=1, max_length=200)
     notes: str = Field(default="", max_length=4000)
-    agent: str | None = Field(default=None, max_length=40)
+    assignee: Assignee | None = None
+    column: Column = "todo"
 
     @field_validator("title")
     @classmethod
@@ -28,17 +46,16 @@ class NewCard(BaseModel):
     @field_validator("notes")
     @classmethod
     def notes_text(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("Notes need readable text.")
-        return value.strip()
+        return readable_notes(value)
 
 
 class CardChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     notes: str | None = Field(default=None, max_length=4000)
-    # Present (even as null) only when the agent should change; null means "no agent".
-    agent: str | None = Field(default=None, max_length=40)
+    column: Column | None = None
+    # Present (even as null) only when the assignee should change; null means nobody.
+    assignee: Assignee | None = None
 
     @field_validator("title")
     @classmethod
@@ -52,9 +69,7 @@ class CardChange(BaseModel):
     def notes_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        if "\x00" in value:
-            raise ValueError("Notes need readable text.")
-        return value.strip()
+        return readable_notes(value)
 
 
 class NewComment(BaseModel):
@@ -67,48 +82,40 @@ class NewComment(BaseModel):
         return readable(value, "A comment")
 
 
+def assignee_dict(assignee: Assignee | None) -> dict | None:
+    if assignee is None:
+        return None
+    return assignee.model_dump()
+
+
 @router.get("")
-async def board(project: dict = Depends(current_project)):
-    return await service.board(project)
+def board(project: dict = Depends(current_project)):
+    return service.board(project)
 
 
 @router.post("/cards", status_code=201)
-async def create_card(request: NewCard, project: dict = Depends(current_project)):
-    return await service.create(project, request.title, request.notes, request.agent, project["username"])
+def create_card(request: NewCard, project: dict = Depends(current_project)):
+    return service.create(project, request.title, request.notes, assignee_dict(request.assignee), project["username"], request.column)
 
 
 @router.get("/cards/{card_id}")
-async def card(card_id: str, project: dict = Depends(current_project)):
-    return await service.details(project, card_id)
+def card(card_id: str, project: dict = Depends(current_project)):
+    return service.details(project, card_id)
 
 
 @router.patch("/cards/{card_id}")
-async def change_card(card_id: str, request: CardChange, project: dict = Depends(current_project)):
-    change_agent = "agent" in request.model_fields_set
-    return await service.update(project, card_id, request.title, request.notes, request.agent, change_agent)
-
-
-@router.post("/cards/{card_id}/start")
-async def start_card(card_id: str, project: dict = Depends(current_project)):
-    return await service.start(project, card_id)
-
-
-@router.post("/cards/{card_id}/back")
-async def send_back(card_id: str, project: dict = Depends(current_project)):
-    return await service.send_back(project, card_id)
-
-
-@router.post("/cards/{card_id}/done")
-async def finish_card(card_id: str, project: dict = Depends(current_project)):
-    return await service.finish(project, card_id, project["username"])
+def change_card(card_id: str, request: CardChange, project: dict = Depends(current_project)):
+    change_assignee = "assignee" in request.model_fields_set
+    return service.update(project, card_id, project["username"], title=request.title, notes=request.notes,
+                          status=request.column, assignee=assignee_dict(request.assignee), change_assignee=change_assignee)
 
 
 @router.post("/cards/{card_id}/comments")
-async def add_comment(card_id: str, request: NewComment, project: dict = Depends(current_project)):
-    return await service.comment(project, card_id, project["username"], request.text)
+def add_comment(card_id: str, request: NewComment, project: dict = Depends(current_project)):
+    return service.comment(project, card_id, project["username"], request.text)
 
 
 @router.post("/cards/{card_id}/archive", status_code=204)
-async def archive_card(card_id: str, project: dict = Depends(current_project)):
-    await service.archive(project, card_id)
+def archive_card(card_id: str, project: dict = Depends(current_project)):
+    service.archive(project, card_id)
     return Response(status_code=204)

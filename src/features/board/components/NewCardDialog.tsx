@@ -2,25 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { BoardAgent, CardDraft } from "../types";
+import type { AssigneeOption, CardDraft } from "../types";
+import AssigneeSelect from "./AssigneeSelect";
 
 export const TITLE_MAX = 200;
 export const NOTES_MAX = 4000;
 
 type Props = {
-  agents: BoardAgent[];
+  assignees: AssigneeOption[];
   onSubmit: (draft: CardDraft) => Promise<void>;
   onClosed: () => void;
 };
 
-/** Adds a card to To do. Nothing runs here: the card waits until someone presses Start on it. */
-export default function NewCardDialog({ agents, onSubmit, onClosed }: Props) {
+/** Adds a card to To do, for whoever should work on it. Nothing runs; the Board only tracks work. */
+export default function NewCardDialog({ assignees, onSubmit, onClosed }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
-  let firstAgent = "";
-  if (agents.length > 0) firstAgent = agents[0].id;
-  const [agent, setAgent] = useState(firstAgent);
+  const [assignee, setAssignee] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -41,7 +40,7 @@ export default function NewCardDialog({ agents, onSubmit, onClosed }: Props) {
     setBusy(true);
     setError("");
     try {
-      await onSubmit({ title, notes, agent: agent || null });
+      await onSubmit({ title, notes, assignee });
       dialog.current?.close();
     } catch (failure) {
       setError((failure as Error).message);
@@ -58,19 +57,14 @@ export default function NewCardDialog({ agents, onSubmit, onClosed }: Props) {
         <h2 id="board-new-title">New card</h2>
         <button type="button" className="icon-button" aria-label="Close" onClick={requestClose}><span aria-hidden="true">×</span></button>
       </header>
-      <p className="board-hint">The card waits in To do. Its agent only works on it after you press Start.</p>
+      <p className="board-hint">The card starts in To do. Move it along the Board as the work progresses.</p>
       <label className="board-field">Title
         <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={TITLE_MAX} required autoFocus />
       </label>
       <label className="board-field">Notes <span className="board-optional">optional</span>
         <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={NOTES_MAX} rows={5} />
       </label>
-      <label className="board-field">Agent
-        <select value={agent} onChange={(event) => setAgent(event.target.value)}>
-          {agents.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-          <option value="">No agent yet</option>
-        </select>
-      </label>
+      <AssigneeSelect options={assignees} value={assignee} onChange={setAssignee} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="board-form-actions">
         <button type="button" className="text-button" onClick={requestClose} disabled={busy}>Cancel</button>

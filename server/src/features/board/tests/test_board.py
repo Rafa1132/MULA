@@ -1,47 +1,36 @@
+"""The Board as Mula's own kanban: cards in PostgreSQL, four columns, and who each card is for.
+No runtime, command line or model is involved anywhere."""
+
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from src.main import app  # first: the app import settles the features' import order
-from src.common import profiles
 from src.features.agents import service as agents
 from src.features.agents import tools
-from src.features.board import runtime, service
-from src.features.operator.runtime import HermesError
 from tests.support.account_fixture import AccountFixture
-
-from .fake_kanban import FakeKanban
 
 
 class BoardFixture(AccountFixture):
-    """The account fixture with the runtime's kanban replaced by FakeKanban, and Start's runtime
-    checks (brain set up, profile served) stubbed, so no test reaches a runtime or a model."""
-
-    def setUp(self):
-        super().setUp()
-        self.kanban = FakeKanban()
-        for target, value in (("src.features.board.runtime.run", self.kanban.run),
-                              ("src.features.board.runtime._known_boards", set())):
-            patcher = patch(target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.require_model = AsyncMock()
-        self.serve_profile = unittest.mock.Mock()
-        for target, value in (("src.features.board.service.operator_runtime.require_model", self.require_model),
-                              ("src.features.board.service.operator_runtime.account_base_url", self.serve_profile)):
-            patcher = patch(target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def card_creation(self):
-        """The arguments and standard input of the first card `create` (not the board's)."""
-        return next((args, stdin) for args, stdin in self.kanban.calls if args[0] == "--board" and args[2] == "create")
-
-    def add(self, title="Restock rice", agent="operator", notes="Five sacks"):
-        response = self.client.post("/api/board/cards", json={"title": title, "notes": notes, "agent": agent})
+    def add(self, title="Restock rice", notes="Five sacks", assignee=None, **extra):
+        body = {"title": title, "notes": notes, "assignee": assignee, **extra}
+        response = self.client.post("/api/board/cards", json=body)
         self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def add_teammate(self, username="ana"):
+        """A second account, added to this project as an editor. Returns its account id."""
+        other = TestClient(app)
+        response = other.post("/api/auth/signup", json={"username": username, "password": "long-password-123"})
+        self.assertEqual(response.status_code, 201, response.text)
+        added = self.client.post("/api/project/members", json={"username": username, "role": "editor"})
+        self.assertEqual(added.status_code, 201, added.text)
+        return response.json()["id"], other
+
+    def card(self, card_id):
+        response = self.client.get(f"/api/board/cards/{card_id}")
+        self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
 
@@ -51,150 +40,136 @@ class BoardTests(BoardFixture, unittest.TestCase):
         client = TestClient(app, cookies=self.client.cookies)
         self.assertEqual(client.get("/api/board").status_code, 400)
 
-    def test_new_cards_are_parked_and_never_run_on_their_own(self):
-        card = self.add()
-        self.assertEqual(card["column"], "todo")
-        self.assertEqual(card["agent"], "operator")
-        self.assertEqual(card["agent_name"], "Operator")
-        create, stdin = self.card_creation()
-        self.assertIn("--initial-status", create)
-        self.assertEqual(create[create.index("--initial-status") + 1], "blocked")
-        self.assertEqual(create[create.index("--assignee") + 1], profiles.profile_name(self.project["id"], "operator"))
-        self.assertEqual(stdin, "Five sacks")
-        self.assertEqual(create[-2:], ["--", "Restock rice"])
-        # The project's own board, made on first use and never switched to.
-        self.assertIn(["boards", "create", runtime.board_slug(self.project["id"]), "--name", "Test business"],
-                      [args for args, _ in self.kanban.calls])
-        self.assertFalse(any("--switch" in args for args, _ in self.kanban.calls))
+    def test_an_empty_board_lists_its_columns_and_who_cards_can_go_to(self):
         board = self.client.get("/api/board").json()
-        self.assertEqual([c["column"] for c in board["cards"]], ["todo"])
-        self.assertEqual(board["columns"], ["todo", "working", "needs_you", "done"])
-        self.assertEqual([a["id"] for a in board["agents"]], ["operator", "forecasting"])
+        self.assertEqual(board["columns"], ["todo", "in_progress", "review", "done"])
+        self.assertEqual(board["cards"], [])
+        self.assertEqual(board["you"], self.account["id"])
+        self.assertEqual(board["assignees"], [
+            {"kind": "member", "id": self.account["id"], "name": "owner"},
+            {"kind": "agent", "id": "operator", "name": "Operator"},
+            {"kind": "agent", "id": "forecasting", "name": "Forecasting"},
+        ])
 
-    def test_titles_that_look_like_options_stay_titles(self):
-        card = self.add(title="--help me count stock", notes="")
-        self.assertEqual(card["title"], "--help me count stock")
+    def test_new_cards_go_to_todo_and_record_who_made_them(self):
+        card = self.add()
+        self.assertTrue(card["id"].startswith("t_"))
+        self.assertEqual((card["column"], card["assignee"], card["created_by"]), ("todo", None, "owner"))
+        self.assertIsNone(card["started_at"])
+        self.assertEqual(card["history"][0]["body"], "Created in To do.")
+        self.assertEqual([c["id"] for c in self.client.get("/api/board").json()["cards"]], [card["id"]])
 
-    def test_forecasting_cards_run_as_the_forecasting_profile(self):
-        self.add(agent="forecasting")
-        create, _ = self.card_creation()
-        self.assertEqual(create[create.index("--assignee") + 1], profiles.profile_name(self.project["id"], "forecasting"))
+    def test_a_card_tracks_which_teammate_or_agent_should_work_on_it(self):
+        ana, _ = self.add_teammate()
+        card = self.add(assignee={"kind": "member", "id": ana})
+        self.assertEqual(card["assignee"], {"kind": "member", "id": ana, "name": "ana", "current": True})
+        self.assertEqual(card["history"][0]["body"], "Created in To do for ana.")
+        moved = self.client.patch(f"/api/board/cards/{card['id']}", json={"assignee": {"kind": "agent", "id": "forecasting"}}).json()
+        self.assertEqual(moved["assignee"], {"kind": "agent", "id": "forecasting", "name": "Forecasting", "current": True})
+        cleared = self.client.patch(f"/api/board/cards/{card['id']}", json={"assignee": None}).json()
+        self.assertIsNone(cleared["assignee"])
+        self.assertEqual([entry["body"] for entry in cleared["history"]],
+                         ["Created in To do for ana.", "Assigned to Forecasting.", "Unassigned."])
+
+    def test_only_this_projects_people_and_agents_can_be_assigned(self):
+        stranger = TestClient(app).post("/api/auth/signup", json={"username": "stranger", "password": "long-password-123"}).json()
+        for assignee in ({"kind": "member", "id": stranger["id"]}, {"kind": "agent", "id": "customer_service"},
+                         {"kind": "agent", "id": "inventory"}):
+            with self.subTest(assignee=assignee):
+                response = self.client.post("/api/board/cards", json={"title": "Card", "assignee": assignee})
+                self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.client.get("/api/board").json()["cards"], [])
+
+    def test_a_teammate_who_leaves_stays_named_on_their_cards(self):
+        ana, _ = self.add_teammate()
+        card = self.add(assignee={"kind": "member", "id": ana})
+        self.assertEqual(self.client.delete(f"/api/project/members/{ana}").status_code, 204)
+        self.assertEqual(self.card(card["id"])["assignee"], {"kind": "member", "id": ana, "name": "ana", "current": False})
+        names = [option["name"] for option in self.client.get("/api/board").json()["assignees"]]
+        self.assertNotIn("ana", names)
+
+    def test_moving_between_columns_keeps_start_and_done_times_honest(self):
+        card = self.add()
+        working = self.client.patch(f"/api/board/cards/{card['id']}", json={"column": "in_progress"}).json()
+        self.assertEqual(working["column"], "in_progress")
+        started = working["started_at"]
+        self.assertIsNotNone(started)
+        done = self.client.patch(f"/api/board/cards/{card['id']}", json={"column": "done"}).json()
+        self.assertIsNotNone(done["completed_at"])
+        self.assertEqual(done["started_at"], started)
+        reopened = self.client.patch(f"/api/board/cards/{card['id']}", json={"column": "review"}).json()
+        self.assertIsNone(reopened["completed_at"])
+        self.assertEqual(reopened["started_at"], started)
+        self.assertEqual([entry["body"] for entry in reopened["history"][1:]],
+                         ["Moved from To do to In progress.", "Moved from In progress to Done.", "Moved from Done to Review."])
+
+    def test_a_card_can_be_added_straight_into_another_column(self):
+        card = self.add(column="done")
+        self.assertEqual(card["column"], "done")
+        self.assertIsNotNone(card["started_at"])
+        self.assertIsNotNone(card["completed_at"])
+
+    def test_unknown_columns_are_refused(self):
+        card = self.add()
+        self.assertEqual(self.client.patch(f"/api/board/cards/{card['id']}", json={"column": "working"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/board/cards", json={"title": "x", "column": "needs_you"}).status_code, 422)
+
+    def test_teammates_share_the_board(self):
+        ana, other = self.add_teammate()
+        other.headers["X-Mula-Project"] = self.project["id"]
+        card = self.add()
+        moved = other.patch(f"/api/board/cards/{card['id']}", json={"column": "in_progress", "assignee": {"kind": "member", "id": ana}})
+        self.assertEqual(moved.status_code, 200, moved.text)
+        self.assertEqual([entry["author"] for entry in moved.json()["history"]], ["owner", "ana", "ana"])
 
     def test_another_project_never_sees_or_reaches_this_board(self):
         card = self.add()
-        other = TestClient(app, cookies=self.client.cookies)
-        self.open_new_project(other, "Second shop")
-        self.assertEqual(other.get("/api/board").json()["cards"], [])
-        self.assertEqual(other.get(f"/api/board/cards/{card['id']}").status_code, 404)
-        self.assertEqual(other.post(f"/api/board/cards/{card['id']}/start").status_code, 404)
-        stranger = TestClient(app)
-        self.switch_to_new_account("stranger", stranger)
-        stranger.headers["X-Mula-Project"] = self.project["id"]
-        self.assertEqual(stranger.get("/api/board").status_code, 404)
+        client = TestClient(app)
+        self.switch_to_new_account("other", client)
+        self.assertEqual(client.get("/api/board").json()["cards"], [])
+        self.assertEqual(client.get(f"/api/board/cards/{card['id']}").status_code, 404)
+        self.assertEqual(client.patch(f"/api/board/cards/{card['id']}", json={"column": "done"}).status_code, 404)
+        self.assertEqual(client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "hi"}).status_code, 404)
+        self.assertEqual(client.post(f"/api/board/cards/{card['id']}/archive").status_code, 404)
+        self.assertEqual(self.card(card["id"])["column"], "todo")
 
-    def test_invalid_card_ids_never_reach_the_runtime(self):
-        before = len(self.kanban.calls)
-        for card_id in ["t_xyz", "x_ae9b8693", "t_ae9b8693;ls", "..%2Fetc"]:
+    def test_invalid_card_ids_are_not_found(self):
+        for card_id in ("x_ae9b8693", "t_AE9B8693", "t_1"):
             with self.subTest(card_id=card_id):
-                self.assertIn(self.client.get(f"/api/board/cards/{card_id}").status_code, (404,))
-        self.assertEqual(len(self.kanban.calls), before)
+                self.assertEqual(self.client.get(f"/api/board/cards/{card_id}").status_code, 404)
 
     def test_validation_never_echoes_card_text(self):
-        for payload in [{}, {"title": "   "}, {"title": "a" * 201}, {"title": "x", "notes": "n" * 4001},
-                        {"title": "x", "agent": "inventory"}, {"title": "x", "extra": 1}, {"title": 5}]:
-            with self.subTest(payload=str(payload)[:40]):
-                response = self.client.post("/api/board/cards", json=payload)
-                self.assertEqual(response.status_code, 422)
-                self.assertNotIn("nnnn", response.text)
+        response = self.client.post("/api/board/cards", json={"title": "secret supplier price " + "x" * 300})
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("secret supplier", response.text)
 
-    def test_start_without_an_agent_is_refused(self):
-        card = self.add(agent=None)
-        self.assertIsNone(card["agent"])
-        response = self.client.post(f"/api/board/cards/{card['id']}/start")
-        self.assertEqual(response.status_code, 409)
-        self.assertNotIn(["unblock", card["id"]], self.kanban.commands())
-
-    def test_start_runs_the_card_with_the_agents_local_brain(self):
-        card = self.add()
-        response = self.client.post(f"/api/board/cards/{card['id']}/start")
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["column"], "working")
-        commands = self.kanban.commands()
-        # The brain is copied onto the card before it is released, never after.
-        self.assertLess(commands.index(["set-model", card["id"], "none"]), commands.index(["unblock", card["id"]]))
-        self.serve_profile.assert_called_once_with(self.project["id"], None, "operator", [])
-        self.require_model.assert_awaited_once()
-
-    def test_start_copies_a_cloud_brain_onto_the_card(self):
-        card = self.add()
-        settings = {"brain": "qwen-openrouter", "runtime_toolsets": ["web"]}
-        with patch("src.features.board.service.team.settings", return_value=settings):
-            self.assertEqual(self.client.post(f"/api/board/cards/{card['id']}/start").status_code, 200)
-        self.assertIn(["set-model", card["id"], "qwen/qwen3.8-27b", "--provider", "openrouter"], self.kanban.commands())
-        self.serve_profile.assert_called_once_with(self.project["id"], None, "operator", ["web"])
-
-    def test_start_is_refused_when_the_brain_is_not_set_up(self):
-        card = self.add()
-        self.require_model.side_effect = HermesError("The brain chosen in My agents is not set up on the Mula runtime.", 409)
-        response = self.client.post(f"/api/board/cards/{card['id']}/start")
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("not set up", response.json()["detail"])
-        self.assertNotIn(["unblock", card["id"]], self.kanban.commands())
-
-    def test_a_working_card_cannot_be_started_finished_or_archived(self):
-        card = self.add()
-        self.client.post(f"/api/board/cards/{card['id']}/start")
-        for action in ("start", "done", "archive"):
-            with self.subTest(action=action):
-                self.assertEqual(self.client.post(f"/api/board/cards/{card['id']}/{action}").status_code, 409)
-
-    def test_send_back_undoes_a_start_that_has_not_been_picked_up(self):
-        card = self.add()
-        self.assertEqual(self.client.post(f"/api/board/cards/{card['id']}/back").status_code, 409)
-        self.client.post(f"/api/board/cards/{card['id']}/start")
-        response = self.client.post(f"/api/board/cards/{card['id']}/back")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["column"], "todo")
-
-    def test_a_card_the_agent_blocked_needs_the_owner(self):
-        card = self.add()
-        task = self.kanban.boards[runtime.board_slug(self.project["id"])][card["id"]]
-        task.update(status="blocked", started_at=1_800_000_100)
-        task["comments"].append({"author": "default", "body": "BLOCKED: Which supplier?", "created_at": 2})
-        details = self.client.get(f"/api/board/cards/{card['id']}").json()
-        self.assertEqual(details["column"], "needs_you")
-        self.assertEqual(details["comments"][-1]["author"], "Board")
-        # Continue is Start again.
-        self.assertEqual(self.client.post(f"/api/board/cards/{card['id']}/start").status_code, 200)
-
-    def test_done_comments_edit_and_archive(self):
+    def test_comments_edits_and_archive(self):
         card = self.add()
         response = self.client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "-1 sack; $(not a shell)"})
-        self.assertEqual(response.json()["comments"][-1], {"author": "owner", "body": "-1 sack; $(not a shell)", "created_at": 1})
-        changed = self.client.patch(f"/api/board/cards/{card['id']}", json={"title": "Restock rice now", "agent": None}).json()
-        self.assertEqual((changed["title"], changed["agent"]), ("Restock rice now", None))
-        kept = self.client.patch(f"/api/board/cards/{card['id']}", json={"notes": "Ten sacks"}).json()
-        self.assertEqual((kept["notes"], kept["agent"]), ("Ten sacks", None))
-        done = self.client.post(f"/api/board/cards/{card['id']}/done").json()
-        self.assertEqual(done["column"], "done")
+        self.assertEqual([(c["author"], c["body"]) for c in response.json()["comments"]], [("owner", "-1 sack; $(not a shell)")])
+        changed = self.client.patch(f"/api/board/cards/{card['id']}", json={"title": "Restock rice now", "notes": "Ten sacks"}).json()
+        self.assertEqual((changed["title"], changed["notes"]), ("Restock rice now", "Ten sacks"))
+        self.assertEqual(changed["history"][-1]["body"], "Edited the title and notes.")
         self.assertEqual(self.client.post(f"/api/board/cards/{card['id']}/archive").status_code, 204)
         self.assertEqual(self.client.get("/api/board").json()["cards"], [])
         self.assertEqual(self.client.get(f"/api/board/cards/{card['id']}").status_code, 404)
 
 
 class BoardToolTests(BoardFixture, unittest.TestCase):
-    def test_operator_adds_parked_cards_and_comments_from_chat(self):
+    def test_operator_adds_cards_for_an_agent_or_teammate_and_comments(self):
+        self.add_teammate()
         ticket = agents.issue_ticket(self.project["id"], "operator")
         reply = asyncio.run(tools.board_add_card(ticket, "Order packaging", "200 boxes", "forecasting"))
-        self.assertIn("presses Start", reply)
-        card = self.client.get("/api/board").json()["cards"][0]
-        self.assertEqual((card["column"], card["agent"], card["created_by"]), ("todo", "forecasting", "Operator"))
-        self.assertIn(card["id"], asyncio.run(tools.board_list(ticket)))
-        asyncio.run(tools.board_comment(ticket, card["id"], "Supplier confirmed."))
-        comments = self.client.get(f"/api/board/cards/{card['id']}").json()["comments"]
-        self.assertEqual(comments[-1]["author"], "Operator")
-        # No tool can release a card.
-        self.assertNotIn("unblock", [command[0] for command in self.kanban.commands()])
+        self.assertIn("To do", reply)
+        asyncio.run(tools.board_add_card(ticket, "Call the supplier", "", "Ana"))
+        cards = {card["title"]: card for card in self.client.get("/api/board").json()["cards"]}
+        self.assertEqual(cards["Order packaging"]["assignee"]["id"], "forecasting")
+        self.assertEqual(cards["Call the supplier"]["assignee"]["name"], "ana")
+        self.assertEqual(cards["Order packaging"]["created_by"], "Operator")
+        listed = asyncio.run(tools.board_list(ticket))
+        self.assertIn("[todo] Order packaging (for Forecasting)", listed)
+        asyncio.run(tools.board_comment(ticket, cards["Order packaging"]["id"], "Supplier confirmed."))
+        self.assertEqual(self.card(cards["Order packaging"]["id"])["comments"][-1]["author"], "Operator")
 
     def test_forecasting_may_read_and_comment_but_not_add(self):
         ticket = agents.issue_ticket(self.project["id"], "forecasting")
@@ -202,23 +177,14 @@ class BoardToolTests(BoardFixture, unittest.TestCase):
         with self.assertRaises(tools.ToolError):
             asyncio.run(tools.board_add_card(ticket, "Sneaky card"))
 
-    def test_tools_refuse_unknown_tickets_and_bad_agents(self):
+    def test_tools_refuse_unknown_tickets_and_assignees(self):
         with self.assertRaises(tools.ToolError):
             asyncio.run(tools.board_list("not-a-ticket"))
         ticket = agents.issue_ticket(self.project["id"], "operator")
-        with self.assertRaises(tools.ToolError):
-            asyncio.run(tools.board_add_card(ticket, "Card", "", "inventory"))
-
-
-class ColumnTests(unittest.TestCase):
-    def test_runtime_statuses_map_to_columns(self):
-        cases = [({"status": "blocked", "started_at": None}, "todo"), ({"status": "blocked", "started_at": 5}, "needs_you"),
-                 ({"status": "ready"}, "working"), ({"status": "running"}, "working"), ({"status": "review"}, "needs_you"),
-                 ({"status": "done"}, "done"), ({"status": "archived"}, None), ({"status": "triage"}, "todo"),
-                 ({"status": "todo"}, "todo"), ({"status": "scheduled"}, "todo")]
-        for task, column in cases:
-            with self.subTest(task=task):
-                self.assertEqual(service.column_for(task), column)
+        for assignee in ("inventory", "nobody-here"):
+            with self.subTest(assignee=assignee), self.assertRaises(tools.ToolError):
+                asyncio.run(tools.board_add_card(ticket, "Card", "", assignee))
+        self.assertEqual(self.client.get("/api/board").json()["cards"], [])
 
 
 if __name__ == "__main__":

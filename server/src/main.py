@@ -105,7 +105,7 @@ async def validation_error(request: Request, error: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": "Check the submitted settings, map layout or forecast inputs. Use a CSV up to 50 KB, valid columns and a horizon of 1–90 periods. Map positions must be numbers from 0 to 1."})
     if request.url.path.startswith("/api/board"):
         # Card text stays out of the answer, like chat messages.
-        return JSONResponse(status_code=422, content={"detail": "Use a card title of 1–200 characters, notes up to 4,000, a comment of 1–2,000, and one of the project's agents or none."})
+        return JSONResponse(status_code=422, content={"detail": "Use a card title of 1–200 characters, notes up to 4,000, a comment of 1–2,000, a column of To do, In progress, Review or Done, and one of the project's teammates or agents, or nobody."})
     if request.url.path.startswith("/api/claude"):
         return JSONResponse(status_code=422, content={"detail": "Give a folder's full path (or none for the private folder), or allow or deny."})
     if request.url.path.startswith(("/api/workspaces", "/api/inventory", "/api/icm")):
@@ -143,7 +143,7 @@ def health() -> dict[str, str]:
 @app.get("/ready")
 async def ready() -> dict[str, str]:
     # Chat is what readiness gates. In claude-code mode that is the CLI being installed and logged
-    # in; Hermes then matters only to what still runs on it (the Board, Forecasting, Customer Service).
+    # in; Hermes then matters only to what still runs on it (Forecasting, Customer Service).
     runtime = config.MULA_CHAT_RUNTIME
     try:
         if runtime == "claude-code":

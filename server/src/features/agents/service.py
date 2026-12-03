@@ -130,9 +130,9 @@ def tool_context(agent_id, token, config, via_client=False):
         else:
             lines.append("Handoff is switched off. Do not call handoff_create; when you can't answer, say you will pass the question to the team.")
     if "board_add_card" in AGENT_TOOLS[agent_id]:
-        lines.append("The project's Board tracks tasks. Use board_add_card when the owner asks you to track or hand off a task; it waits in To do and only runs when the owner presses Start on the Board page, so say that. Use board_list to see cards and board_comment to add notes. You cannot start, finish or archive cards.")
+        lines.append("The project's Board tracks tasks and who is supposed to work on each one. Use board_add_card when the owner asks you to track or hand off a task, naming an agent id or a teammate's username when they say who should do it; the card waits in To do and nothing runs on its own. Use board_list to see cards and board_comment to add notes. You cannot move, reassign or archive cards.")
     elif "board_list" in AGENT_TOOLS[agent_id]:
-        lines.append("Use board_list to see the project's Board and board_comment to add a note to a card. You cannot add, start or finish cards.")
+        lines.append("Use board_list to see the project's Board and board_comment to add a note to a card. You cannot add, move or archive cards.")
     return "\n".join(lines)
 
 

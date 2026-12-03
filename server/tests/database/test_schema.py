@@ -15,11 +15,11 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
             version = db.execute("SELECT version_num FROM alembic_version").fetchall()
             tables = {row["table_name"] for row in db.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (self.schema,))}
-        self.assertEqual([row["version_num"] for row in version], ["0016_linked_agents"])
+        self.assertEqual([row["version_num"] for row in version], ["0017_board"])
         self.assertTrue({"accounts", "sessions", "messages", "login_failures", "agent_settings", "agent_map_positions",
                          "forecast_runs", "agent_tickets", "agent_requests", "workspaces", "workspace_members",
                          "projects", "project_members", "onboarding", "orchestrator_messages",
-                         "assistant_tickets", "project_proposals", "agent_links", "client_keys", "chats"} <= tables)
+                         "assistant_tickets", "project_proposals", "agent_links", "client_keys", "chats", "board_cards", "board_activity"} <= tables)
 
     def test_saved_delegations_become_links(self):
         """0005 copies each project's Operator delegation into its link to Forecasting."""

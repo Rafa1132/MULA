@@ -1,50 +1,53 @@
-# Board (the runtime's kanban)
+# Board (Mula's own kanban)
 
-Each project has a Board, a kanban of cards for its agents, stored by the Mula runtime (`hermes kanban`)
-in a board named `mula-<project id hex>`. `runtime.py` is the only code that runs the command line; it
-always names that board, never uses a shell, and passes card text after `--` or on standard input.
+Each project has a Board: a plain kanban stored in Mula's PostgreSQL database (migration
+`0017_board`). It doesn't use the Mula runtime (Hermes) at all. Until 2026-12-03 the Board was the
+runtime's `hermes kanban`; that version had no cards worth keeping, so nothing was copied over.
 
-## The rule: nothing runs without a Start
+## The rule: the Board only tracks work
 
-- Every card is created `blocked` (`--initial-status blocked`). The runtime promotes and dispatches any
-  other card on its own, even a `todo` one, the next time the board is listed; a blocked card stays put.
-- **Start** (and **Continue** on a card that needs the owner) copies the agent's brain from My agents onto
-  the card (`set-model`, or `none` for the local brain), checks the brain is set up and the agent's
-  runtime profile is served, then `unblock`s it. The gateway's dispatcher picks it up within about 15 s.
-- `kanban.auto_decompose` and `kanban.review_dispatch` are off in `server/hermes/config.yaml`; both would
-  otherwise start model work with no click. At most 2 cards work at once, 1 per agent.
-- Existing installs: `server/.venv/bin/python server/scripts/enable_kanban.py --apply`, then restart the runtime.
+Each card says **who is supposed to work on it**: one of the project's people (owner, editors,
+members) or one of its agents (Operator, Forecasting), or nobody yet. That's tracking only. Moving,
+assigning or commenting never starts an agent or any other work. An agent loop that works on cards
+may come later; it would be a separate feature that reads this Board.
+
+## Tables
+
+| Table | What |
+|---|---|
+| `board_cards` | One row per card: `project_id`, title, notes, `status` (the column), the assignee (`assignee_account_id` *or* `assignee_agent`, never both), `created_by`, and `created_at`, `updated_at`, `started_at` (first time it left To do), `completed_at` (only while Done) and `archived_at`. |
+| `board_activity` | Each card's comments and history (`created`, `moved`, `assigned`, `edited`), oldest first. At most 500 per card. |
+
+A project holds at most 1,000 open (not archived) cards. Archiving hides a card and keeps its row. A
+teammate who leaves the project stays named on their cards (`current: false`), and the page shows
+that they left. They can't be given new cards.
 
 ## Columns
 
-| Runtime status | Column |
-|---|---|
-| `blocked`, never started | To do |
-| `ready` (Started, not picked up: shown as "Starting"), `running` | Working |
-| `blocked` after a run (the agent asked something), `review` | Needs you |
-| `done` | Done |
-| `archived` | hidden |
+`todo` (To do) → `in_progress` (In progress) → `review` (Review) → `done` (Done). A card can move to
+any column. It can also be created straight into one (`column` on create).
 
 ## API (`routes.py`, every route scoped to the `X-Mula-Project` project)
 
-`GET /api/board`, `POST /api/board/cards`, `GET`/`PATCH /api/board/cards/{id}`, and `POST` on
-`…/{id}/start`, `/back` (undo a Start not yet picked up), `/done`, `/comments`, `/archive`.
+| Method | Path | Body | Does |
+|---|---|---|---|
+| GET | `/api/board` | | `{columns, cards, assignees, you}`. `assignees` are the people, then the agents, a card can be for. `you` is the caller's account id, for "Assigned to me". |
+| POST | `/api/board/cards` | `{title, notes?, assignee?: {kind: "member"\|"agent", id} \| null, column?}` | A new card, in To do by default. |
+| GET | `/api/board/cards/{id}` | | The card with `comments` and `history`. |
+| PATCH | `/api/board/cards/{id}` | any of `{title, notes, column, assignee}` | `assignee: null` clears it. Leaving `assignee` out keeps it. |
+| POST | `/api/board/cards/{id}/comments` | `{text}` | |
+| POST | `/api/board/cards/{id}/archive` | | 204 |
+
+Every project member may use the Board. Card ids are `t_` + 16 hex characters. A card from another
+project answers 404, the same as one that doesn't exist.
 
 ## From chat
 
-Mula's own MCP tools in `features/agents/tools.py`, not the runtime's `kanban_*` tools (those could name
-any board and create cards that run at once): `board_list` and `board_comment` for both agents, and
-`board_add_card` for the Operator. Cards added from chat are parked like any other; no tool starts,
-finishes or archives a card.
-
-## Limits
-
-A card's worker runs as the agent's runtime profile with only the runtime's kanban tools for that card:
-it can reason, comment, finish or ask (block). It has no Mula tools, terminal or files, and it doesn't
-get the agent's custom instructions from My agents.
+Mula's own MCP tools in `features/agents/tools.py`: `board_list` and `board_comment` for both agents,
+and `board_add_card` for the Operator. `board_add_card` takes the assignee as an agent id or a
+teammate's username. No tool moves, reassigns or archives a card.
 
 ## Tests
 
-`tests/test_board.py` (API and tools against `tests/fake_kanban.py`) and `tests/test_kanban_cli.py`
-(real processes: an echo stand-in, and the real command line with a throwaway `HERMES_KANBAN_HOME` when
-the runtime is installed; no gateway runs and no model is called).
+`tests/test_board.py`: the API against a throwaway PostgreSQL schema (`tests/support`), plus the chat
+tools. No runtime or model is involved.

@@ -2,45 +2,44 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { BoardAgent, Card, CardDetails } from "../types";
-import { addComment, archiveCard, changeCard, loadCard, markDone, sendBack, startCard } from "../services/board";
-import { actionsFor, COLUMN_LABELS, formatTime, statusLine } from "../services/columns";
+import type { AssigneeOption, Card, CardDetails } from "../types";
+import { addComment, archiveCard, changeCard, loadCard, moveCard } from "../services/board";
+import { assigneeKey, assigneeLabel, COLUMN_LABELS, formatTime, moveTargets } from "../services/columns";
+import AssigneeSelect from "./AssigneeSelect";
 import { NOTES_MAX, TITLE_MAX } from "./NewCardDialog";
 
 const COMMENT_MAX = 2000;
 
 type Props = {
   card: Card;
-  agents: BoardAgent[];
+  assignees: AssigneeOption[];
   // Called after any change, so the board reloads; `null` when the card was archived.
   onChanged: (card: CardDetails | null, message: string) => void;
   onClosed: () => void;
 };
 
-/** One card's side panel: its notes, the agent's latest result, the comment thread, and its actions. */
-export default function CardPanel({ card, agents, onChanged, onClosed }: Props) {
+/** One card's side panel: its notes, who it is for, where it can move, comments and history. */
+export default function CardPanel({ card, assignees, onChanged, onClosed }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [details, setDetails] = useState<CardDetails | null>(null);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(card.title);
   const [notes, setNotes] = useState(card.notes);
-  let initialAgent = "";
-  if (card.agent !== null) initialAgent = card.agent;
-  const [agent, setAgent] = useState(initialAgent);
+  const [assignee, setAssignee] = useState(assigneeKey(card.assignee));
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => { dialog.current?.showModal(); }, []);
 
-  // Reload when the board's copy of the card changes (polling while it works).
+  // Reload when the board's copy of the card changes (a teammate moved or edited it).
   useEffect(() => {
     const controller = new AbortController();
     loadCard(card.id, controller.signal).then(setDetails).catch((failure: Error) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
     return () => controller.abort();
-  }, [card.id, card.status, card.column]);
+  }, [card.id, card.updated_at]);
 
   async function act(run: () => Promise<CardDetails | null>, message: string) {
     setBusy(true);
@@ -66,11 +65,18 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
     act(async () => { await archiveCard(card.id); return null; }, "Card archived.");
   }
 
+  function startEditing(shown: Card) {
+    setTitle(shown.title);
+    setNotes(shown.notes);
+    setAssignee(assigneeKey(shown.assignee));
+    setEditing(true);
+  }
+
   function save(event: FormEvent) {
     event.preventDefault();
     if (!title.trim()) { setError("Give the card a title."); return; }
     act(async () => {
-      const changed = await changeCard(card.id, { title, notes, agent: agent || null });
+      const changed = await changeCard(card.id, { title, notes, assignee });
       setEditing(false);
       return changed;
     }, "Card saved.");
@@ -88,11 +94,6 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
 
   let shown: Card = card;
   if (details !== null) shown = details;
-  const actions = actionsFor(shown);
-  let latestRun = null;
-  if (details !== null && details.runs.length > 0) latestRun = details.runs[details.runs.length - 1];
-  let summary = shown.result;
-  if (details !== null && details.latest_summary) summary = details.latest_summary;
 
   return <dialog ref={dialog} className="board-dialog board-panel" aria-labelledby="board-card-title" onClose={onClosed}
     onClick={(event) => { if (event.target === dialog.current) dialog.current?.close(); }}>
@@ -101,7 +102,7 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
         <div>
           <p className="board-panel-column">{COLUMN_LABELS[shown.column]}</p>
           <h2 id="board-card-title">{shown.title}</h2>
-          <p className="board-hint">{statusLine(shown)}</p>
+          <p className="board-hint">For: {assigneeLabel(shown.assignee)} · added by {shown.created_by}</p>
         </div>
         <button type="button" className="icon-button" aria-label="Close" onClick={() => dialog.current?.close()}><span aria-hidden="true">×</span></button>
       </header>
@@ -110,22 +111,14 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
 
       {!editing && <>
         {shown.notes && <p className="board-notes">{shown.notes}</p>}
-        {summary && <div className="board-result"><h3>Agent&apos;s result</h3><p>{summary}</p></div>}
-        {latestRun !== null && latestRun.error && <div className="board-result" data-kind="error"><h3>Last run stopped</h3><p>{latestRun.error}</p></div>}
-        {!latestRun && shown.last_error && <div className="board-result" data-kind="error"><h3>Last run stopped</h3><p>{shown.last_error}</p></div>}
-
-        <div className="board-actions">
-          {actions.start && <button type="button" className="account-submit" disabled={busy}
-            onClick={() => act(() => startCard(card.id), "Started. The agent picks it up within about 15 seconds.")}>{actions.startLabel}</button>}
-          {actions.sendBack && <button type="button" className="text-button" disabled={busy}
-            onClick={() => act(() => sendBack(card.id), "Sent back to To do.")}>Send back</button>}
-          {actions.done && <button type="button" className="text-button" disabled={busy}
-            onClick={() => act(() => markDone(card.id), "Marked done.")}>Mark done</button>}
-          {actions.edit && <button type="button" className="text-button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>}
-          {actions.archive && <button type="button" className="text-button board-archive" disabled={busy} onClick={archive}>Archive</button>}
+        <div className="board-actions" role="group" aria-label="Move to">
+          {moveTargets(shown).map((column) => <button key={column} type="button" className="text-button" disabled={busy}
+            onClick={() => act(() => moveCard(card.id, column), `Moved to ${COLUMN_LABELS[column]}.`)}>Move to {COLUMN_LABELS[column]}</button>)}
         </div>
-        {actions.start && <p className="board-hint">{actions.startLabel} runs {shown.agent_name} with its brain from My agents; a cloud brain may use credits.</p>}
-        {!actions.start && (shown.column === "todo" || shown.column === "needs_you") && <p className="board-hint">Choose an agent (Edit) before starting this card.</p>}
+        <div className="board-actions">
+          <button type="button" className="text-button" disabled={busy} onClick={() => startEditing(shown)}>Edit</button>
+          <button type="button" className="text-button board-archive" disabled={busy} onClick={archive}>Archive</button>
+        </div>
       </>}
 
       {editing && <form className="board-form" onSubmit={save}>
@@ -135,12 +128,7 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
         <label className="board-field">Notes
           <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={NOTES_MAX} rows={5} />
         </label>
-        <label className="board-field">Agent
-          <select value={agent} onChange={(event) => setAgent(event.target.value)}>
-            {agents.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-            <option value="">No agent yet</option>
-          </select>
-        </label>
+        <AssigneeSelect options={assignees} value={assignee} onChange={setAssignee} current={shown.assignee} />
         <div className="board-form-actions">
           <button type="button" className="text-button" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
           <button type="submit" className="account-submit" disabled={busy}>Save</button>
@@ -166,6 +154,16 @@ export default function CardPanel({ card, agents, onChanged, onClosed }: Props) 
           </div>
         </form>
       </section>
+
+      {details !== null && details.history.length > 0 && <section className="board-comments" aria-labelledby="board-history-title">
+        <h3 id="board-history-title">History</h3>
+        <ol className="board-thread">
+          {details.history.map((entry, index) => <li key={index}>
+            <p className="board-comment-meta"><strong>{entry.author}</strong> <span>{formatTime(entry.created_at)}</span></p>
+            <p className="board-comment-body">{entry.body}</p>
+          </li>)}
+        </ol>
+      </section>}
     </section>
   </dialog>;
 }
