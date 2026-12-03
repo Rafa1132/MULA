@@ -23,9 +23,10 @@ from tests.support.account_fixture import AccountFixture
 class ClaudeRouteCase(AccountFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        # DatabaseFixture already points cli_service.DATA_DIR at self.data_dir.
+        runtime = patch.object(config, "MULA_CHAT_RUNTIME", "claude-code")
+        runtime.start()
+        self.addCleanup(runtime.stop)
         self.fake = install_fake_claude(self, self.data_dir)
         self.addCleanup(runner.LIVE.clear)
         commands.forget()
