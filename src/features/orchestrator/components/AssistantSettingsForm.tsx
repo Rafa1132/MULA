@@ -4,11 +4,10 @@ import type { FormEvent } from "react";
 import { fetchAssistantSettings, saveAssistantSettings } from "../services/orchestrator";
 import type { AssistantSettings } from "../services/orchestrator";
 
-/** Settings: what the owner calls their assistant, and whether it may propose new projects. */
+/** Settings: what the owner calls their assistant. */
 export default function AssistantSettingsForm() {
   const [settings, setSettings] = useState<AssistantSettings | null>(null);
   const [name, setName] = useState("");
-  const [proposeProjects, setProposeProjects] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState({ message: "", failed: false });
 
@@ -17,7 +16,6 @@ export default function AssistantSettingsForm() {
       .then((loaded) => {
         setSettings(loaded);
         if (loaded.name_given) setName(loaded.name);
-        setProposeProjects(loaded.tools.includes("project_create"));
       })
       .catch((failure) => { if (failure instanceof Error) setStatus({ message: failure.message, failed: true }); });
   }, []);
@@ -27,7 +25,7 @@ export default function AssistantSettingsForm() {
     setBusy(true);
     setStatus({ message: "", failed: false });
     try {
-      const saved = await saveAssistantSettings(name, proposeProjects);
+      const saved = await saveAssistantSettings(name);
       setSettings(saved);
       if (saved.name_given) setName(saved.name);
       else setName("");
@@ -50,10 +48,6 @@ export default function AssistantSettingsForm() {
         aria-describedby="settings-assistant-name-hint" onChange={(event) => setName(event.target.value)} disabled={busy} />
       <p id="settings-assistant-name-hint" className="about-hint">Letters, numbers and spaces. Leave it empty to use “{defaultName}”.</p>
     </div>
-    <label className="settings-check">
-      <input type="checkbox" checked={proposeProjects} onChange={(event) => setProposeProjects(event.target.checked)} disabled={busy} />
-      <span>Let your assistant propose new projects. You still confirm each one with a button.</span>
-    </label>
     <div className="assistant-actions">
       <button type="submit" className="account-submit" disabled={busy}>Save</button>
     </div>

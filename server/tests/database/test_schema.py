@@ -15,11 +15,14 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
             version = db.execute("SELECT version_num FROM alembic_version").fetchall()
             tables = {row["table_name"] for row in db.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (self.schema,))}
-        self.assertEqual([row["version_num"] for row in version], ["0017_board"])
-        self.assertTrue({"accounts", "sessions", "messages", "login_failures", "agent_settings", "agent_map_positions",
-                         "forecast_runs", "agent_tickets", "agent_requests", "workspaces", "workspace_members",
-                         "projects", "project_members", "onboarding", "orchestrator_messages",
-                         "assistant_tickets", "project_proposals", "agent_links", "client_keys", "chats", "board_cards", "board_activity"} <= tables)
+        self.assertEqual([row["version_num"] for row in version], ["0018_remove_runtime_agents"])
+        self.assertTrue({"accounts", "sessions", "messages", "login_failures", "workspaces", "workspace_members",
+                         "projects", "project_members", "onboarding", "chats", "board_cards", "board_activity",
+                         "support_conversations", "support_tickets", "knowledge_entries"} <= tables)
+        # 0018 removed the runtime agents' tables with Hermes.
+        self.assertFalse({"agent_settings", "agent_map_positions", "agent_tickets", "agent_requests", "agent_links", "client_keys",
+                          "orchestrator_messages", "assistant_tickets", "project_proposals", "support_settings", "project_agents",
+                          "forecast_runs"} & tables)
 
     def test_saved_delegations_become_links(self):
         """0005 copies each project's Operator delegation into its link to Forecasting."""
@@ -31,7 +34,8 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
                 db.execute("INSERT INTO projects (id, workspace_id, conversation_id) VALUES (%s, 'w1', %s)", (project, "c-" + project))
                 db.execute("INSERT INTO agent_settings (project_id, agent_id, prompt, data, tools, revision, delegation) VALUES (%s, 'operator', '', '', '[]'::jsonb, 1, %s)",
                            (project, delegation))
-        database.migrate()
+        # 0018 drops agent_links again, so stop at the last revision that has it.
+        database.migrate(revision="0017_board")
         with database.database() as db:
             links = db.execute("SELECT project_id, from_agent, to_agent, mode FROM agent_links ORDER BY project_id").fetchall()
             toolsets = db.execute("SELECT runtime_toolsets FROM agent_settings WHERE project_id = 'p1'").fetchone()["runtime_toolsets"]

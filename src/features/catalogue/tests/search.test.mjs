@@ -20,7 +20,7 @@ test("search matches name, description and tags, ignoring case", () => {
 
 test("every word must match, but words may match different fields", () => {
   assert.deepEqual(names(filterEntries(CATALOGUE_ENTRIES, "tokopedia sync")), ["Store app"]);
-  assert.deepEqual(names(filterEntries(CATALOGUE_ENTRIES, "forecast unpaid")), []);
+  assert.deepEqual(names(filterEntries(CATALOGUE_ENTRIES, "courier unpaid")), []);
 });
 
 test("the mock data is complete and consistent", () => {
@@ -33,7 +33,7 @@ test("the mock data is complete and consistent", () => {
     assert.ok(entry.tags.length > 0, `${entry.id} needs tags`);
   }
   const agents = names(CATALOGUE_ENTRIES.filter((entry) => entry.type === "agent"));
-  assert.deepEqual(agents, ["Operator", "Forecasting", "Store"]);
+  assert.deepEqual(agents, ["Operator", "Store"]);
   assert.equal(CATALOGUE_ENTRIES.find((entry) => entry.id === "store").status, "coming_soon");
 });
 

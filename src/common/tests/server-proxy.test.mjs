@@ -2,15 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { proxyBackend } from "../services/server-proxy.ts";
 
-test("agent settings and forecasting uploads are bounded at the proxy", async (context) => {
-  const fetch = context.mock.method(globalThis, "fetch", () => { throw new Error("Must not forward"); });
-  for (const [path, size] of [["/api/team/operator", 100001], ["/api/forecasting/run", 400001]]) {
-    const response = await proxyBackend(new Request(`http://localhost:3000${path}`, { method: "POST", body: "x".repeat(size) }), path);
-    assert.equal(response.status, 413);
-  }
-  assert.equal(fetch.mock.callCount(), 0);
-});
-
 test("knowledge, inbox and channel bodies are bounded at the proxy", async (context) => {
   const fetch = context.mock.method(globalThis, "fetch", () => { throw new Error("Must not forward"); });
   for (const [path, size] of [["/api/knowledge", 24001], ["/api/support/conversations/" + "a".repeat(32) + "/reply", 8001], ["/api/channels/whatsapp", 8001]]) {

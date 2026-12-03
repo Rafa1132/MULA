@@ -4,7 +4,6 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ...common import config
 from . import accounts
-from ..orchestrator import assistant as orchestrator
 
 router = APIRouter()
 
@@ -63,8 +62,6 @@ def signup(credentials: Signup, response: Response):
     require_invite(credentials.invite)
     token, account = accounts.create_account(credentials.username, credentials.password)
     set_login(response, token)
-    # The orchestrator's runtime profile, so its first message doesn't wait for the gateway.
-    orchestrator.provision(account["id"])
     return account
 
 

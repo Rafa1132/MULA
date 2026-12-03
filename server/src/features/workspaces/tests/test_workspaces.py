@@ -40,12 +40,11 @@ class ProjectTests(AccountFixture, unittest.TestCase):
         self.assertEqual(other.patch(f"/api/projects/{self.project['id']}", json={"name": "Mine now"}).status_code, 404)
         self.assertEqual([project["id"] for project in other.get("/api/projects").json()], [other_project["id"]])
 
-    def test_each_project_keeps_its_own_memory_and_conversation(self):
+    def test_each_project_keeps_its_own_memory(self):
         self.client.post("/api/memory/entries", json={"target": "business", "fact": "The bakery opens at six in the morning."})
         second = self.client.post("/api/projects", json={"name": "Coffee cart"}).json()
         header = {"X-Mula-Project": second["id"]}
         self.assertEqual(self.client.get("/api/memory", headers=header).json()["entries"], [])
-        self.assertNotEqual(self.client.get("/api/conversation", headers=header).json()["session_id"], self.project_conversation)
         self.assertEqual(len(self.client.get("/api/memory").json()["entries"]), 1)
 
 
@@ -65,7 +64,7 @@ class MigrationTests(AccountFixture, unittest.TestCase):
             project = db.execute("SELECT * FROM projects").fetchone()
             member = db.execute("SELECT * FROM project_members").fetchone()
             owner = db.execute("SELECT owner_account_id FROM workspaces WHERE id = %s", (project["workspace_id"],)).fetchone()
-        # The project id is the account id, so the memory folder and runtime profile follow as they are.
+        # The project id is the account id, so the memory folder follows as it is.
         self.assertEqual((project["id"], project["conversation_id"], project["name"]), ("a1", "conv-1", None))
         self.assertEqual((member["account_id"], member["role"]), ("a1", "owner"))
         self.assertEqual(owner["owner_account_id"], "a1")

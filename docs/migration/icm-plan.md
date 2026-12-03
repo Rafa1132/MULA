@@ -1,5 +1,7 @@
 # ICM migration plan (Part B, Phase 0)
 
+> **Update 2026-12-03.** Hermes is gone, so the "stays on Hermes" rows below are closed: the owner chose to remove the Operator's Hermes mode, My agents (agent chats, brains, profiles, A2A, ACP), Forecasting, Customer Service's AI replies (the inbox and tickets stay), the workspace assistant's chat (onboarding and personality stay) and the WhatsApp setup page, and to drop their tables (migration `0018_remove_runtime_agents`). The knowledge base stays.
+
 Status: **proposal, awaiting owner approval. No Part B code has been written.**
 Written on branch `icm-implementation` (cut from `current-work` at `c03f403`; see "Branch base" below).
 

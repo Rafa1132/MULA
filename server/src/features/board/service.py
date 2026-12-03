@@ -1,12 +1,11 @@
 """The project's Board: a plain kanban stored in Mula's own database, one board per project.
 
 Cards sit in one of four columns (`status`): todo, in_progress, review, done. Each card tracks who is
-supposed to work on it: a teammate or one of the project's agents, or nobody yet. That is tracking
+supposed to work on it: a teammate, or nobody yet. That is tracking
 only: moving or assigning a card never starts any work. Every change is recorded in the card's
 history (`board_activity`), next to its comments.
 
-Every function takes the `project` from `workspaces.access.current_project` (or
-`project_for_tools`), so the caller is already a member, and every query names that project, so a
+Every function takes the `project` from `workspaces.access.current_project`, so the caller is already a member, and every query names that project, so a
 card id from another project is simply "not found".
 """
 
@@ -16,7 +15,6 @@ import secrets
 
 from fastapi import HTTPException
 
-from ...common.agent_catalog import CATALOG
 from ...common.database import database
 
 COLUMNS = ("todo", "in_progress", "review", "done")
@@ -27,9 +25,9 @@ CARD_ID = re.compile(r"t_[0-9a-f]{8,32}")
 MAX_OPEN_CARDS = 1000
 MAX_ACTIVITY = 500
 
-# Agents a card can be assigned to. Template agents (today only Customer Service, which talks to
-# customers on a channel) aren't Board workers.
-BOARD_AGENTS = [agent_id for agent_id, agent in CATALOG.items() if not agent["template"]]
+# Agents a card can be assigned to, by id → name. Empty since the runtime agents were removed
+# (2026-12-03); the `assignee_agent` column stays for the agent loop that will fill this in.
+BOARD_AGENTS: dict[str, str] = {}
 
 CARD_FIELDS = """c.id, c.title, c.notes, c.status, c.assignee_account_id, c.assignee_agent, c.created_by,
                  c.created_at, c.updated_at, c.started_at, c.completed_at,
@@ -62,9 +60,7 @@ def public_assignee(row: dict) -> dict | None:
     card still says who it was given to, and the page shows that they left."""
     if row["assignee_agent"] is not None:
         agent_id = row["assignee_agent"]
-        name = agent_id
-        if agent_id in CATALOG:
-            name = CATALOG[agent_id]["name"]
+        name = BOARD_AGENTS.get(agent_id, agent_id)
         return {"kind": "agent", "id": agent_id, "name": name, "current": agent_id in BOARD_AGENTS}
     if row["assignee_account_id"] is not None:
         return {"kind": "member", "id": row["assignee_account_id"], "name": row["assignee_username"] or "a former teammate",
@@ -94,8 +90,7 @@ def assignee_options(db, project_id: str) -> list[dict]:
                          ORDER BY CASE pm.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, a.username""",
                       (project_id,)).fetchall()
     people = [{"kind": "member", "id": row["account_id"], "name": row["username"]} for row in rows]
-    agents = [{"kind": "agent", "id": agent_id, "name": CATALOG[agent_id]["name"]}
-              for agent_id in sorted(BOARD_AGENTS, key=lambda agent_id: CATALOG[agent_id]["order"])]
+    agents = [{"kind": "agent", "id": agent_id, "name": name} for agent_id, name in BOARD_AGENTS.items()]
     return people + agents
 
 
@@ -106,12 +101,12 @@ def resolve_assignee(db, project_id: str, assignee: dict | None) -> tuple[str | 
         return None, None, "nobody"
     if assignee["kind"] == "agent":
         if assignee["id"] not in BOARD_AGENTS:
-            raise HTTPException(422, "Choose one of the project's teammates or agents, or nobody.")
-        return None, assignee["id"], CATALOG[assignee["id"]]["name"]
+            raise HTTPException(422, "Choose one of the project's teammates, or nobody.")
+        return None, assignee["id"], BOARD_AGENTS[assignee["id"]]
     row = db.execute("""SELECT a.username FROM project_members pm JOIN accounts a ON a.id = pm.account_id
                         WHERE pm.project_id = %s AND pm.account_id = %s""", (project_id, assignee["id"])).fetchone()
     if row is None:
-        raise HTTPException(422, "Choose one of the project's teammates or agents, or nobody.")
+        raise HTTPException(422, "Choose one of the project's teammates, or nobody.")
     return assignee["id"], None, row["username"]
 
 
@@ -235,28 +230,3 @@ def archive(project: dict, card_id: str) -> None:
     with database() as db:
         locked_card(db, project, card_id)
         db.execute("UPDATE board_cards SET archived_at = now(), updated_at = now() WHERE id = %s", (card_id,))
-
-
-def project_for_tools(project_id: str) -> dict:
-    """The project a tool ticket names, in the shape the routes' current_project gives. Tools act
-    as the agent, not as a person, so there is no account."""
-    with database() as db:
-        row = db.execute("SELECT id, name FROM projects WHERE id = %s AND archived_at IS NULL", (project_id,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "This project was not found.")
-    return {"id": str(row["id"]), "name": row["name"] or "", "display_name": row["name"] or "", "account_id": None}
-
-
-def assignee_from_text(project: dict, text: str | None) -> dict | None:
-    """What a chat tool names as the assignee: an agent id, a teammate's username, or nothing."""
-    if text is None or not text.strip():
-        return None
-    name = text.strip().lower()
-    if name in BOARD_AGENTS:
-        return {"kind": "agent", "id": name}
-    with database() as db:
-        row = db.execute("""SELECT pm.account_id FROM project_members pm JOIN accounts a ON a.id = pm.account_id
-                            WHERE pm.project_id = %s AND a.username = %s""", (project["id"], name)).fetchone()
-    if row is None:
-        raise HTTPException(422, "Assign the card to one of the project's agents (by id) or teammates (by username), or nobody.")
-    return {"kind": "member", "id": row["account_id"]}

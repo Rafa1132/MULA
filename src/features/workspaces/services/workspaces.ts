@@ -67,13 +67,6 @@ function checkedName(name: string): string {
   return name;
 }
 
-/** Which chat mode the server runs: "claude-code" shows workspaces; "hermes" keeps the old pages. */
-export async function chatRuntime(signal?: AbortSignal): Promise<string> {
-  const result = await (await call("/api/chats", { signal })).json();
-  if (!result || typeof result.runtime !== "string") throw new WorkspaceError("The server sent a reply Mula can't read.");
-  return result.runtime;
-}
-
 export async function listWorkspaces(signal?: AbortSignal): Promise<WorkspaceList> {
   const result = await (await call("/api/workspaces", { signal })).json();
   if (!result || !Array.isArray(result.workspaces)) throw new WorkspaceError("The server sent workspaces Mula can't read.");

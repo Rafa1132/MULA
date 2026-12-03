@@ -25,12 +25,6 @@ export default function ChatsPage() {
     if (!response.ok) throw new Error("Could not open your chats. Please retry.");
     const user = await response.json();
     const list = await listChats(signal);
-    if (list.runtime === "hermes") {
-      // This project's chat is the single conversation, not a list: open it. Keep the loading
-      // screen up while the browser moves on.
-      window.location.replace(projectPath(projectId, ""));
-      return;
-    }
     setChats(list.chats);
     setAccount(user);
   }

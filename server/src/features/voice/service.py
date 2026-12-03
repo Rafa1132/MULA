@@ -2,7 +2,7 @@
 
 - `say`: macOS's built-in voice, local, with no external service or API key (WAV);
 - `openrouter`: OpenRouter's text-to-speech (Kokoro by default) with the OPENROUTER_API_KEY the
-  brains already use, for a backend on Linux; paid per character (MP3);
+  OpenRouter agent uses, for a backend on Linux; paid per character (MP3);
 - `off`: voice is refused with a clear message.
 
 Chat and captions work either way. Error messages never contain the spoken text or the key."""
@@ -16,7 +16,7 @@ import tempfile
 from fastapi import HTTPException
 import httpx
 
-from ...common import config, profiles
+from ...common import config
 
 OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech"
 OPENROUTER_TIMEOUT_SECONDS = 30
@@ -97,12 +97,8 @@ async def synthesize_say(text: str) -> bytes:
 
 
 def openrouter_key() -> str:
-    """The OpenRouter key: from the environment, else the runtime's root settings, where
-    server/scripts/enable_openrouter.py stores it for the brains."""
-    key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    if key:
-        return key
-    return profiles.env_values(profiles.RUNTIME_HOME / ".env").get("OPENROUTER_API_KEY", "").strip()
+    """The OpenRouter key, from the environment (server/.env)."""
+    return os.getenv("OPENROUTER_API_KEY", "").strip()
 
 
 def openrouter_client() -> httpx.AsyncClient:
@@ -119,7 +115,7 @@ def is_mp3(audio: bytes) -> bool:
 
 # OpenRouter's documented error statuses, as messages that make sense to the person in the chat.
 OPENROUTER_FAILURES = {
-    401: (503, "OpenRouter rejected the voice key. Run server/scripts/enable_openrouter.py again. Chat still works."),
+    401: (503, "OpenRouter rejected the voice key. Check OPENROUTER_API_KEY in server/.env. Chat still works."),
     402: (503, "OpenRouter is out of credits, so AI voice is paused. Chat still works."),
     403: (503, "OpenRouter refused voice for this key (spend limit or access). Chat still works."),
     429: (429, "Voice is busy. Try playing the reply again in a moment."),
@@ -129,7 +125,7 @@ OPENROUTER_FAILURES = {
 async def synthesize_openrouter(text: str) -> bytes:
     key = openrouter_key()
     if not key:
-        raise HTTPException(503, "AI voice needs an OpenRouter key on this server. Run server/scripts/enable_openrouter.py. Chat still works.")
+        raise HTTPException(503, "AI voice needs an OpenRouter key on this server: add OPENROUTER_API_KEY to server/.env and restart. Chat still works.")
     if _synthesis_lock.locked():
         raise HTTPException(429, "Voice is busy. Try playing the reply again in a moment.")
 

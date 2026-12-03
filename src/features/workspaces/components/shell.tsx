@@ -6,7 +6,6 @@ import { AccountForm } from "@/features/auth";
 import { Icon, ProjectSwitcher, Sidebar } from "@/common/components";
 import { useProjectId } from "@/common/hooks/useProjectId";
 import { projectPath } from "@/common/services/project";
-import { chatRuntime } from "../services/workspaces";
 import "@/features/chats/chats.css";
 import "../workspaces.css";
 
@@ -79,27 +78,6 @@ export function Shell({ state, loadingText, section, children }: ShellProps) {
       <div className="chats-content">{children}</div>
     </main>
   </div>;
-}
-
-/**
- * Shows `claude` when the server runs Claude Code chats, and `hermes` otherwise (the pages before
- * workspaces). If the mode can't be read, the Hermes page shows: it reports its own errors.
- */
-export function ModeSwitch({ claude, hermes }: { claude: ReactNode; hermes: ReactNode }) {
-  const projectId = useProjectId();
-  const [runtime, setRuntime] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    chatRuntime(controller.signal).then(setRuntime).catch(() => {
-      if (!controller.signal.aborted) setRuntime("hermes");
-    });
-    return () => controller.abort();
-  }, [projectId]);
-
-  if (runtime === "") return <main className="account-screen"><p role="status"><span className="shimmer">Opening…</span></p></main>;
-  if (runtime === "claude-code") return <>{claude}</>;
-  return <>{hermes}</>;
 }
 
 /** Sends the browser to another page of this project, keeping the loading screen up meanwhile. */

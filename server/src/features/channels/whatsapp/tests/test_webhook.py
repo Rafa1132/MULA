@@ -15,7 +15,6 @@ from src.common import config
 from src.features.auth import accounts
 from src.features.channels.whatsapp import graph
 from tests.support.account_fixture import AccountFixture
-from tests.support.runtime_fixture import answer, gateway, stream_response
 
 NUMBER_A, NUMBER_B = "1000000001", "1000000002"
 TOKEN = "EAAGtesttoken" + "x" * 30
@@ -72,15 +71,6 @@ class WebhookFixture(AccountFixture):
         status["id"] = status["webhook_url"].rsplit("/", 1)[-1]
         return status
 
-    def add_customer_service(self, client=None):
-        client = client or self.client
-        response = client.post("/api/team/templates/customer_service",
-                               json={"prompt": "", "tools": ["knowledge_read", "handoff"], "brain": "qwen",
-                                     "support": {"tone": "friendly", "whatsapp_enabled": True}})
-        self.assertEqual(response.status_code, 201, response.text)
-        entry = client.post("/api/knowledge", json={"kind": "hours", "title": "Opening hours", "body": "Open 08:00 to 17:00."})
-        self.assertEqual(entry.status_code, 201, entry.text)
-
     def payload(self, text="When are you open?", number=NUMBER_A, message_id="wamid.in1", sender=CUSTOMER):
         return {"object": "whatsapp_business_account", "entry": [{"id": "2000000001", "changes": [{"field": "messages", "value": {
             "messaging_product": "whatsapp", "metadata": {"display_phone_number": "62800", "phone_number_id": number},
@@ -125,19 +115,19 @@ class VerificationTests(WebhookFixture, unittest.TestCase):
 
 
 class ReceiveTests(WebhookFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.add_customer_service()
+    def reply_as_owner(self, text="We're open 08:00 to 17:00."):
+        ticket = self.client.get("/api/support/tickets").json()["tickets"][0]
+        response = self.client.post(f"/api/support/conversations/{ticket['conversation_id']}/reply", json={"text": text})
+        self.assertEqual(response.status_code, 200, response.text)
 
-    def model(self, text):
-        return gateway(lambda request: stream_response(answer(text)))
-
-    def test_a_signed_message_is_answered_on_whatsapp(self):
-        with self.model("We're open 08:00 to 17:00."):
-            response = self.post(self.payload())
+    def test_a_signed_message_reaches_the_inbox_and_the_owner_answers(self):
+        response = self.post(self.payload())
         self.assertEqual(response.status_code, 200)
+        # Nothing is sent until the owner replies.
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(len(self.client.get("/api/support/tickets").json()["tickets"]), 1)
+        self.reply_as_owner()
         sent = self.sends()
-        self.assertEqual(len(sent), 1)
         self.assertEqual((sent[0]["to"], sent[0]["text"]["body"]), (CUSTOMER, "We're open 08:00 to 17:00."))
         self.assertEqual(self.graph_calls[0].url.path, f"/{config.MULA_WHATSAPP_GRAPH_VERSION}/{NUMBER_A}/messages")
         self.assertEqual(self.graph_calls[0].headers["authorization"], f"Bearer {TOKEN}")
@@ -152,11 +142,10 @@ class ReceiveTests(WebhookFixture, unittest.TestCase):
         self.assertEqual(self.client.post("/api/channels/whatsapp/webhook/" + "0" * 32, content=b"{}").status_code, 404)
 
     def test_a_retried_delivery_is_processed_once(self):
-        with self.model("We're open 08:00 to 17:00."):
-            self.assertEqual(self.post(self.payload()).status_code, 200)
-            self.assertEqual(self.post(self.payload()).status_code, 200)
+        self.assertEqual(self.post(self.payload()).status_code, 200)
+        self.assertEqual(self.post(self.payload()).status_code, 200)
         self.assertEqual(len([row for row in self.messages() if row["direction"] == "in"]), 1)
-        self.assertEqual(len(self.sends()), 1)
+        self.assertEqual(len(self.client.get("/api/support/tickets").json()["tickets"]), 1)
 
     def test_messages_reach_only_the_workspace_that_owns_the_number(self):
         other = TestClient(app, cookies=self.client.cookies)
@@ -164,18 +153,18 @@ class ReceiveTests(WebhookFixture, unittest.TestCase):
         connection_b = self.connect(other, NUMBER_B, "other" + "z" * 27)
         self.assertEqual(other.put("/api/channels/whatsapp", json={"phone_number_id": NUMBER_A, "waba_id": "2000000001",
                                                                     "access_token": TOKEN, "app_secret": APP_SECRET}).status_code, 409)
-        with self.model("We're open 08:00 to 17:00."):
-            self.post(self.payload())
-            # Signed with A's secret on A's URL, but for B's number: ignored, never delivered to B.
-            self.post(self.payload(number=NUMBER_B, message_id="wamid.in2"))
-        self.assertEqual(len(self.messages()), 2)
+        self.post(self.payload())
+        # Signed with A's secret on A's URL, but for B's number: ignored, never delivered to B.
+        self.post(self.payload(number=NUMBER_B, message_id="wamid.in2"))
+        # A's own message only (nothing is sent back): B's number was not A's to receive.
+        self.assertEqual(len(self.messages()), 1)
         self.assertEqual(self.messages(second["id"]), [])
         # B's URL checks B's secret.
         self.assertEqual(self.post(self.payload(number=NUMBER_B, message_id="wamid.in3"), connection=connection_b).status_code, 401)
 
     def test_delivery_statuses_are_recorded_without_text(self):
-        with self.model("We're open 08:00 to 17:00."):
-            self.post(self.payload())
+        self.post(self.payload())
+        self.reply_as_owner()
         outbound = self.messages()[-1]
         status = {"object": "whatsapp_business_account", "entry": [{"changes": [{"field": "messages", "value": {
             "metadata": {"phone_number_id": NUMBER_A},
@@ -184,17 +173,16 @@ class ReceiveTests(WebhookFixture, unittest.TestCase):
         row = self.messages()[-1]
         self.assertEqual((row["status"], row["error"]), ("failed", "Re-engagement message"))
 
-    def test_media_is_stored_and_answered_with_a_text_only_note(self):
+    def test_media_is_stored_and_noted_on_the_ticket(self):
         payload = self.payload()
         payload["entry"][0]["changes"][0]["value"]["messages"][0] = {"from": CUSTOMER, "id": "wamid.img", "type": "image", "image": {"id": "1"}}
-        with self.model("unused"):
-            self.post(payload)
+        self.post(payload)
         self.assertEqual(self.messages()[0]["body"], "[image message]")
-        self.assertIn("text messages", self.sends()[0]["text"]["body"])
+        self.assertEqual(self.sends(), [])
+        self.assertIn("other than text", self.client.get("/api/support/tickets").json()["tickets"][0]["summary"])
 
     def test_secrets_are_never_returned_or_logged(self):
-        with self.model("We're open 08:00 to 17:00."):
-            self.post(self.payload())
+        self.post(self.payload())
         self.graph_answers.append(httpx.Response(401, json={"error": {"code": 190, "message": "Invalid OAuth access token"}}))
         checked = self.client.post("/api/channels/whatsapp/check").json()
         self.assertFalse(checked["ok"])
@@ -209,9 +197,7 @@ class ReceiveTests(WebhookFixture, unittest.TestCase):
         self.assertNotIn("When are you open?", "\n".join(self.logs.lines))
 
     def test_disconnect_forgets_the_number_and_keeps_the_inbox(self):
-        # An invented amount is blocked by the grounding guard and becomes a ticket.
-        with self.model("Your refund of Rp 50.000 is approved."):
-            self.post(self.payload(text="I want a refund"))
+        self.post(self.payload(text="I want a refund"))
         self.assertEqual(self.client.delete("/api/channels/whatsapp").status_code, 204)
         self.assertFalse(self.client.get("/api/channels/whatsapp").json()["connected"])
         self.assertEqual(self.post(self.payload(message_id="wamid.in9")).status_code, 404)
@@ -220,9 +206,7 @@ class ReceiveTests(WebhookFixture, unittest.TestCase):
 
 class TemplateWindowTests(WebhookFixture, unittest.TestCase):
     def test_outside_the_window_only_the_template_is_sent(self):
-        self.add_customer_service()
-        with gateway(lambda request: stream_response(answer("A person will call you at 14:30."))):
-            self.post(self.payload(text="Can I talk to someone?"))
+        self.post(self.payload(text="Can I talk to someone?"))
         ticket = self.client.get("/api/support/tickets").json()["tickets"][0]
         with accounts.database() as db:
             db.execute("UPDATE support_conversations SET last_inbound_at = last_inbound_at - 90000 WHERE id = %s", (ticket["conversation_id"],))

@@ -9,17 +9,16 @@ import type { ReactNode } from "react";
 import { ChatStage, useChatComposer } from "@/features/chat";
 import { AssistantPanel } from "@/features/orchestrator";
 import { fetchOnboarding, markWelcomeHeard } from "@/features/orchestrator/services/orchestrator";
-import type { CreatedProject, OnboardingState } from "@/features/orchestrator/services/orchestrator";
+import type { OnboardingState } from "@/features/orchestrator/services/orchestrator";
 import { entranceFor, entranceMs, mayFocusInput, takeEntranceSeen } from "../services/entry";
 import type { Entrance } from "../services/entry";
 
 type Props = {
   brand: ReactNode;
   account: ReactNode;
-  onProjectCreated: (project: CreatedProject) => void;
 };
 
-const CHAT_INPUTS = "#assistant #onboarding-answer, #assistant #assistant-message";
+const CHAT_INPUTS = "#assistant #onboarding-answer";
 
 function sessionStorageOrNull() {
   try {
@@ -44,7 +43,7 @@ function focusIsFree() {
   return active === null || active === document.body;
 }
 
-export default function EntryStage({ brand, account, onProjectCreated }: Props) {
+export default function EntryStage({ brand, account }: Props) {
   const [entrance] = useState(initialEntrance);
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -87,6 +86,6 @@ export default function EntryStage({ brand, account, onProjectCreated }: Props) 
     footer={<a className="entry-cue" href="#projects">Your projects <span aria-hidden="true">↓</span></a>}>
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {!loadError && onboarding === null && <p role="status"><span className="shimmer">Opening your assistant…</span></p>}
-    {onboarding !== null && <AssistantPanel state={onboarding} onChange={setOnboarding} composer={composer} onProjectCreated={onProjectCreated} />}
+    {onboarding !== null && <AssistantPanel state={onboarding} onChange={setOnboarding} composer={composer} />}
   </ChatStage>;
 }

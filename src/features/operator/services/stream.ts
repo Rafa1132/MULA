@@ -1,21 +1,6 @@
-// A question one agent asked another; the owner approves it unless it was approved in advance.
-export type AgentRequest = {
-  id: string;
-  from_agent: string;
-  to_agent: string;
-  to_name: string;
-  question: string;
-  status: "pending" | "running" | "answered" | "declined" | "failed" | "expired";
-  answer: string | null;
-  message_id: number | null;
-  approved_in_advance: boolean;
-  // The A2A task state derived from status (server/src/features/a2a/tasks.py), e.g. "auth-required".
-  state?: string;
-};
-
 export type ChatEvent = {
-  type: "session" | "token" | "done" | "error" | "attachment" | "memory" | "request"
-    // Claude Code chat mode (features/claude, server/src/features/claude_code/protocol.py):
+  type: "session" | "token" | "done" | "error" | "attachment"
+    // Claude Code (features/claude, server/src/features/claude_code/protocol.py):
     | "init" | "commands" | "tool_use" | "tool_result" | "permission_request" | "permission_answered" | "compact" | "reset" | "result"
     // A model other than Claude answers: the OpenRouter coding agent (server/src/features/connect/openrouter.py).
     | "answered_by";
@@ -25,9 +10,7 @@ export type ChatEvent = {
   content?: string;
   detail?: string;
   note?: string;
-  paths?: string[];
   truncated?: boolean;
-  request?: AgentRequest;
   // Claude Code events. Which fields are set depends on `type`.
   id?: string;
   name?: string;

@@ -1,8 +1,8 @@
 # Mula memory and SQLite
 
-## What the Operator remembers
+## What a project remembers
 
-Each account has its own memory store and its own runtime profile. The Operator reads the memory on every turn and saves to it on its own, the way a built-in agent memory would, but Mula owns the storage: every save goes through one pipeline, nothing is ever rewritten, and the owner can see and change all of it on the Memory page.
+Each project has its own memory store, which Mula owns: every save goes through one pipeline, nothing is ever rewritten, and the owner can see and change all of it on the Memory page. Until 2026-12-03 the Hermes Operator also read it on every turn and saved to it with a `remember` tool; that runtime was removed, and chats (Claude Code) don't use this store.
 
 ```text
 .runtime/workspaces/<account-id>/memory/
@@ -26,38 +26,20 @@ Besides one-line facts, the owner keeps notes on the Memory page, in the same fo
 - **The same title may be in two folders**, as in Obsidian. `[[Title]]` then means the one nearest the top of the vault (then alphabetical); `[[folder/Title]]` names one.
 - **Facts are part of the graph.** The Facts folder holds two generated notes, *About the business* and *About the owner*, so `[[About the business]]` links to the facts, and a `[[link]]` inside a fact counts as a link.
 - **Renames don't rewrite links silently.** After a rename the page says how many notes still link to the old title and offers to update them; each updated note gets a new version.
-- **Notes are not sent to the Operator.** Its summary and retrieval read facts only, so its prompt is unchanged. Search on the Memory page covers both.
+- **Search covers both.** The summary and retrieval read facts only; search on the Memory page covers facts and notes.
 - **Two views.** *Folders* is the tree, the note and its linked mentions, and the editor with `[[` completion. *Map* draws notes as shapes and links as lines, with filters and a local graph. See `src/features/memory/README.md`.
 
 Mula reads the vault when the Memory page asks, not continuously: a change made in Obsidian shows after the page reloads its notes. Obsidian notices Mula's writes by itself.
 
-## Three ways to save
+## Saving
 
-- **The Operator saves on its own.** When you state or confirm something worth keeping, the Operator calls its `remember` tool during the turn. The note under its reply reads `Saved to memory: [12]`. When a fact changed, it saves the new version with a reference to the old one; the old version stays in the history. Turn this off in My agents by disabling the Operator's "Save explicit /remember requests" capability; the tool is then refused and the Operator is told not to claim a save.
-- **`/remember` in chat.** `/remember Our coffee supplier is Aroma.` saves a business fact before the turn; `/remember owner | Keep answers short.` saves a fact about you. A repeat is reported, not saved twice.
 - **The Memory page.** Add a fact, correct one (the old version moves to History), or retire one (it leaves the summary and retrieval, and stays in the history).
 
 Whoever saves, the pipeline applies the same rules: readable text within the length limits; no credentials, keys, passwords, card numbers, identity numbers, or other people's contact details (your business's own phone and email are fine); and no near-duplicates of a fact already saved. A refusal says why, and is logged with a hash rather than the text.
 
-## What the Operator gets each turn
+## Retrieval
 
-With the Operator's "Retrieve account memory" capability on, every request carries:
-
-1. the summary (`MEMORY.md`): current facts only, newest first, within the same limits as a built-in memory (2,200 characters about the business, 1,375 about the owner), with `N more in Memory` when there are more;
-2. up to three current facts whose words match the request (SQLite FTS5, ranked by bm25, English and Indonesian stop words removed).
-
-Superseded facts never reach a prompt. The **Memory used for the last request** panel shows the matched facts; the summary is always included. The Operator's instructions tell it to cite memory ids and to ask rather than invent when the memory says nothing.
-
-Correcting or retiring a fact changes what future turns get. Earlier replies and the runtime's own conversation history can still contain the old wording; the ids make that traceable.
-
-## One runtime profile per project
-
-The Mula runtime serves one named profile per project under `.runtime/hermes/profiles/mula-<project>/`, each with its own API key, its own runtime sessions and its own secrets file. A request for one account can only reach that account's profile. The runtime's built-in memory (`MEMORY.md`/`USER.md` in the runtime home) stays off in every profile, and the backend refuses to start if a profile turns it on. Profiles are created on signup, and the backend asks the running gateway to serve a new profile right away rather than at its next 30-second rescan, so the first message after signup works. For accounts that existed before, run:
-
-```sh
-server/.venv/bin/python server/scripts/provision_profiles.py          # report
-server/.venv/bin/python server/scripts/provision_profiles.py --apply  # write, then ./run.sh
-```
+`service.py` still builds the summary (`MEMORY.md`, current facts only, newest first: 2,200 characters about the business, 1,375 about the owner) and matches up to three facts to a request (SQLite FTS5, ranked by bm25, English and Indonesian stop words removed). Until 2026-12-03 these went into every Hermes Operator turn; nothing sends them to a model now. Superseded facts are never included.
 
 ## Migrating the old Markdown files
 
@@ -74,7 +56,7 @@ The memory store is the one part of Mula that stays SQLite: accounts, chats and 
 
 ```sh
 cd /Users/rafa/Desktop/LARAS
-psql "$(grep ^MULA_DATABASE_URL= server/.env.hermes | cut -d= -f2-)" -c "SELECT id, username FROM accounts;"
+psql "$(grep ^MULA_DATABASE_URL= server/.env | cut -d= -f2-)" -c "SELECT id, username FROM accounts;"
 sqlite3 -readonly ".runtime/workspaces/<account-id>/memory/store.sqlite3"
 ```
 

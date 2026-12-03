@@ -190,20 +190,12 @@ class OpenRouterSpeechTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_key_refuses_without_a_request(self):
         self.answer_with(lambda request: httpx.Response(200, content=MP3))
-        with patch.dict("os.environ", {"OPENROUTER_API_KEY": ""}), patch(
-                "src.features.voice.service.profiles.env_values", return_value={}):
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": ""}):
             with self.assertRaises(HTTPException) as caught:
                 await speech.synthesize("hello")
         self.assertEqual(caught.exception.status_code, 503)
-        self.assertIn("enable_openrouter.py", caught.exception.detail)
+        self.assertIn("OPENROUTER_API_KEY", caught.exception.detail)
         self.assertEqual(self.requests, [])
-
-    async def test_key_falls_back_to_the_runtime_settings(self):
-        self.answer_with(lambda request: httpx.Response(200, content=MP3))
-        with patch.dict("os.environ", {"OPENROUTER_API_KEY": ""}), patch(
-                "src.features.voice.service.profiles.env_values", return_value={"OPENROUTER_API_KEY": "sk-or-from-file"}):
-            await speech.synthesize("hello")
-        self.assertEqual(self.requests[0].headers["authorization"], "Bearer sk-or-from-file")
 
     async def test_provider_errors_are_explained_without_text_or_key(self):
         for status, expected in [(401, 503), (402, 503), (403, 503), (429, 429), (500, 503), (502, 503)]:

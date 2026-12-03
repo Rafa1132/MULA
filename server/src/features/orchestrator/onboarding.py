@@ -39,7 +39,6 @@ MAX_ASSISTANT_NAME = 40
 # The name is written into the assistant's instructions, so it is kept to a plain name: letters,
 # digits, spaces and . ' - only. No line breaks, markup or punctuation that could carry an instruction.
 ASSISTANT_NAME = re.compile(r"^[^\W_](?:[^\W_]|[ .'-])*$")
-ASSISTANT_TOOLS = ("project_create",)
 
 
 def row_for(db, account_id, lock=False):
@@ -230,28 +229,22 @@ def mark_welcome_heard(account_id):
 
 
 def assistant_settings(account_id):
-    """The assistant's name and capabilities, for Settings and for each turn."""
+    """The assistant's name, for Settings."""
     with database() as db:
         row = row_for(db, account_id)
-    tools = [tool for tool in row["assistant_tools"] if tool in ASSISTANT_TOOLS]
     return {
         "name": display_name(row["assistant_name"]),
         "name_given": row["assistant_name"] is not None,
         "default_name": DEFAULT_ASSISTANT_NAME,
-        "tools": tools,
     }
 
 
-def save_assistant_settings(account_id, name, propose_projects):
-    """Settings: rename the assistant (blank goes back to the default) and switch proposing projects."""
+def save_assistant_settings(account_id, name):
+    """Settings: rename the assistant (blank goes back to the default)."""
     cleaned = clean_assistant_name(name)
-    tools = []
-    if propose_projects:
-        tools.append("project_create")
     with database() as db:
         row_for(db, account_id, lock=True)
-        db.execute("UPDATE onboarding SET assistant_name = %s, assistant_tools = %s, updated_at = now() WHERE account_id = %s",
-                   (cleaned, Jsonb(tools), account_id))
+        db.execute("UPDATE onboarding SET assistant_name = %s, updated_at = now() WHERE account_id = %s", (cleaned, account_id))
     return assistant_settings(account_id)
 
 

@@ -30,9 +30,7 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "does not have account memory support"):
                 launcher.server_ready()
 
-    def test_server_starts_before_hermes(self):
-        # Hermes connects to the server's agent tools once at startup and gives up after three
-        # failures, so the server must already be up when Hermes starts.
+    def test_launcher_starts_database_server_and_client(self):
         started = []
 
         def launch(name, *args, **kwargs):
@@ -42,15 +40,15 @@ class LauncherTests(unittest.TestCase):
 
         with patch.object(launcher, "launch", side_effect=launch), \
              patch.object(launcher, "ensure_database", side_effect=lambda url: started.append("Database")), \
-             patch.object(launcher, "dotenv_values", return_value={"HERMES_API_KEY": "test-key"}), \
+             patch.object(launcher, "dotenv_values", return_value={}), \
              patch.object(launcher.shutil, "which", return_value="/usr/bin/true"), \
              patch.object(launcher.Path, "exists", return_value=True), \
              patch("sys.argv", ["run.py", "--no-open"]):
             with self.assertRaises(KeyboardInterrupt):
                 launcher.main()
-        self.assertEqual(started, ["Ollama", "Database", "Server", "Hermes", "Client"])
+        self.assertEqual(started, ["Database", "Server", "Client"])
 
-    def test_server_without_forecasting_is_not_reused(self):
-        with patch.object(launcher, "responds", side_effect=[True, True, True, True, False]):
-            with self.assertRaisesRegex(RuntimeError, "agent settings and forecasting support"):
+    def test_server_without_board_is_not_reused(self):
+        with patch.object(launcher, "responds", side_effect=[True, True, True, False]):
+            with self.assertRaisesRegex(RuntimeError, "does not have Board support"):
                 launcher.server_ready()

@@ -1,15 +1,18 @@
 # Board (Mula's own kanban)
 
 Each project has a Board: a plain kanban stored in Mula's PostgreSQL database (migration
-`0017_board`). It doesn't use the Mula runtime (Hermes) at all. Until 2026-12-03 the Board was the
-runtime's `hermes kanban`; that version had no cards worth keeping, so nothing was copied over.
+`0017_board`). Until 2026-12-03 the Board was the old agent runtime's kanban; that version had no
+cards worth keeping, so nothing was copied over.
 
 ## The rule: the Board only tracks work
 
 Each card says **who is supposed to work on it**: one of the project's people (owner, editors,
-members) or one of its agents (Operator, Forecasting), or nobody yet. That's tracking only. Moving,
+members) or nobody yet. That's tracking only. Moving,
 assigning or commenting never starts an agent or any other work. An agent loop that works on cards
-may come later; it would be a separate feature that reads this Board.
+may come later; it would be a separate feature that reads this Board. For it, the API already
+accepts an agent assignee (`assignee_agent`), but `BOARD_AGENTS` in `service.py` is empty since the
+old agents were removed (migration `0018_remove_runtime_agents`), so today only teammates can be
+picked.
 
 ## Tables
 
@@ -41,13 +44,6 @@ any column. It can also be created straight into one (`column` on create).
 Every project member may use the Board. Card ids are `t_` + 16 hex characters. A card from another
 project answers 404, the same as one that doesn't exist.
 
-## From chat
-
-Mula's own MCP tools in `features/agents/tools.py`: `board_list` and `board_comment` for both agents,
-and `board_add_card` for the Operator. `board_add_card` takes the assignee as an agent id or a
-teammate's username. No tool moves, reassigns or archives a card.
-
 ## Tests
 
-`tests/test_board.py`: the API against a throwaway PostgreSQL schema (`tests/support`), plus the chat
-tools. No runtime or model is involved.
+`tests/test_board.py`: the API against a throwaway PostgreSQL schema (`tests/support`). No model is involved.

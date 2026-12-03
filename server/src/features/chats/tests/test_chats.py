@@ -1,19 +1,17 @@
 """The Chats page's backend: many chats per project, created by their first message, with their own
-history. Uses the stand-in CLI for answers; the hermes-mode test uses the stand-in gateway."""
+history. Uses the stand-in CLI for answers."""
 
 import json
 import unittest
 from unittest.mock import patch
 
 from src.main import app  # first: the app import settles the features' import order  # noqa: F401
-from src.common import config
 from src.features.cli_adapters import service as cli_service
 from src.features.chats import service as chats
 from src.features.claude_code import runner
 from src.features.claude_code.tests.test_runner import install_fake_claude
 from src.features.auth import service as accounts
 from tests.support.account_fixture import AccountFixture
-from tests.support.runtime_fixture import answer, gateway, stream_response
 
 
 class TitleTests(unittest.TestCase):
@@ -32,7 +30,7 @@ class TitleTests(unittest.TestCase):
 class ChatsTests(AccountFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir)):
+        for patcher in (patch.object(cli_service, "DATA_DIR", self.data_dir),):
             patcher.start()
             self.addCleanup(patcher.stop)
         install_fake_claude(self, self.data_dir)
@@ -48,7 +46,7 @@ class ChatsTests(AccountFixture, unittest.TestCase):
 
     def test_a_new_project_has_no_chats_and_reports_the_mode(self):
         listing = self.client.get("/api/chats").json()
-        self.assertEqual(listing, {"runtime": "claude-code", "chats": []})
+        self.assertEqual(listing, {"chats": []})
 
     def test_the_first_message_creates_a_chat_titled_by_it(self):
         events = self.send("  Help me plan\nmy day ")
@@ -105,15 +103,6 @@ class ChatsTests(AccountFixture, unittest.TestCase):
     def test_a_plain_turn_reports_its_chat(self):
         result = self.client.post("/api/agents/operator/chat", json={"message": "Hello"}).json()
         self.assertEqual(self.client.get(f"/api/chats/{result['chat_id']}").json()["title"], "Hello")
-
-    def test_hermes_mode_ignores_chats(self):
-        with patch.object(config, "MULA_CHAT_RUNTIME", "hermes"):
-            with gateway(lambda request: stream_response(answer("Halo"))):
-                result = self.client.post("/api/agents/operator/chat", json={"message": "Hello", "chat_id": "a" * 32}).json()
-            self.assertIsNone(result["chat_id"])
-            self.assertEqual(self.client.get("/api/chats").json(), {"runtime": "hermes", "chats": []})
-        saved = accounts.history(self.project["id"])
-        self.assertEqual(len(saved), 2)
 
 
 if __name__ == "__main__":

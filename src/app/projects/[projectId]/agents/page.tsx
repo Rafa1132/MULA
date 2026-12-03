@@ -1,12 +1,6 @@
-import type { Metadata } from "next";
-import { TeamPage } from "@/features/team";
-import { GoTo, ModeSwitch } from "@/features/workspaces";
-import { interTight } from "@/common/styles/fonts";
+import { GoTo } from "@/features/workspaces";
 
-export const metadata: Metadata = { title: "Mula · My agents" };
-
-// Hermes mode keeps the agent map (TeamPage). Claude Code mode has workspaces instead, so old links
-// to My agents move on to them. The font class makes Inter Tight available to the agent list.
+// My agents was removed with the Mula runtime (2026-12-03); old links move on to the workspaces.
 export default function Page() {
-  return <div className={interTight.variable}><ModeSwitch claude={<GoTo path="/workspaces" />} hermes={<TeamPage />} /></div>;
+  return <GoTo path="/workspaces" />;
 }

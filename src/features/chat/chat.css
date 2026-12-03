@@ -57,9 +57,6 @@
 .chat-empty { align-self: stretch; text-align: center; color: var(--muted); padding: 12px 8px; }
 .chat-empty p { margin: 0 0 14px; font-size: 13px; }
 .chat-notice { margin: 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); line-height: 1.5; }
-/* Cards under a reply (agent requests, project proposals) read on the bubble's grey. */
-.chat-line .agent-request { background: var(--surface); border-color: var(--line); }
-.chat-line .agent-request-title { color: var(--ink); }
 
 /* The composer: the pill from globals.css, on the dark tokens. */
 .chat-composer { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }

@@ -1,7 +1,6 @@
 // MOCK DATA for the Catalogue prototype. Nothing here comes from the backend.
 //
-// The two "added" agents mirror the real agents in server/agents/ (name and
-// description copied from operator.md and forecasting.md). Everything else is a
+// The "added" Operator mirrors the project chat. Everything else is a
 // placeholder: the Store agent does not exist yet, and every app is invented to
 // show how the pages look with more than agents in them. The `app` blocks (connection,
 // last synced, used by), prices, long descriptions and plugins are invented too.
@@ -116,7 +115,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     name: "Operator",
     type: "agent",
     description: "Your everyday partner for questions, planning and business context.",
-    longDescription: "The Operator is your first stop for everyday questions. It plans next steps with you, reads the CSV files you attach, remembers facts about your business, and asks Forecasting for help when you need numbers.",
+    longDescription: "The Operator is your first stop for everyday questions. It plans next steps with you, reads the CSV files you attach and remembers facts about your business.",
     status: "added",
     price: FREE,
     tags: ["chat", "planning", "questions", "memory", "csv"],
@@ -124,22 +123,6 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     imageAlt: "Portrait of the Operator agent",
     screenshots: previews("operator", "Operator", ["a conversation about this week's orders", "reading an attached CSV file", "saved facts on the Memory page"]),
     href: "/",
-    publisher: "mula",
-    placeholder: false,
-  },
-  {
-    id: "forecasting",
-    name: "Forecasting",
-    type: "agent",
-    description: "Turn a sales or demand history into a practical statistical forecast.",
-    longDescription: "Forecasting turns a sales or demand history into a forecast using simple, proven statistical methods. It explains the result and its likely error in plain language, and never invents numbers.",
-    status: "added",
-    price: FREE,
-    tags: ["forecast", "sales", "demand", "statistics", "csv"],
-    image: "/catalogue/forecasting.png",
-    imageAlt: "Portrait of the Forecasting agent",
-    screenshots: previews("forecasting", "Forecasting", ["a forecast chart with history and prediction", "choosing a forecasting method", "a plain-language explanation of a result"]),
-    href: "/agents",
     publisher: "mula",
     placeholder: false,
   },

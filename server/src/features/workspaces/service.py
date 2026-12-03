@@ -1,26 +1,22 @@
 """Workspaces and projects.
 
 A workspace is what an account sees first: its projects and its orchestrator. A project is one
-business, with its own Operator conversation, agents, memory and apps; everything a project owns
-is keyed by its id (the database rows, `workspaces/<project>/` and the runtime profile
-`mula-<project>`). An account can open a project only through a `project_members` row, checked by
-`access.current_project` on every project request.
+business, with its own chats, memory and apps; everything a project owns is keyed by its id
+(the database rows and `workspaces/<project>/`). An account can open a project only through a
+`project_members` row, checked by `access.current_project` on every project request.
 
 Each account has one workspace, which it owns. The owner can add teammates to a project by username
-(`members.py`). A workspace
-holds at most MAX_PROJECTS projects, whether they are made with "New project" or confirmed from
-the assistant's proposal.
+(`members.py`). A workspace holds at most MAX_PROJECTS projects, made with "New project".
 """
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 
-from ...common import profiles
 from ...common.database import database
 
 MAX_NAME = 80
 MAX_DESCRIPTION = 300
-# Enough for every business one owner runs; each project also has its own runtime profile on disk.
+# Enough for every business one owner runs.
 MAX_PROJECTS = 20
 UNTITLED = "Untitled project"
 
@@ -116,7 +112,6 @@ def insert_project(db, account_id, name, description=None):
     """Add a project to the account's workspace inside the caller's transaction; returns its id.
 
     The workspace row is locked first, so two requests at once can't both pass the limit.
-    The runtime profile is written by the caller after the transaction commits.
     """
     name = clean_name(name)
     description = clean_description(description)
@@ -132,10 +127,9 @@ def insert_project(db, account_id, name, description=None):
 
 
 def create_project(account_id, name, description=None):
-    """A new project in the account's workspace, owned by the account, with its own runtime profile."""
+    """A new project in the account's workspace, owned by the account."""
     with database() as db:
         project_id = insert_project(db, account_id, name, description)
-    provision_profile(project_id)
     return public_project(member_project(account_id, project_id))
 
 
@@ -154,16 +148,3 @@ def rename_project(account_id, project_id, name):
     with database() as db:
         db.execute("UPDATE projects SET name = %s WHERE id = %s", (clean_name(name), row["id"]))
     return public_project(member_project(account_id, row["id"]))
-
-
-def provision_profile(project_id):
-    """Each project gets its own runtime profile, so no runtime state is shared between projects."""
-    if not profiles.configured():
-        # Without the seed there is nothing to derive a key from; every agent turn says so.
-        return
-    try:
-        profiles.ensure_profile(project_id)
-    except profiles.ProfileError as error:
-        raise HTTPException(503, str(error)) from error
-    # The gateway finds new profile folders on a 30-second rescan; asking now makes the first turn work.
-    profiles.announce_profile(project_id)

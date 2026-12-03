@@ -45,7 +45,7 @@ export function assigneeFromKey(key: string): { kind: "member" | "agent"; id: st
   return { kind, id };
 }
 
-/** "Ana", "Forecasting (agent)", "Ana (left the project)" or "Nobody yet". */
+/** "Ana", "Writer (agent)", "Ana (left the project)" or "Nobody yet". */
 export function assigneeLabel(assignee: Assignee | null): string {
   if (assignee === null) return "Nobody yet";
   if (assignee.kind === "agent") return `${assignee.name} (agent)`;

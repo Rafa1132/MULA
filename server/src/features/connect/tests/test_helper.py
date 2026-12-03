@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 import httpx
 
-from src.common import config
 from src.features.claude_code import runner, service as claude_service
 from src.features.claude_code.tests.test_runner import install_fake_claude
 from src.features.cli_adapters import service as cli_service
@@ -108,7 +107,7 @@ class RestoreSessionTests(unittest.IsolatedAsyncioTestCase):
 
 class HelperTurnTests(AccountFixture, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir),
+        for patcher in (patch.object(cli_service, "DATA_DIR", self.data_dir),
                         patch.object(mula_connect, "runner", SimpleNamespace(begin=local_begin, Turn=runner.Turn)),
                         patch.object(Path, "home", lambda: self.data_dir / "home")):
             patcher.start()

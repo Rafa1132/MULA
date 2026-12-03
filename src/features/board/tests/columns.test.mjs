@@ -27,15 +27,15 @@ test("assignee keys round-trip, and anything malformed means nobody", () => {
   assert.equal(assigneeKey(null), "");
   assert.equal(assigneeKey({ kind: "member", id: ANA, name: "ana" }), `member:${ANA}`);
   assert.deepEqual(assigneeFromKey(`member:${ANA}`), { kind: "member", id: ANA });
-  assert.deepEqual(assigneeFromKey("agent:forecasting"), { kind: "agent", id: "forecasting" });
-  for (const bad of ["", "agent:", ":x", "robot:x", "forecasting"]) assert.equal(assigneeFromKey(bad), null, bad);
+  assert.deepEqual(assigneeFromKey("agent:writer"), { kind: "agent", id: "writer" });
+  for (const bad of ["", "agent:", ":x", "robot:x", "writer"]) assert.equal(assigneeFromKey(bad), null, bad);
 });
 
 test("labels say who a card is for, including agents and teammates who left", () => {
   assert.equal(assigneeLabel(null), "Nobody yet");
   assert.equal(assigneeLabel({ kind: "member", id: ANA, name: "ana", current: true }), "ana");
   assert.equal(assigneeLabel({ kind: "member", id: ANA, name: "ana", current: false }), "ana (left the project)");
-  assert.equal(assigneeLabel({ kind: "agent", id: "forecasting", name: "Forecasting", current: true }), "Forecasting (agent)");
+  assert.equal(assigneeLabel({ kind: "agent", id: "writer", name: "Writer", current: true }), "Writer (agent)");
 });
 
 test("Assigned to me matches only cards for the signed-in person", () => {
