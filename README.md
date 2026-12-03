@@ -74,7 +74,7 @@ From the project folder, `./run.sh` works too. It starts Ollama if needed, then 
 | Windows (PowerShell, cmd, or double-click) | `run-remote.cmd` |
 | Anywhere | `npm run remote` |
 
-All three run `scripts/run-remote.mjs` (plain Node.js): it checks the shared Mula backend (HTTPS, `DEFAULT_REMOTE_URL` in that file), installs the frontend on the first run, starts it pointed at that backend, and opens http://127.0.0.1:3000. Nothing else is needed on your computer: no database, Python, model or SSH key, only Node.js 20+. Creating an account needs an invite code from whoever runs the backend. `MULA_REMOTE_URL=https://<host>` points it at another Mula backend; `--no-open` skips the browser.
+All three run `scripts/run-remote.mjs` (plain Node.js): it checks the shared Mula backend (HTTPS, `DEFAULT_REMOTE_URL` in that file), installs the frontend on the first run, starts it pointed at that backend, and opens http://127.0.0.1:3000. Nothing else is needed on your computer: no database, Python, model or SSH key, only Node.js 20+. Creating an account needs an invite code from whoever runs the backend. `MULA_REMOTE_URL=https://<host>` points it at another Mula backend; `--no-open` skips the browser. If your network intercepts HTTPS (an office or campus firewall such as FortiGate answers with its own certificate), it connects through an SSH tunnel instead when this computer has the VPS key (`~/.ssh/mula_vps`, or `MULA_VPS_KEY`; `MULA_VPS=user@host` for another backend), and otherwise says what to try.
 
 ### Backend on a VPS
 
