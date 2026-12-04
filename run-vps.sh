@@ -2,8 +2,7 @@
 # Run Mula against the backend on a VPS: start the SSH tunnel (scripts/vps-tunnel.sh) and the
 # frontend, wait until both answer, and open the browser. Ctrl+C stops only what this started.
 #
-#   ./run-vps.sh ubuntu@<vps-ip>              # agents use OpenRouter brains
-#   ./run-vps.sh --ollama ubuntu@<vps-ip>     # also lend the VPS this Mac's Ollama (local brain)
+#   ./run-vps.sh ubuntu@<vps-ip>
 #   ./run-vps.sh --no-open ubuntu@<vps-ip>    # don't open the browser
 #
 # Set MULA_VPS=ubuntu@<vps-ip> (for example in ~/.zshrc) to leave out the address. ./run.sh is
@@ -21,7 +20,7 @@ open_browser=1
 for arg in "$@"; do
   case "$arg" in
     --no-open) open_browser=0 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) tunnel_args+=("$arg") ;;
   esac
 done

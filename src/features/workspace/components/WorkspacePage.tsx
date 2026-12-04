@@ -8,7 +8,7 @@ import { AccountForm } from "@/features/auth";
 import { Project, Workspace, createProject, fetchWorkspace, renameProject } from "../services/projects";
 import ProjectCard from "./ProjectCard";
 import EntryStage from "./EntryStage";
-import type { CreatedProject } from "@/features/orchestrator/services/orchestrator";
+import AgentsSection from "./AgentsSection";
 import "@/features/orchestrator/orchestrator.css";
 import "../workspace.css";
 
@@ -16,8 +16,8 @@ type Account = { id: string; username: string };
 
 /**
  * The page above projects, as one vertical page: first a full-height black screen with the
- * owner's assistant (the orchestrator) as an orb and its chat (EntryStage), then the projects,
- * each a separate business, below. Inviting teammates is a placeholder.
+ * owner's assistant (the orchestrator) as an orb and its onboarding (EntryStage), then two sections:
+ * Projects (each a separate business) and Agents (the account's saved agents, for any project).
  */
 export default function WorkspacePage() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -83,16 +83,6 @@ export default function WorkspacePage() {
     }
   }
 
-  // A project the assistant proposed and the owner confirmed: its card appears below straight away.
-  function addCreated(project: CreatedProject) {
-    setWorkspace((current) => {
-      if (current === null) return current;
-      if (current.projects.some((each) => each.id === project.id)) return current;
-      return { ...current, projects: [...current.projects, project] };
-    });
-    setNotice(`Created “${project.display_name}”. It's in your projects below.`);
-  }
-
   async function rename(project: Project, name: string) {
     setBusy(true);
     try {
@@ -118,7 +108,7 @@ export default function WorkspacePage() {
 
   const full = workspace.projects.length >= workspace.max_projects;
   return <div className="workspace-page">
-    <EntryStage onProjectCreated={addCreated}
+    <EntryStage
       brand={<a href="/" className="workspace-brand" aria-label="Mula home"><MulaLogo /></a>}
       account={<div className="workspace-account">
         <span className="avatar" aria-hidden="true">{account.username.slice(0, 1).toUpperCase()}</span>
@@ -127,15 +117,14 @@ export default function WorkspacePage() {
         <button className="icon-button" type="button" aria-label="Sign out" onClick={signOut} disabled={busy}><Icon name="exit" /></button>
       </div>} />
     <main className="workspace-main" id="projects">
-      <div className="workspace-intro">
-        <p className="workspace-eyebrow">Workspace</p>
-        <h2 className="workspace-title">Your projects</h2>
-        <p>Each project is a separate business, with its own agents, memory and apps.</p>
-      </div>
       <p className="sr-only" role="status">{notice}</p>
       <section className="workspace-projects" aria-labelledby="workspace-projects-title">
         <div className="workspace-section-head">
-          <h3 id="workspace-projects-title">Projects</h3>
+          <div className="workspace-intro">
+            <p className="workspace-eyebrow">Projects</p>
+            <h2 id="workspace-projects-title" className="workspace-title">Your projects</h2>
+            <p>Each project is a separate business, with its own chats, memory and apps.</p>
+          </div>
           <div className="workspace-section-actions">
             {!creating && <button ref={newProjectButton} type="button" className="account-submit" onClick={() => setCreating(true)} disabled={busy || full}>
               New project
@@ -161,6 +150,7 @@ export default function WorkspacePage() {
           {workspace.projects.map((project) => <ProjectCard key={project.id} project={project} busy={busy} onRename={rename} />)}
         </ul>}
       </section>
+      <AgentsSection />
     </main>
   </div>;
 }

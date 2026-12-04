@@ -1,6 +1,9 @@
 # WhatsApp (Business Cloud API)
 
-One WhatsApp Business number per project, answered by the Customer Service agent (`support`). Only
+One WhatsApp Business number per project. Each customer message opens a ticket in the Customer
+Service inbox (`support`), and the owner answers by hand; there are no AI replies since 2026-12-03, and
+no setup page in the app (it lived on the removed Inventory page), so a number is connected through the
+owner API below. Only
 `graph.py` talks to Meta (`graph.facebook.com/<MULA_WHATSAPP_GRAPH_VERSION>`, default `v23.0`).
 
 ## Secrets
@@ -21,8 +24,8 @@ the body is parsed. With `MULA_PUBLIC_URL` set, the status shows the full addres
 - **POST**: the body is read raw (1 MB cap) and `X-Hub-Signature-256` checked with HMAC-SHA256 under the app
   secret **before** parsing (401 on a missing or wrong signature). Each change must carry this connection's
   `metadata.phone_number_id`, otherwise it is ignored and logged without content: a message reaches only the
-  workspace that owns the number. Messages are stored (duplicates dropped by message id) and answered in a
-  background task after a quick 200, so Meta doesn't retry. Status events (sent, delivered, read, failed)
+  workspace that owns the number. Messages are stored (duplicates dropped by message id) and turned into
+  tickets in a background task after a quick 200, so Meta doesn't retry. Status events (sent, delivered, read, failed)
   update the stored message.
 
 ## Sending (`graph.py`)
@@ -46,13 +49,12 @@ in Meta keeps working. Disconnecting forgets the number and secrets; conversatio
 3. In **Business Settings → Users → System users**, create a system user, assign it the app with the
    `whatsapp_business_messaging` and `whatsapp_business_management` permissions, and generate a **permanent token**.
 4. In **App settings → Basic**, copy the **App secret**.
-5. In Mula, **Inventory → WhatsApp Business → Connect WhatsApp**: paste the four values and press Connect.
-6. Copy Mula's **webhook URL** and **verify token** from the card into **WhatsApp → Configuration →
-   Webhook**, press **Verify and save**, then subscribe to the **messages** field. The card then shows
-   "Verified by Meta".
-7. Optional: get a message template approved and add its name and language on the card, to reply after 24 hours.
-8. In **My agents → Add agent → Start from: Customer Service**, keep WhatsApp ticked, and add your products,
-   prices and hours on the **Knowledge base** page. While testing, switch on **Only these numbers** in the
-   agent's Customer service tab.
+5. Send the four values to Mula with `PUT /api/channels/whatsapp` (signed in as the owner, with the
+   project in `X-Mula-Project`; field names in `service.ConnectInput`).
+6. Copy the **webhook URL** and **verify token** from `GET /api/channels/whatsapp` into **WhatsApp →
+   Configuration → Webhook**, press **Verify and save**, then subscribe to the **messages** field. The
+   status then shows `verified_at`.
+7. Optional: get a message template approved and add its name and language with the same `PUT`, to reply
+   after 24 hours.
 
-Tests: `tests/test_webhook.py` (Graph through `httpx.MockTransport`, the runtime mocked; no network).
+Tests: `tests/test_webhook.py` (Graph through `httpx.MockTransport`; no network).

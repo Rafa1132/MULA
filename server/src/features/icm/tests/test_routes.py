@@ -246,6 +246,20 @@ class InventoryTests(WorkspaceRouteCase):
         self.assertEqual(self.upload(b"x", client=member).status_code, 403)
         self.assertEqual(member.post("/api/icm/template").status_code, 403)
 
+    def test_the_account_inventory_needs_no_project(self):
+        # The Workspace page lists the account's agents without choosing a project first.
+        self.add_sample()
+        self.client.post(f"/api/workspaces/{SAMPLE}/save")
+        self.client.headers.pop("X-Mula-Project", None)
+        mine = self.client.get("/api/inventory/mine")
+        self.assertEqual(mine.status_code, 200, mine.text)
+        self.assertEqual([(item["name"], item["version"]) for item in mine.json()["workspaces"]], [(SAMPLE, 1)])
+        self.switch_to_new_account("stranger")
+        self.client.headers.pop("X-Mula-Project", None)
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get("/api/inventory/mine").status_code, 401)
+
     def test_inventories_are_personal(self):
         self.add_sample()
         self.client.post(f"/api/workspaces/{SAMPLE}/save")

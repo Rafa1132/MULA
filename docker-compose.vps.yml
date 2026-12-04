@@ -5,9 +5,8 @@
 #   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build api postgres
 #
 # The api container shares the VPS's network, so its 127.0.0.1 is the VPS's own loopback. That is
-# where the tunnel lands: the Mac's -L reaches the backend on 127.0.0.1:8000, and the optional -R
-# brings the Mac's Ollama to 127.0.0.1:11434 for the "Qwen (local)" brain. The backend, the runtime
-# and Postgres all bind to 127.0.0.1; keep the VPS firewall to SSH only.
+# where the tunnel lands: the Mac's -L reaches the backend on 127.0.0.1:8000. The backend and
+# Postgres bind to 127.0.0.1; keep the VPS firewall to SSH (and 80/443 for Caddy) only.
 services:
   api:
     network_mode: host
@@ -15,11 +14,6 @@ services:
       MULA_API_HOST: 127.0.0.1
       # Postgres publishes 127.0.0.1:5432 on the VPS (docker-compose.yml).
       MULA_DATABASE_HOST: 127.0.0.1
-      # The Mac's Ollama, through the tunnel's -R (scripts/vps-tunnel.sh --ollama). Without it, agents
-      # on the local brain can't answer; agents on an OpenRouter brain don't need the Mac.
-      MULA_MODEL_BASE_URL: http://127.0.0.1:11434/v1
-    # Host networking can't be combined with extra host mappings, and doesn't need them.
-    extra_hosts: !reset []
 
   # The web app (landing page, sign-up and every page), served publicly by Caddy at MULA_WEB_HOST. Like
   # the api it shares the VPS's network and binds the loopback only, so it's reached through Caddy alone:
@@ -34,7 +28,7 @@ services:
   # Public HTTPS (profile "public"): Caddy on ports 80/443 passes /api/*, /health and the workspace MCP
   # server at MULA_PUBLIC_HOST to the backend on 127.0.0.1:8000, and serves the web app on
   # 127.0.0.1:3000 at MULA_WEB_HOST (default app.<MULA_PUBLIC_HOST>; docker/Caddyfile.public). Set
-  # MULA_PUBLIC_HOST in ~/mula/.env on the VPS, and MULA_INVITE_CODE in server/.env.hermes so strangers
+  # MULA_PUBLIC_HOST in ~/mula/.env on the VPS, and MULA_INVITE_CODE in server/.env so strangers
   # can't sign up.
   caddy:
     image: caddy:2.8.4

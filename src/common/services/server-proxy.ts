@@ -58,7 +58,7 @@ export async function proxyBackend(request: Request, path: string) {
     headers["Content-Type"] = request.headers.get("content-type") || "application/octet-stream";
     options.body = body;
   } else if (request.method !== "GET") {
-    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/team") || path.startsWith("/api/forecasting") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels") || path.startsWith("/api/cli") || path.startsWith("/api/claude") || path.startsWith("/api/workspaces") || path.startsWith("/api/inventory") || path.startsWith("/api/icm") || path.startsWith("/api/project/") || path.startsWith("/api/connect/")) && request.body) {
+    if ((path.startsWith("/api/agents/") || path.startsWith("/api/memory") || path.startsWith("/api/projects") || path.startsWith("/api/onboarding") || path.startsWith("/api/orchestrator") || path.startsWith("/api/board") || path.startsWith("/api/knowledge") || path.startsWith("/api/support") || path.startsWith("/api/channels") || path.startsWith("/api/cli") || path.startsWith("/api/claude") || path.startsWith("/api/workspaces") || path.startsWith("/api/inventory") || path.startsWith("/api/icm") || path.startsWith("/api/project/") || path.startsWith("/api/connect/")) && request.body) {
       // JSON can expand CSV characters into escapes; allow that overhead while
       // bounding the upload before buffering or forwarding it to the server.
       const reader = request.body.getReader();
@@ -69,7 +69,6 @@ export async function proxyBackend(request: Request, path: string) {
       if (path.startsWith("/api/memory")) maxBytes = 64_000;
       // A note holds up to 20,000 characters; as UTF-8 inside JSON that can reach ~4 bytes each.
       if (path.startsWith("/api/memory/notes")) maxBytes = 200_000;
-      if (path.startsWith("/api/team")) maxBytes = 100_000;
       // A project name is at most 80 characters.
       if (path.startsWith("/api/projects")) maxBytes = 4_000;
       // A teammate change is a username and a role.

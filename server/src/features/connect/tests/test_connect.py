@@ -122,7 +122,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
 class ConnectCase(AccountFixture):
     def setUp(self):
         super().setUp()
-        for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir)):
+        for patcher in (patch.object(cli_service, "DATA_DIR", self.data_dir),):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(runner.LIVE.clear)

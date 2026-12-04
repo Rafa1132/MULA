@@ -104,7 +104,7 @@ def pool() -> ConnectionPool:
     if _pool is None:
         if not DATABASE_URL:
             raise DatabaseNotConfigured(
-                "MULA_DATABASE_URL is not set. Add it to server/.env.hermes (see server/README.md, 'Database')."
+                "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
             )
         _pool = ConnectionPool(
             DATABASE_URL, min_size=0, max_size=POOL_SIZE, open=True, timeout=CONNECT_TIMEOUT_SECONDS, name="mula",
@@ -152,7 +152,7 @@ def migrate(url: str | None = None, schema: str | None = None, revision: str = "
         schema = SCHEMA
     if not url:
         raise DatabaseNotConfigured(
-            "MULA_DATABASE_URL is not set. Add it to server/.env.hermes (see server/README.md, 'Database')."
+            "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
         )
     config = alembic_config(url, schema)
     refuse_unknown_revision(config, url, schema)
@@ -173,7 +173,7 @@ def ensure_current(url: str | None = None, schema: str | None = None) -> None:
         schema = SCHEMA
     if not url:
         raise DatabaseNotConfigured(
-            "MULA_DATABASE_URL is not set. Add it to server/.env.hermes (see server/README.md, 'Database')."
+            "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
         )
     refuse_unknown_revision(alembic_config(url, schema), url, schema)
     recorded = recorded_revision(url, schema)

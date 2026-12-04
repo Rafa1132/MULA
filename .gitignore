@@ -7,8 +7,7 @@ node_modules/
 .env.local
 *.tsbuildinfo
 .runtime/
-.env.hermes
-# PostgreSQL credentials for docker compose; written by server/scripts/setup_hermes.py.
+# PostgreSQL credentials for docker compose (see server/README.md).
 .env.postgres
 # Browser profiles hold cookies and saved logins; never commit them.
 tokopedia_session/

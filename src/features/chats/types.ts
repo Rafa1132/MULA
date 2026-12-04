@@ -9,10 +9,7 @@ export type ChatSummary = {
   message_count: number;
 };
 
-// "claude-code": the Chats page is the project's chat. "hermes": one conversation per project.
-export type ChatRuntime = "claude-code" | "hermes";
-
-export type ChatList = { runtime: ChatRuntime; chats: ChatSummary[] };
+export type ChatList = { chats: ChatSummary[] };
 
 // `blocks` is a Claude Code reply's saved activity (features/claude); other messages have none.
 // `author` is who sent a user message in a shared project (null for replies and older messages).

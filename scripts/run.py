@@ -44,9 +44,9 @@ def server_ready():
             "The server on port 8000 does not have account memory support. "
             "Stop its Terminal process, then run ./run.sh again to load the updated server."
         )
-    if not responds("http://127.0.0.1:8000/api/team", statuses=(401,)) or not responds("http://127.0.0.1:8000/api/forecasting/latest", statuses=(401,)):
+    if not responds("http://127.0.0.1:8000/api/board", statuses=(401,)):
         raise RuntimeError(
-            "The server on port 8000 does not have agent settings and forecasting support. "
+            "The server on port 8000 does not have Board support. "
             "Stop its Terminal process, then run ./run.sh again to load the updated server."
         )
     return responds("http://127.0.0.1:8000/api/auth/me", statuses=(401,))
@@ -70,7 +70,7 @@ def ensure_database(url, timeout=60):
     PostgreSQL is never started or stopped by this launcher.
     """
     if not url:
-        raise RuntimeError("MULA_DATABASE_URL is missing from server/.env.hermes. See server/README.md, 'Database'.")
+        raise RuntimeError("MULA_DATABASE_URL is missing from server/.env. See server/README.md, 'Database'.")
     if database_answers(url):
         print("Database is already running.", flush=True)
         return
@@ -139,17 +139,10 @@ def launch(name, command, cwd, ready, stack, children, timeout=90):
 def main():
     parser = argparse.ArgumentParser(description="Run Mula with one command.")
     parser.add_argument("--no-open", action="store_true", help="Do not open a browser")
-    parser.add_argument("--no-hermes", action="store_true",
-                        help="Do not start Hermes or Ollama. For MULA_CHAT_RUNTIME=claude-code: the Board, "
-                             "Forecasting and Customer Service need Hermes and will be unavailable.")
     args = parser.parse_args()
-    env_file = ROOT / "server/.env.hermes"
+    env_file = ROOT / "server/.env"
     required = [env_file, ROOT / "server/.venv/bin/python", ROOT / "node_modules/next/dist/bin/next"]
     executables = ["node"]
-    if not args.no_hermes:
-        # Hermes and the local model it uses are only needed when something still runs on them.
-        required.append(ROOT / ".runtime/hermes-source/.hermes/bin/hermes")
-        executables.append("ollama")
     for path in required:
         if not path.exists():
             raise RuntimeError(f"Setup is missing: {path}. Follow server/README.md first.")
@@ -162,32 +155,15 @@ def main():
     os.environ.setdefault("MULA_RELAXED_AUTH", "true")
     settings = dict(dotenv_values(env_file))
     settings.update(os.environ)
-    hermes = (settings.get("HERMES_BASE_URL") or "http://127.0.0.1:8642").rstrip("/")
-    key = settings.get("HERMES_API_KEY")
-    if not key and not args.no_hermes:
-        raise RuntimeError("Hermes API key is missing. Follow server/README.md.")
-    headers = {"Authorization": f"Bearer {key}"}
     LOGS.mkdir(parents=True, exist_ok=True)
     children = []
     try:
         with ExitStack() as stack:
-            if not args.no_hermes:
-                launch("Ollama", ["ollama", "serve"], ROOT,
-                       lambda: responds("http://127.0.0.1:11434/api/tags"), stack, children)
             ensure_database(settings.get("MULA_DATABASE_URL", ""))
             migrate_database()
-            # The server starts before Hermes: Hermes connects to the server's agent tools
-            # (/mcp) once at startup and stops trying after three failed attempts, which would
-            # leave every agent without its tools (remember, forecasts, ask_agent) until Hermes
-            # restarts. The server itself only contacts Hermes when a chat turn starts.
             launch("Server", [str(ROOT / "server/.venv/bin/python"), "-m", "uvicorn", "src.main:app",
                    "--host", "127.0.0.1", "--port", "8000", "--env-file", str(env_file)],
                    ROOT / "server", server_ready, stack, children)
-            if args.no_hermes:
-                print("Hermes and Ollama are not started (--no-hermes): the Board, Forecasting and Customer Service are unavailable.", flush=True)
-            else:
-                launch("Hermes", ["bash", str(ROOT / "server/scripts/start_hermes.sh")], ROOT,
-                       lambda: responds(f"{hermes}/v1/capabilities", headers=headers), stack, children)
             launch("Client", ["node", str(ROOT / "node_modules/next/dist/bin/next"),
                    "dev", "--hostname", "127.0.0.1", "--port", "3000"], ROOT,
                    lambda: responds("http://127.0.0.1:3000/") and

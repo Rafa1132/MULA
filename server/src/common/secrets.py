@@ -22,7 +22,7 @@ class SecretUnavailable(Exception):
 
 def _cipher() -> AESGCM:
     if not config.MULA_SECRET_KEY:
-        raise HTTPException(503, "Channels need MULA_SECRET_KEY on the server first: add one made with `openssl rand -hex 32` to server/.env.hermes and restart.")
+        raise HTTPException(503, "Channels need MULA_SECRET_KEY on the server first: add one made with `openssl rand -hex 32` to server/.env and restart.")
     return AESGCM(bytes.fromhex(config.MULA_SECRET_KEY))
 
 

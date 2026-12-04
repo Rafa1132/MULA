@@ -1,9 +1,10 @@
 // Calls to /api/board. Every call carries the page's project (projectFetch); the server checks the
 // account may open it and only ever opens that project's board.
-import type { Board, Card, CardDetails, CardDraft } from "../types.ts";
+import type { Board, CardDetails, CardDraft, Column } from "../types.ts";
 import { projectFetch } from "../../../common/services/project.ts";
+import { assigneeFromKey } from "./columns.ts";
 
-// The runtime's card ids, for example t_ae9b8693. Checked here so a bad id never builds a URL.
+// Card ids, for example t_3f9c0a1b2d4e5f60. Checked here so a bad id never builds a URL.
 export const CARD_ID = /^t_[0-9a-f]{8,32}$/;
 
 const FALLBACK = "The Board couldn't do that. Please try again.";
@@ -43,14 +44,18 @@ export async function loadCard(cardId: string, signal?: AbortSignal): Promise<Ca
   return (await request(cardPath(cardId), { signal })).json();
 }
 
-/** Trimmed title and notes; an empty agent choice means no agent. */
-export function cleanDraft(draft: CardDraft): CardDraft {
-  let agent = draft.agent;
-  if (agent === "") agent = null;
-  return { title: draft.title.trim(), notes: draft.notes.trim(), agent };
+/** The API body for a new or edited card: trimmed text, and the chosen assignee (null for nobody). */
+export function cleanDraft(draft: CardDraft) {
+  const body: { title: string; notes: string; assignee: { kind: "member" | "agent"; id: string } | null; column?: Column } = {
+    title: draft.title.trim(),
+    notes: draft.notes.trim(),
+    assignee: assigneeFromKey(draft.assignee),
+  };
+  if (draft.column !== undefined) body.column = draft.column;
+  return body;
 }
 
-export async function addCard(draft: CardDraft): Promise<Card> {
+export async function addCard(draft: CardDraft): Promise<CardDetails> {
   return (await request("/api/board/cards", json("POST", cleanDraft(draft)))).json();
 }
 
@@ -58,16 +63,9 @@ export async function changeCard(cardId: string, draft: CardDraft): Promise<Card
   return (await request(cardPath(cardId), json("PATCH", cleanDraft(draft)))).json();
 }
 
-export async function startCard(cardId: string): Promise<CardDetails> {
-  return (await request(cardPath(cardId, "/start"), { method: "POST" })).json();
-}
-
-export async function sendBack(cardId: string): Promise<CardDetails> {
-  return (await request(cardPath(cardId, "/back"), { method: "POST" })).json();
-}
-
-export async function markDone(cardId: string): Promise<CardDetails> {
-  return (await request(cardPath(cardId, "/done"), { method: "POST" })).json();
+/** Move a card to another column. Only tracks where it stands; nothing runs. */
+export async function moveCard(cardId: string, column: Column): Promise<CardDetails> {
+  return (await request(cardPath(cardId), json("PATCH", { column }))).json();
 }
 
 export async function addComment(cardId: string, text: string): Promise<CardDetails> {

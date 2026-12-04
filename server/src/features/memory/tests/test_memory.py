@@ -3,14 +3,11 @@ import sqlite3
 import unittest
 from fastapi.testclient import TestClient
 
-from src.features.agents import service as agents
-from src.features.agents import tools
 from src.features.auth import accounts
 from src.features.memory import filters, pipeline, service, store, summary
 from src.features.memory.filters import MemoryRefused
 from src.main import app
 from tests.support.account_fixture import AccountFixture
-from tests.support.runtime_fixture import answer, gateway, stream_response
 
 
 class MemoryTests(AccountFixture, unittest.TestCase):
@@ -123,77 +120,6 @@ class MemoryTests(AccountFixture, unittest.TestCase):
         self.assertNotIn("PRIVATE", response.text)
         self.add("owner", "password: PRIVATE-VALUE", status=422)
         self.assertEqual(self.client.post("/api/memory/search", json={"question": '" OR 1=1; --'}).status_code, 200)
-
-    def test_memory_is_in_current_system_prompt_not_persisted_user_text(self):
-        entry = self.add("business", "Our coffee supplier is Aroma.")["entry"]
-        requests = []
-        def handler(request):
-            requests.append(json.loads(request.content))
-            return stream_response(answer("Aroma supplies the coffee."))
-        with gateway(handler):
-            response = self.client.post("/api/agents/operator/chat", json={"message": "Who supplies coffee?", "stream": True})
-        events = [json.loads(line) for line in response.text.splitlines()]
-        self.assertEqual(events[-1]["type"], "done")
-        memory_event = next(event for event in events if event["type"] == "memory")
-        self.assertEqual(memory_event["note"], f"Memory used: [{entry['id']}]")
-        system = requests[0]["messages"][0]["content"]
-        self.assertIn("About the business", system)
-        self.assertIn(f"[{entry['id']}] Our coffee supplier is Aroma.", system)
-        self.assertIn("Use remember to save", system)
-        self.assertEqual(requests[0]["messages"][-1]["content"], "Who supplies coffee?")
-        self.assertNotIn("tools", requests[0])
-        snapshot = self.overview()["last_retrieval"]
-        self.assertEqual(snapshot["entries"][0]["id"], entry["id"])
-
-    def test_remember_command_saves_and_reports_duplicates(self):
-        with gateway(lambda request: stream_response(answer("Saved."))):
-            first = self.client.post("/api/agents/operator/chat", json={"message": "/remember owner | I enjoy surfing.", "stream": True})
-            second = self.client.post("/api/agents/operator/chat", json={"message": "/remember owner | I enjoy surfing.", "stream": True})
-            refused = self.client.post("/api/agents/operator/chat", json={"message": "/remember token = abc123def456ghi789"})
-        self.assertEqual(first.status_code, 200)
-        self.assertEqual(refused.status_code, 422)
-        notes = [json.loads(line)["note"] for line in first.text.splitlines() + second.text.splitlines() if json.loads(line)["type"] == "memory"]
-        self.assertTrue(notes[0].startswith("Saved to memory as ["))
-        self.assertTrue(notes[1].startswith("Already in memory as ["))
-        entries = [entry for entry in self.overview()["entries"] if not entry["superseded"]]
-        self.assertEqual([(entry["target"], entry["fact"]) for entry in entries], [("owner", "I enjoy surfing.")])
-        self.assertEqual(self.client.post("/api/agents/operator/chat", json={"message": "/remember elsewhere | fact"}).status_code, 422)
-
-    def test_operator_saves_through_the_remember_tool(self):
-        reply_id = accounts.add_message(self.project["id"], "assistant", "", None)
-        ticket = agents.issue_ticket(self.project["id"], "operator", message_id=reply_id)
-        result = tools.remember(ticket, "business", "The shop closes on Sundays.")
-        self.assertTrue(result.startswith("Saved as memory ["))
-        entry = pipeline.saved_by_message(self.project["id"], reply_id)[0]
-        self.assertEqual(entry["actor"], "operator")
-        self.assertTrue(tools.remember(ticket, "business", "The shop closes on Sundays.").startswith("Already in memory"))
-        corrected = tools.remember(ticket, "business", "The shop closes on Mondays.", replaces=entry["id"])
-        self.assertIn(f"replacing [{entry['id']}]", corrected)
-        with self.assertRaises(tools.ToolError) as refusal:
-            tools.remember(ticket, "owner", "My PIN: 1234")
-        self.assertIn("Not saved", str(refusal.exception))
-        forecasting = agents.issue_ticket(self.project["id"], "forecasting")
-        with self.assertRaises(tools.ToolError):
-            tools.remember(forecasting, "business", "Forecasting may not remember.")
-        # The chat note under the reply says what this turn saved.
-        self.client.put("/api/team/operator", json={"prompt": "", "data": "", "tools": ["csv_read", "memory_read"], "revision": 0, "brain": "qwen"})
-        with self.assertRaises(tools.ToolError):
-            tools.remember(ticket, "business", "Saving is off now.")
-
-    def test_turn_that_saved_reports_it_in_the_stream(self):
-        saved_ids = []
-        def handler(request):
-            # Stand in for the runtime calling the remember tool during the turn.
-            ticket = json.loads(request.content)["messages"][0]["content"].split("every Mula tool call: ")[1].split()[0]
-            saved_ids.append(int(tools.remember(ticket, "business", "We sell tea.").split("[")[1].split("]")[0]))
-            return stream_response(answer("Noted."))
-        with gateway(handler):
-            response = self.client.post("/api/agents/operator/chat", json={"message": "We sell tea.", "stream": True})
-        events = [json.loads(line) for line in response.text.splitlines()]
-        memory_events = [event for event in events if event["type"] == "memory"]
-        self.assertEqual(memory_events[-1]["note"], f"Saved to memory: [{saved_ids[0]}]")
-        history = self.client.get("/api/conversation").json()["messages"]
-        self.assertEqual(history[-1]["note"], f"Saved to memory: [{saved_ids[0]}]")
 
     def test_filters(self):
         self.assertEqual(filters.normalize("  Café  Aroma, Tuesdays! "), "cafe aroma tuesdays")

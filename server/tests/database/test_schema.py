@@ -6,15 +6,15 @@ import psycopg
 from src.common import database
 from tests.support.database_fixture import DatabaseFixture
 
-# Every table 0001_baseline creates (alembic_version is Alembic's own).
+# Every table the migrations leave: 0001_baseline's 33, less the 12 that 0018 drops with the runtime
+# agents, plus the Board's two from 0017 (alembic_version is Alembic's own).
 TABLES = {
     "accounts", "sessions", "login_failures", "workspaces", "workspace_members", "projects", "project_members",
-    "chats", "messages", "agent_settings", "agent_map_positions", "forecast_runs", "agent_tickets",
-    "agent_requests", "agent_links", "client_keys", "project_agents", "onboarding", "orchestrator_messages",
-    "assistant_tickets", "project_proposals", "knowledge_entries", "support_settings", "whatsapp_connections",
-    "support_conversations", "support_messages", "support_tickets", "library_workspaces", "connect_keys",
-    "project_leases", "oauth_clients", "oauth_authorizations", "linked_agents",
+    "chats", "messages", "onboarding", "knowledge_entries", "whatsapp_connections", "support_conversations",
+    "support_messages", "support_tickets", "library_workspaces", "connect_keys", "project_leases",
+    "oauth_clients", "oauth_authorizations", "linked_agents", "board_cards", "board_activity",
 }
+LATEST_REVISION = "0018_remove_runtime_agents"
 
 
 class SchemaTests(DatabaseFixture, unittest.TestCase):
@@ -28,7 +28,7 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         database.migrate()
         with database.database() as db:
             version = db.execute("SELECT version_num FROM alembic_version").fetchall()
-        self.assertEqual([row["version_num"] for row in version], ["0001_baseline"])
+        self.assertEqual([row["version_num"] for row in version], [LATEST_REVISION])
         self.assertEqual(self.tables(), TABLES | {"alembic_version"})
 
     def test_downgrade_to_base_drops_every_table(self):
@@ -49,7 +49,7 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
     def test_the_app_starts_only_on_a_current_schema(self):
         """ensure_current is what the app runs at startup instead of migrating."""
         database.ensure_current()
-        self.assertEqual(database.latest_revision(), "0001_baseline")
+        self.assertEqual(database.latest_revision(), LATEST_REVISION)
         database.downgrade(database.DATABASE_URL, self.schema, "base")
         with self.assertRaises(database.SchemaNotCurrent) as caught:
             database.ensure_current()

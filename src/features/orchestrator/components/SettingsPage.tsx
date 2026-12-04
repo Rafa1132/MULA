@@ -20,7 +20,7 @@ function SaveStatus({ status }: { status: Status }) {
   return <p className="settings-saved" role="status">{status.message}</p>;
 }
 
-/** /settings: the assistant's name and tools, what it knows about the owner (USER.md), its personality, and onboarding again. */
+/** /settings: the assistant's name, what it knows about the owner (USER.md), its personality, and onboarding again. */
 export default function SettingsPage() {
   const [signedIn, setSignedIn] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);

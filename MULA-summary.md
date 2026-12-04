@@ -64,9 +64,9 @@ Potential revenue sources include Workspace subscriptions, usage charges for AI 
 
 ## Current prototype versus product vision
 
-The repository currently contains an early Mula workspace prototype. The implemented experience includes an Operator chat using the Hermes runtime, account-scoped conversation history, CSV analysis, categorized inspectable memory with retrieval, an early Forecasting agent, agent settings, and voice input/output. The README documents the current implementation and its limits.
+The repository currently contains an early Mula workspace prototype. The implemented experience includes project chats answered by Claude Code (on the owner's or each teammate's own computer through Mula Connect), shared live chats, CSV attachments, the Board, ICM workspaces, inspectable memory, and voice input/output. The README documents the current implementation and its limits.
 
-The broader Catalog, public developer-publishing experience, installable third-party products, multi-business collaboration, deployable mini-app builder, and production multi-region service are product direction—not claims about features already available in the prototype. The existing forecasting and Operator features do not yet represent the full agent marketplace or automatic specialist-agent workflow.
+The broader Catalog, public developer-publishing experience, installable third-party products, multi-business collaboration, deployable mini-app builder, and production multi-region service are product direction—not claims about features already available in the prototype.
 
 ## Product principle
 

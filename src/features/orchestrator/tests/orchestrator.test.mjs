@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AssistantError, answerQuestion, confirmProposal, confirmSummary, fetchOnboarding, onboardingTranscript, proposalsByMessage } from "../services/orchestrator.ts";
+import { AssistantError, answerQuestion, confirmSummary, fetchOnboarding, onboardingTranscript, saveAssistantSettings } from "../services/orchestrator.ts";
 
 const BASE = {
   status: "active", finished: null, greeting: "Hi, I'm Mula.",
@@ -58,21 +58,14 @@ test("the assistant's name is the first question; a skipped name shows as Skippe
   assert.equal(onboardingTranscript({ ...NAMED, step: "assistant_name" }).length, 1);
 });
 
-test("proposals are grouped under the reply that made them; ones without a reply are left out", () => {
-  const proposal = (id, message_id) => ({ id, message_id, name: id, description: null, status: "pending", project_id: null });
-  const grouped = proposalsByMessage([proposal("a", 4), proposal("b", 7), proposal("c", 4), proposal("d", null)]);
-  assert.deepEqual([...grouped.keys()], [4, 7]);
-  assert.deepEqual(grouped.get(4).map((each) => each.id), ["a", "c"]);
-  assert.equal(grouped.get(7).length, 1);
-});
-
-test("confirming a proposal posts to its own path and surfaces a full workspace", async (context) => {
+test("saving the assistant's name sends only the name and surfaces the server's reason", async (context) => {
   const calls = [];
   context.mock.method(globalThis, "fetch", async (url, options) => {
     calls.push([url, options]);
-    return Response.json({ detail: "You have 20 projects, the most a workspace can hold for now." }, { status: 409 });
+    return Response.json({ detail: "Use letters, numbers and spaces." }, { status: 422 });
   });
-  await assert.rejects(confirmProposal("abc123"), (error) => error instanceof AssistantError && error.status === 409 && /20 projects/.test(error.message));
-  assert.equal(calls[0][0], "/api/orchestrator/proposals/abc123/confirm");
-  assert.equal(calls[0][1].method, "POST");
+  await assert.rejects(saveAssistantSettings("a: b"), (error) => error instanceof AssistantError && error.status === 422 && /letters/.test(error.message));
+  assert.equal(calls[0][0], "/api/orchestrator/assistant");
+  assert.equal(calls[0][1].method, "PUT");
+  assert.deepEqual(JSON.parse(calls[0][1].body), { name: "a: b" });
 });

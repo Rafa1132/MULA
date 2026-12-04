@@ -7,7 +7,7 @@ is empty (a local database with one login). The running app no longer migrates; 
 that the schema is current and refuses to start otherwise, so its own login can be one that only
 reads and writes rows (`mula_app`). `./run.sh` and `docker/api-start.sh` run this before the app.
 
-Settings come from the process environment first, then `server/.env.hermes`. It prints the
+Settings come from the process environment first, then `server/.env`. It prints the
 revision and never prints a connection string. Exit status 1 when it can't migrate.
 """
 import os
@@ -17,7 +17,7 @@ import sys
 from dotenv import dotenv_values
 
 BACKEND = Path(__file__).resolve().parents[1]
-ENV_FILE = BACKEND / ".env.hermes"
+ENV_FILE = BACKEND / ".env"
 SETTINGS = ("MULA_DATABASE_URL", "MULA_MIGRATION_URL", "MULA_DATABASE_SCHEMA")
 
 

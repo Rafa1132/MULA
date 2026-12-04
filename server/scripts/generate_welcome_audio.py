@@ -4,7 +4,7 @@ Run with the backend environment:
     server/.venv/bin/python server/scripts/generate_welcome_audio.py
 
 It uses the same provider as /api/speech (MULA_SPEECH_PROVIDER, from the environment or
-server/.env.hermes) and writes `<data dir>/speech/welcome-<key>.wav`. Without it, the backend makes
+server/.env) and writes `<data dir>/speech/welcome-<key>.wav`. Without it, the backend makes
 the file on the first request instead; either way it is made once, not per account.
 """
 import asyncio
@@ -17,8 +17,8 @@ sys.path.insert(0, str(BACKEND))
 
 
 def load_backend_env() -> None:
-    """The settings this script needs, from server/.env.hermes, unless the environment has them."""
-    env_file = BACKEND / ".env.hermes"
+    """The settings this script needs, from server/.env, unless the environment has them."""
+    env_file = BACKEND / ".env"
     if not env_file.is_file():
         return
     for line in env_file.read_text(encoding="utf-8").splitlines():

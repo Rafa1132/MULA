@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from src.features.operator.csv_files import CsvFile, prepare_csv
 from src.main import app
 from tests.support.account_fixture import AccountFixture
-from tests.support.runtime_fixture import answer, gateway, stream_response
 
 
 class CsvParsingTests(unittest.TestCase):
@@ -72,37 +71,6 @@ class CsvParsingTests(unittest.TestCase):
 
 
 class CsvChatTests(AccountFixture, unittest.TestCase):
-    def test_csv_reaches_runtime_and_metadata_survives_reload(self):
-        requests = []
-
-        def handler(request):
-            requests.append(json.loads(request.content))
-            return stream_response(answer("Total: 30"))
-
-        with gateway(handler):
-            response = self.client.post("/api/agents/operator/chat", json={
-                "message": "What is the total?", "stream": True,
-                "csv_file": {"name": "sales.csv", "content": "item,amount\nTea,10\nCoffee,20\n"},
-            })
-        events = [json.loads(line) for line in response.text.splitlines()]
-        self.assertEqual(events[-1]["type"], "done")
-        self.assertEqual(events[1]["type"], "attachment")
-        prompt = requests[0]["messages"][-1]["content"]
-        self.assertIn('"sum": "30"', prompt)
-        self.assertIn('"Coffee", "20"', prompt)
-        self.assertNotIn("tools", requests[0])
-        saved = self.client.get("/api/conversation").json()["messages"]
-        self.assertEqual(saved[0]["text"], "What is the total?")
-        self.assertIn("sales.csv · 2 rows · 2 columns", saved[0]["note"])
-
-    def test_invalid_csv_does_not_save_messages_or_call_model(self):
-        with gateway(lambda _: self.fail("Invalid CSV must not reach the model")):
-            response = self.client.post("/api/agents/operator/chat", json={
-                "message": "Analyze", "csv_file": {"name": "bad.csv", "content": "a,b\n1\n"},
-            })
-        self.assertEqual(response.status_code, 422)
-        self.assertEqual(self.client.get("/api/conversation").json()["messages"], [])
-
     def test_csv_still_requires_account(self):
         response = TestClient(app).post("/api/agents/operator/chat", json={
             "message": "Analyze", "csv_file": {"name": "sales.csv", "content": "a\n1\n"},

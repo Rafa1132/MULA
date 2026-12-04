@@ -19,7 +19,7 @@ async function request(path: string, signal?: AbortSignal) {
 
 export async function listChats(signal?: AbortSignal): Promise<ChatList> {
   const result = await (await request("/api/chats", signal)).json();
-  if (!result || !Array.isArray(result.chats) || typeof result.runtime !== "string") throw new Error("The server sent chats Mula can't read.");
+  if (!result || !Array.isArray(result.chats)) throw new Error("The server sent chats Mula can't read.");
   return result;
 }
 

@@ -11,7 +11,6 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from src.main import app
-from src.common import config
 from src.common.paths import PROJECT_ROOT
 from src.features.auth import service as accounts
 from src.features.claude_code import commands, runner, service
@@ -23,9 +22,7 @@ from tests.support.account_fixture import AccountFixture
 class ClaudeRouteCase(AccountFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        for patcher in (patch.object(config, "MULA_CHAT_RUNTIME", "claude-code"), patch.object(cli_service, "DATA_DIR", self.data_dir)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        # DatabaseFixture already points cli_service.DATA_DIR at self.data_dir.
         self.fake = install_fake_claude(self, self.data_dir)
         self.addCleanup(runner.LIVE.clear)
         commands.forget()
@@ -355,7 +352,7 @@ class FolderAndCommandTests(ClaudeRouteCase):
     def test_dangerous_or_unusable_folders_are_refused(self):
         file_path = self.data_dir / "a-file"
         file_path.write_text("x")
-        for bad in ("/", str(Path.home()), str(PROJECT_ROOT), str(PROJECT_ROOT / ".runtime"), str(PROJECT_ROOT / ".runtime" / "hermes"),
+        for bad in ("/", str(Path.home()), str(PROJECT_ROOT), str(PROJECT_ROOT / ".runtime"),
                     "relative/path", "", "   ", str(self.data_dir / "missing"), str(file_path)):
             with self.subTest(path=bad):
                 self.assertEqual(self.client.put("/api/claude/folder", json={"path": bad}).status_code, 422)

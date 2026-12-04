@@ -35,7 +35,7 @@ The welcome's words are fixed, so its audio is made once and kept at `<data dir>
 
 ## Provider
 
-`MULA_SPEECH_PROVIDER` in `server/.env.hermes` picks the voice:
+`MULA_SPEECH_PROVIDER` in `server/.env` picks the voice:
 
 | Value | Engine | Notes |
 |---|---|---|

@@ -11,6 +11,9 @@ type Props = {
   // On /login and /register the switch is a link to the other page; elsewhere (a page whose
   // session expired) it flips the form in place so the page can reload after signing in.
   standalone?: boolean;
+  // Inside another page's card (the landing page): only the fields and the submit button. That
+  // page brings its own heading and its own way to the other mode.
+  embedded?: boolean;
 };
 
 type Rules = { relaxed: boolean; inviteRequired: boolean };
@@ -26,7 +29,7 @@ async function fetchRules(): Promise<Rules> {
   return { relaxed: rules.relaxed === true, inviteRequired: rules.invite_required === true };
 }
 
-export default function AccountForm({ onSignedIn, mode = "login", standalone = false }: Props) {
+export default function AccountForm({ onSignedIn, mode = "login", standalone = false, embedded = false }: Props) {
   const [signup, setSignup] = useState(mode === "register");
   const [rules, setRules] = useState<Rules>(DEFAULT_RULES);
   const [username, setUsername] = useState("");
@@ -99,11 +102,7 @@ export default function AccountForm({ onSignedIn, mode = "login", standalone = f
     setError("");
   }
 
-  return <main className="account-screen">
-    <form className="account-card" onSubmit={submit} aria-labelledby="account-title">
-      <a href="/" className="account-home" aria-label="Mula home"><MulaLogo /></a>
-      <h1 id="account-title">{title}</h1>
-      <p>Your business, your agents, one ongoing conversation.</p>
+  const fields = <>
       <label htmlFor="username">Username</label>
       <input id="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" maxLength={40} pattern={usernamePattern} aria-describedby="username-hint" required disabled={busy} />
       <small id="username-hint">{usernameHint}</small>
@@ -117,6 +116,18 @@ export default function AccountForm({ onSignedIn, mode = "login", standalone = f
       </>}
       {error && <p className="error" role="alert">{error}</p>}
       <button className="account-submit" disabled={busy}>{action}</button>
+  </>;
+
+  if (embedded) {
+    return <form className="account-form-embedded" onSubmit={submit} aria-label={action}>{fields}</form>;
+  }
+
+  return <main className="account-screen">
+    <form className="account-card" onSubmit={submit} aria-labelledby="account-title">
+      <a href="/" className="account-home" aria-label="Mula home"><MulaLogo /></a>
+      <h1 id="account-title">{title}</h1>
+      <p>Your business, your agents, one ongoing conversation.</p>
+      {fields}
       {standalone && <a className="account-toggle account-link" href={toggleHref}>{toggle}</a>}
       {!standalone && <button className="account-toggle" type="button" disabled={busy} onClick={switchMode}>{toggle}</button>}
     </form>

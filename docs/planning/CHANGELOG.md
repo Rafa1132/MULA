@@ -2,6 +2,18 @@
 
 Dates use Asia/Jakarta. Entries before 13 November 2026 are condensed. Each entry names its author.
 
+## 4 December 2026 — Squashed baseline merged with the Hermes removal and the Board tables (El Kahfi, with Claude)
+
+Main had moved on: Rafung removed Hermes and added the Board's PostgreSQL tables (`0017_board`,
+`0018_remove_runtime_agents`) on top of the old 16-revision chain, which the squash had replaced.
+
+- The history is now `0001_baseline` (the 16 squashed), `0017_board`, `0018_remove_runtime_agents`.
+  `0017_board` follows `0001_baseline` instead of `0016_linked_agents`; nothing else in it changed.
+- 0018 leaves 21 of the baseline's 33 tables; with the Board's two, the schema has 23 tables.
+- The env file is `server/.env` (main renamed it from `.env.hermes`); the migration step reads it.
+- `test_launcher` now fakes the migration step, so it no longer depends on the developer's real env file.
+- A Neon database at `0001_baseline` upgrades with the migration step; no rebuild needed.
+
 ## 2 December 2026 — The app no longer migrates; a separate step does (El Kahfi, with Claude)
 
 Request: take table building out of the app's startup, so the app can log in as a row-only user and row-level security will apply to it (Postgres lets a table's owner skip it).

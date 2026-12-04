@@ -4,7 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src.main import app  # first: the app import settles the features' import order
-from src.features.knowledge import grounding, service
+from src.features.knowledge import service
 from tests.support.account_fixture import AccountFixture
 
 
@@ -58,19 +58,6 @@ class KnowledgeTests(AccountFixture, unittest.TestCase):
         with patch.object(service, "MAX_ENTRIES", 1):
             self.add()
             self.assertEqual(self.client.post("/api/knowledge", json={"kind": "faq", "title": "t", "body": "b"}).status_code, 409)
-
-
-class GroundingTests(unittest.TestCase):
-    def test_numbers_must_come_from_the_knowledge_base_or_the_customer(self):
-        knowledge = "Nasi goreng: Rp 25.000. Open 08:00 to 17:00."
-        self.assertEqual(grounding.unsupported_numbers("Nasi goreng is Rp 25,000.", knowledge), set())
-        self.assertEqual(grounding.unsupported_numbers("We're open from 08:00 until 17:00.", knowledge), set())
-        self.assertEqual(grounding.unsupported_numbers("Nasi goreng is Rp 20.000 today!", knowledge), {"20000"})
-        self.assertEqual(grounding.unsupported_numbers("We have 40 in stock.", knowledge), {"40"})
-        # The customer's own order number may be repeated back.
-        self.assertEqual(grounding.unsupported_numbers("About order 88123: let me check.", knowledge, "Where is order 88123?"), set())
-        # Single digits are not facts worth blocking a reply for.
-        self.assertEqual(grounding.unsupported_numbers("Give me 1 moment.", knowledge), set())
 
 
 if __name__ == "__main__":

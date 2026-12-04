@@ -69,13 +69,32 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await fakeApi(page);
     await page.goto(baseURL + "/");
-    // Black in both themes, with the title and the three ways in.
-    await page.getByRole("heading", { level: 1, name: "MULA Demo" }).waitFor();
+    // Black in both themes: the top bar with Download and Pricing, the headline and the centred sign-in card.
+    await page.getByRole("heading", { level: 1, name: "Run what’s next" }).waitFor();
     assert.equal(await page.locator(".landing").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(0, 0, 0)");
-    assert.equal(await page.getByRole("link", { name: "Log in" }).getAttribute("href"), "/login");
+    const nav = page.getByRole("navigation", { name: "Mula" });
+    assert.equal(await nav.getByRole("link", { name: "Download" }).getAttribute("href"), "/download");
+    const catalogueLink = nav.getByRole("link", { name: "Catalogue (opens in a new tab)" });
+    assert.equal(await catalogueLink.getAttribute("href"), "/mula-catalogue");
+    assert.equal(await catalogueLink.getAttribute("target"), "_blank");
+    assert.equal(await catalogueLink.getAttribute("rel"), "noopener noreferrer");
+    // Signed out: Log in at the top right, and no profile menu.
+    assert.equal(await page.locator(".landing-nav-account").getByRole("link", { name: "Log in" }).getAttribute("href"), "/login");
+    assert.equal(await page.locator(".profile-button").count(), 0);
+    assert.equal(await nav.getByRole("link", { name: "Pricing" }).getAttribute("href"), "/pricing");
     assert.equal(await page.getByRole("link", { name: "Get started" }).getAttribute("href"), "/register");
-    assert.equal(await page.getByRole("link", { name: "Go to Mula Workspace" }).getAttribute("href"), "/workspace");
-    for (const locator of [page.locator(".landing-title"), page.getByRole("link", { name: "Log in" }), page.getByRole("link", { name: "Get started" })]) {
+    const card = page.locator(".landing-card");
+    await card.getByLabel("Username").waitFor();
+    await card.getByRole("button", { name: "Log in" }).waitFor();
+    assert.equal(await nav.getByRole("link", { name: "About" }).count(), 0);
+    // About sits below the sign-in card, out of the first screen.
+    const about = page.getByRole("region", { name: "Software that small businesses can actually use." });
+    assert.ok((await about.boundingBox()).y >= 900, "About starts below the fold");
+    for (const name of ["Mula Workspace", "Mula Agents", "Mula Catalogue"]) await about.getByRole("heading", { level: 4, name }).waitFor();
+    // The card sits in the middle of the page, with no visual beside it.
+    const box = await card.boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - 640) <= 2, `card centred, middle at ${box.x + box.width / 2}`);
+    for (const locator of [page.locator(".landing-title"), nav.getByRole("link", { name: "Pricing" }), page.getByRole("link", { name: "Get started" }), card.getByRole("button", { name: "Log in" })]) {
       const ratio = await contrastOf(locator);
       assert.ok(ratio >= 4.5, `${scheme}: contrast ${ratio.toFixed(2)} for ${await locator.evaluate((element) => element.className)}`);
     }
@@ -84,15 +103,72 @@ try {
     await page.close();
   }
 
-  // Keyboard: the first stops are Log in, then Get started.
+  // Keyboard: the logo, Download, Pricing, Get started, then the card's username field.
   const keys = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await fakeApi(keys);
+  const landingCalls = await fakeApi(keys);
   await keys.goto(baseURL + "/");
-  await keys.keyboard.press("Tab");
-  assert.equal(await keys.evaluate(() => document.activeElement.textContent), "Log in");
-  await keys.keyboard.press("Tab");
-  assert.equal(await keys.evaluate(() => document.activeElement.textContent), "Get started");
-  await keys.keyboard.press("Enter");
+  // Wait for the account check, which adds Log in to the top bar.
+  await keys.locator(".landing-nav-account").getByRole("link", { name: "Log in" }).waitFor();
+  const focusOrder = [];
+  for (let step = 0; step < 7; step += 1) {
+    await keys.keyboard.press("Tab");
+    focusOrder.push(await keys.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id || document.activeElement.textContent));
+  }
+  assert.deepEqual(focusOrder, ["Mula home", "Download", "Catalogue (opens in a new tab)", "Pricing", "Log in", "Get started", "username"]);
+
+  // Logging in from the card uses the real login call and shows its error in place.
+  await keys.getByLabel("Username").fill("owner");
+  await keys.getByLabel("Password").fill("wrong-password-1");
+  await keys.getByRole("button", { name: "Log in" }).click();
+  await keys.getByRole("alert").filter({ hasText: "Incorrect username or password." }).waitFor();
+  assert.deepEqual(landingCalls.filter((call) => call.path === "/api/auth/login").at(-1).body, { username: "owner", password: "wrong-password-1" });
+
+  // Download: the same top bar with Download marked current, a button for the visitor's platform,
+  // and every platform listed. No build exists yet, so no entry is a link.
+  await keys.goto(baseURL + "/download");
+  await keys.getByRole("heading", { level: 1, name: "Mula" }).waitFor();
+  assert.equal(await keys.getByRole("navigation", { name: "Mula" }).getByRole("link", { name: "Download" }).getAttribute("aria-current"), "page");
+  assert.equal(await keys.locator(".download-primary").getAttribute("href"), "#apps");
+  assert.deepEqual(await keys.locator(".download-row dt").allTextContents(), ["iOS", "Android", "Windows", "macOS", "Linux"]);
+  assert.equal(await keys.locator("a.download-option").count(), 0);
+
+  // Catalogue: a public shop anyone can browse, a page of its own with no top bar: agents only for
+  // now, without the built-in Operator.
+  await keys.goto(baseURL + "/mula-catalogue");
+  await keys.getByRole("heading", { level: 1, name: "Mula Catalogue" }).waitFor();
+  // A page of its own: no top bar.
+  assert.equal(await keys.locator(".landing-nav").count(), 0);
+  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Store", "Marketing", "Sales", "Customer service"]);
+  assert.equal(await keys.getByRole("button", { name: "Apps" }).count(), 0);
+  await keys.getByLabel("Search the catalogue").fill("promo");
+  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Marketing"]);
+  await keys.getByLabel("Search the catalogue").fill("zzzz");
+  await keys.getByText("Nothing matches that search.").waitFor();
+
+  // A product page: readable signed out. Every listed agent is a placeholder, so its button says
+  // Coming soon. Apps and the Operator have no page.
+  await keys.goto(baseURL + "/mula-catalogue/sales");
+  await keys.getByRole("heading", { level: 1, name: "Sales" }).waitFor();
+  assert.equal(await keys.locator(".landing-nav").count(), 0);
+  assert.equal(await keys.getByRole("link", { name: "← All of the Catalogue" }).getAttribute("href"), "/mula-catalogue");
+  await keys.getByRole("button", { name: "Coming soon" }).waitFor();
+  for (const path of ["/mula-catalogue/operator", "/mula-catalogue/tokopedia-sync", "/mula-catalogue/not-a-real-entry"]) {
+    const missing = await keys.goto(baseURL + path);
+    assert.equal(missing.status(), 404, path);
+  }
+
+  // Pricing: a placeholder with three tiers; Personal is free and Team is 50k per person per month.
+  await keys.goto(baseURL + "/pricing");
+  await keys.getByRole("heading", { level: 1, name: "Pricing" }).waitFor();
+  assert.equal(await keys.getByRole("navigation", { name: "Mula" }).getByRole("link", { name: "Pricing" }).getAttribute("aria-current"), "page");
+  assert.deepEqual(await keys.locator(".pricing-card h2").allTextContents(), ["Personal", "Team", "Enterprise"]);
+  assert.equal(await keys.getByRole("region", { name: "Personal" }).locator(".pricing-amount").textContent(), "Free");
+  const team = keys.getByRole("region", { name: "Team" });
+  assert.equal(await team.locator(".pricing-amount").textContent(), "50k");
+  assert.equal(await team.locator(".pricing-period").textContent(), "per person / month");
+
+  await keys.goto(baseURL + "/");
+  await keys.getByRole("link", { name: "Get started" }).click();
   await keys.waitForURL("**/register");
 
   // Register, in development mode: any non-empty name and password, then straight to the workspace.
@@ -128,17 +204,31 @@ try {
   await returning.goto(baseURL + "/login");
   await returning.waitForURL("**/workspace");
 
+  // Signed in: the landing page offers the workspace in place of the card, and the top bar shows a
+  // profile menu (no Log in) with the workspace and Sign out.
+  const member = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await fakeApi(member, { signedIn: true });
+  await member.goto(baseURL + "/");
+  assert.equal(await member.getByRole("link", { name: "Go to workspace" }).getAttribute("href"), "/workspace");
+  assert.equal(await member.locator(".landing-card").count(), 0);
+  assert.equal(await member.locator(".landing-nav-account").getByRole("link", { name: "Log in" }).count(), 0);
+  await member.getByRole("button", { name: "Account: owner" }).click();
+  await member.getByText("Signed in as").waitFor();
+  assert.equal(await member.locator(".profile-menu").getByRole("link", { name: "Open workspace" }).getAttribute("href"), "/workspace");
+  await member.keyboard.press("Escape");
+  assert.equal(await member.locator(".profile-menu").count(), 0);
+
   // Phone width: everything fits, nothing scrolls sideways.
   const phone = await browser.newPage({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });
   await fakeApi(phone);
-  for (const path of ["/", "/login", "/register"]) {
+  for (const path of ["/", "/download", "/mula-catalogue", "/mula-catalogue/sales", "/pricing", "/login", "/register"]) {
     await phone.goto(baseURL + path);
     await phone.locator("h1").first().waitFor();
     await noSideScroll(phone);
   }
   await phone.goto(baseURL + "/");
   await phone.screenshot({ path: `${screenshots}/landing-phone.png`, fullPage: true });
-  console.log("Landing browser check passed: hero, how it works, placeholders, contrast in both themes, keyboard order, register (relaxed rules, taken name, to the workspace), login (strict rules, error), signed-in shortcuts, phone width.");
+  console.log("Landing browser check passed: top bar, centred sign-in card, contrast in both themes, keyboard order, login from the card, download, catalogue shop and product pages, pricing, signed-in landing and profile menu, register (relaxed rules, taken name, to the workspace), login (strict rules, error), signed-in shortcuts, phone width.");
 } finally {
   await browser.close();
 }

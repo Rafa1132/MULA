@@ -38,10 +38,9 @@ class ProjectTests(AccountFixture, unittest.TestCase):
         self.assertEqual(other.patch(f"/api/projects/{self.project['id']}", json={"name": "Mine now"}).status_code, 404)
         self.assertEqual([project["id"] for project in other.get("/api/projects").json()], [other_project["id"]])
 
-    def test_each_project_keeps_its_own_memory_and_conversation(self):
+    def test_each_project_keeps_its_own_memory(self):
         self.client.post("/api/memory/entries", json={"target": "business", "fact": "The bakery opens at six in the morning."})
         second = self.client.post("/api/projects", json={"name": "Coffee cart"}).json()
         header = {"X-Mula-Project": second["id"]}
         self.assertEqual(self.client.get("/api/memory", headers=header).json()["entries"], [])
-        self.assertNotEqual(self.client.get("/api/conversation", headers=header).json()["session_id"], self.project_conversation)
         self.assertEqual(len(self.client.get("/api/memory").json()["entries"]), 1)
