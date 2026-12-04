@@ -3,13 +3,9 @@
 .workspace-page { min-height: 100dvh; background: var(--background); color: var(--ink); }
 
 /* The entry screen is the shared chat screen (features/chat/chat.css), one screen tall, with what
-   only the workspace has: Tap to begin, the voice note and the cue down to the projects. */
+   only the workspace has: the cue down to the projects. */
 .entry-stage { height: 100svh; min-height: 520px; flex: none; }
 .entry-blank { min-height: 100svh; background: #000; }
-.entry-begin { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: auto 0; }
-.entry-begin-button { padding: 14px 28px; font-size: 15px; }
-.entry-quiet { background: none; border: 0; padding: 6px; color: var(--ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
-.entry-voice-note { margin: 0; font-size: 13px; color: var(--muted); text-align: center; line-height: 1.5; }
 .entry-cue { align-self: center; flex-shrink: 0; margin: 0 0 14px; padding: 8px 14px; border-radius: var(--radius-pill); color: var(--ink); font-size: 13px; text-decoration: none; }
 .entry-cue:hover { text-decoration: underline; text-underline-offset: 3px; }
 

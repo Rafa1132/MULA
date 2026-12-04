@@ -75,6 +75,23 @@ class ClaudeTests(unittest.TestCase):
         self.assertIn("left alone", reason)
         self.assertEqual([call[2] for call in fake.calls], ["get"])
 
+    def test_another_mula_projects_server_keeps_its_name_and_this_one_gets_its_own(self):
+        other = "https://mula.example.com/workspace-mcp/ffffffff-1f2d-4c5b-8a7e-9d0c1b2a3f4e/shop-mcp"
+
+        class TwoNames(FakeClaude):
+            def __call__(self, argv, env):
+                self.calls.append(argv)
+                if argv[2] == "get" and argv[3] == "shop-mcp":
+                    return subprocess.CompletedProcess(argv, 0, f"URL: {other}\n", "")
+                if argv[2] == "get":
+                    return subprocess.CompletedProcess(argv, 1, "", "No MCP server found")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+        fake = TwoNames()
+        self.assertIsNone(agent_setup.add_to_claude("claude", SERVER, self.helper, {}, runner=fake))
+        self.assertEqual(fake.calls[-1][5], "shop-mcp-0b9e")
+        self.assertNotIn("remove", [call[2] for call in fake.calls], "the other project's server stays")
+
     def test_a_refusal_says_why(self):
         reason = agent_setup.add_to_claude("claude", SERVER, self.helper, {}, runner=FakeClaude(add_fails=True))
         self.assertEqual(reason, "Couldn't add shop-mcp to Claude Code: Invalid configuration")
@@ -142,7 +159,7 @@ class CodexTests(unittest.TestCase):
         self.assertEqual((self.folder / "config.toml.before-mula").read_text(), original)
 
     def test_its_own_block_is_replaced_in_place(self):
-        before = 'a = 1\n\n[mcp_servers.shop-mcp]\nurl = "https://old.example.com/workspace-mcp/x/shop-mcp"\n' \
+        before = f'a = 1\n\n[mcp_servers.shop-mcp]\nurl = "https://old.example.com/workspace-mcp/{PROJECT}/shop-mcp"\n' \
                  '[mcp_servers.shop-mcp.env]\nX = "1"\n\n[profiles.work]\nmodel = "o3"\n'
         self.config.write_text(before)
         self.assertIsNone(agent_setup.add_to_codex(self.config, self.codex))
@@ -158,6 +175,17 @@ class CodexTests(unittest.TestCase):
         self.config.write_text(before)
         self.assertIn("left alone", agent_setup.add_to_codex(self.config, self.codex))
         self.assertEqual(self.config.read_text(), before)
+
+    def test_another_mula_projects_block_stays_and_this_one_gets_its_own_name(self):
+        before = '[mcp_servers.shop-mcp]\nurl = "https://m.example.com/workspace-mcp/ffffffff-1f2d-4c5b-8a7e-9d0c1b2a3f4e/shop-mcp"\n'
+        self.config.write_text(before)
+        self.assertIsNone(agent_setup.add_to_codex(self.config, self.codex))
+        text = self.config.read_text()
+        self.assertTrue(text.startswith(before))
+        self.assertIn("[mcp_servers.shop-mcp-0b9e]\n", text)
+        # Connecting again replaces its own block under that name, not a third one.
+        self.assertIsNone(agent_setup.add_to_codex(self.config, self.codex))
+        self.assertEqual(self.config.read_text().count("[mcp_servers.shop-mcp-0b9e]"), 1)
 
     def test_a_missing_file_is_created_owner_only(self):
         self.assertIsNone(agent_setup.add_to_codex(self.config, self.codex))

@@ -8,7 +8,8 @@ MCP server to Claude Code and Codex, with the keys the server handed out (comput
   which is what the manual setup has people paste today. Everything else in the file stays as it was.
 
 Only Mula's own entries are added or replaced: a server of the same name that isn't a Mula address is
-left alone and reported.
+left alone and reported. One that is another Mula project's (two accounts, or two projects, with the same
+name on one computer) is kept too, and this project gets `<name>-<first 4 id characters>` instead.
 """
 
 import json
@@ -89,13 +90,25 @@ def run(argv: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
                           timeout=COMMAND_SECONDS, check=False)
 
 
+def own_name(server: dict) -> str:
+    """The name for this project when its usual name is taken by another Mula project."""
+    return f"{server['name']}-{server['project_id'][:4]}"
+
+
 def add_to_claude(binary: str, server: dict, helper: str, env: dict[str, str], runner=run) -> str | None:
     """Adds the server to Claude Code (user scope). Returns None when added, else why it was skipped."""
     name = server["name"]
+    this_project = f"{MULA_ADDRESS}{server['project_id']}"
     found = runner([binary, "mcp", "get", name], env)
-    if found.returncode == 0:
-        if f"{MULA_ADDRESS}{server['project_id']}" not in found.stdout:
+    if found.returncode == 0 and this_project not in found.stdout:
+        if MULA_ADDRESS not in found.stdout:
             return f"Claude Code already has a server named {name} that isn't this Mula project; it was left alone."
+        # Another Mula project has this name: keep it, and use this project's own name.
+        name = own_name(server)
+        found = runner([binary, "mcp", "get", name], env)
+        if found.returncode == 0 and this_project not in found.stdout:
+            return f"Claude Code already has servers named {server['name']} and {name} for other projects; both were left alone."
+    if found.returncode == 0:
         runner([binary, "mcp", "remove", "--scope", "user", name], env)
     entry = json.dumps({"type": "http", "url": server["url"], "headersHelper": helper})
     added = runner([binary, "mcp", "add-json", "--scope", "user", name, entry], env)
@@ -108,10 +121,10 @@ def add_to_claude(binary: str, server: dict, helper: str, env: dict[str, str], r
     return None
 
 
-def codex_block(server: dict) -> str:
+def codex_block(server: dict, name: str) -> str:
     """The lines Codex reads for one server. Every value was checked by checked_server, so none holds
     a quote or a newline."""
-    return (f"[mcp_servers.{server['name']}]\n"
+    return (f"[mcp_servers.{name}]\n"
             f"url = \"{server['url']}\"\n"
             f"http_headers = {{ \"Authorization\" = \"Bearer {server['secret']}\" }}\n")
 
@@ -135,12 +148,28 @@ def block_bounds(lines: list[str], name: str) -> tuple[int, int] | None:
     return start, len(lines)
 
 
+def block_urls(lines: list[str], bounds: tuple[int, int]) -> list[str]:
+    start, end = bounds
+    return [line for line in lines[start:end] if line.lstrip().startswith("url")]
+
+
 def with_codex_server(text: str, server: dict) -> str | None:
     """config.toml with this server's block added or replaced; None if the name belongs to a server
-    that isn't Mula's. Lines outside the block are kept exactly."""
+    that isn't Mula's (or to other Mula projects under both names). Lines outside the block are kept
+    exactly."""
     lines = text.splitlines(keepends=True)
-    bounds = block_bounds(lines, server["name"])
-    block = codex_block(server)
+    this_project = f"{MULA_ADDRESS}{server['project_id']}"
+    name = server["name"]
+    bounds = block_bounds(lines, name)
+    if bounds is not None and not any(this_project in url for url in block_urls(lines, bounds)):
+        if not any(MULA_ADDRESS in url for url in block_urls(lines, bounds)):
+            return None
+        # Another Mula project has this name: keep it, and use this project's own name.
+        name = own_name(server)
+        bounds = block_bounds(lines, name)
+        if bounds is not None and not any(this_project in url for url in block_urls(lines, bounds)):
+            return None
+    block = codex_block(server, name)
     if bounds is None:
         prefix = text
         if prefix and not prefix.endswith("\n"):
@@ -149,8 +178,6 @@ def with_codex_server(text: str, server: dict) -> str | None:
             prefix += "\n"
         return prefix + block
     start, end = bounds
-    if not any(MULA_ADDRESS in line for line in lines[start:end] if line.lstrip().startswith("url")):
-        return None
     tail = lines[end:]
     if tail:
         block += "\n"
