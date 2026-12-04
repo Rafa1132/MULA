@@ -130,11 +130,12 @@ try {
   assert.equal(await keys.getByRole("navigation", { name: "Mula" }).getByRole("link", { name: "Catalogue" }).getAttribute("aria-current"), "page");
   assert.equal(await keys.locator(".catalogue-status").textContent(), "TBD");
 
-  // Pricing: a placeholder with three tiers; only Team's price (50k per person per month) is set.
+  // Pricing: a placeholder with three tiers; Personal is free and Team is 50k per person per month.
   await keys.goto(baseURL + "/pricing");
   await keys.getByRole("heading", { level: 1, name: "Pricing" }).waitFor();
   assert.equal(await keys.getByRole("navigation", { name: "Mula" }).getByRole("link", { name: "Pricing" }).getAttribute("aria-current"), "page");
   assert.deepEqual(await keys.locator(".pricing-card h2").allTextContents(), ["Personal", "Team", "Enterprise"]);
+  assert.equal(await keys.getByRole("region", { name: "Personal" }).locator(".pricing-amount").textContent(), "Free");
   const team = keys.getByRole("region", { name: "Team" });
   assert.equal(await team.locator(".pricing-amount").textContent(), "50k");
   assert.equal(await team.locator(".pricing-period").textContent(), "per person / month");

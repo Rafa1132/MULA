@@ -3,11 +3,12 @@ import "../landing.css";
 
 type Tier = { name: string; price: string; period: string; summary: string; features: string[]; cta: string; href: string; featured: boolean };
 
-// Placeholder: only the Team price (50k per person per month) is decided. The other tiers' names,
-// prices and features are stand-ins until the plans are settled.
+// Placeholder: the prices are decided (Personal free, Team 50k per person per month) except
+// Enterprise's. The tier names, Enterprise's price and the features are stand-ins until the plans
+// are settled.
 const TIERS: Tier[] = [
   {
-    name: "Personal", price: "TBD", period: "", summary: "For one owner running their own workspace.",
+    name: "Personal", price: "Free", period: "", summary: "For one owner running their own workspace.",
     features: ["Your own workspace", "Project chats", "Board and memory"],
     cta: "Get started", href: "/register", featured: false,
   },
