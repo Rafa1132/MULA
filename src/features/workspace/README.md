@@ -1,6 +1,6 @@
 # Workspace (client)
 
-The page at `/workspace`: everything above the projects. A signed-in user lands here after logging in or registering. It is one vertical page: a full-height black entry screen with the owner's assistant, then the projects below.
+The page at `/workspace`: everything above the projects. A signed-in user lands here after logging in or registering. It is one vertical page: a full-height black entry screen with the owner's assistant, then two sections, **Projects** and **Agents**.
 
 ## What it does
 
@@ -11,6 +11,7 @@ The page at `/workspace`: everything above the projects. A signed-in user lands 
   - **Focus:** lands on **Tap to begin**, then in the chat input once the welcome starts, but only if the owner hasn't already put it somewhere; on touch screens it never moves into the input, so the keyboard doesn't cover the orb.
   - The orb shows `speaking` while the welcome plays and `thinking` while a reply is on its way.
 - **Projects:** one card per project with its name ("Untitled project" when it has none), its description when it has one, its creation date, **Open** and, for the owner, **Rename** (an inline form; an empty name makes it Untitled again; Escape cancels and gives focus back to Rename). **New project** opens an inline form with an optional name and goes straight to the new project's chat. A workspace holds up to 20 projects (`max_projects` from `/api/workspace`); when it is full, **New project** is off and a note says why. A project the assistant proposed and the owner confirmed appears as a card straight away.
+- **Agents (`AgentsSection`):** the agents saved in the account's inventory (ICM workspaces, `GET /api/inventory/mine`), which belong to the whole workspace and can be added to any project from that project's Inventory page. Each card shows the name, its description, the version and when it was last saved. The section loads on its own, so if it fails it shows **Try again** and the projects above still work. It is read only for now.
 - **Teammates (owner):** each project card the owner owns has **Teammates**, an inline panel (`TeammatesPanel`, calls in `services/teammates.ts`) that lists who is on the project, adds a teammate by Mula username as **Editor** (may let Claude change files) or **Member** (reads and chats in Plan only mode), changes roles and removes people. Escape or **Done** closes it and gives focus back to the button. A project shared with you says "Shared with you as editor/member".
 - **Coming soon:** each card's **GitHub** button is a real button marked `aria-disabled` with a "Coming soon" badge; it does nothing yet.
 - **Assistant:** the entry screen's chat is `AssistantPanel` from `features/orchestrator`: onboarding the first time, then the owner's assistant across projects. The top bar links to `/settings`.
@@ -21,12 +22,13 @@ The page at `/workspace`: everything above the projects. A signed-in user lands 
 | File | Purpose |
 |---|---|
 | `components/WorkspacePage.tsx` | The page: the entry screen, then the project list and new project |
+| `components/AgentsSection.tsx` | The Agents section: the account's saved agents |
 | `components/EntryStage.tsx` | The first screen: the shared chat screen plus the entrance, Tap to begin and the cue |
 | `services/entry.ts` | Entrance, focus rule and entrance storage (pure, unit-tested) |
 | `components/ProjectCard.tsx` | One project: links, rename, GitHub placeholder |
 | `components/OpenFirstProject.tsx` | Redirect for pre-project addresses |
 | `components/TeamMembersPage.tsx` | The project's **Team** page (`/projects/<id>/team`, sidebar → Team): the owner gets `TeammatesPanel` (add by username, roles, remove); everyone else sees the list. `/team` opens the first project's |
-| `services/projects.ts` | `fetchWorkspace`, `fetchProjects`, `createProject`, `renameProject`; errors carry the HTTP `status` |
+| `services/projects.ts` | `fetchWorkspace`, `fetchProjects`, `createProject`, `renameProject`, `fetchAgents`; errors carry the HTTP `status` |
 | `tests/entry.test.mjs` | Unit tests for `services/entry.ts` |
 | `tests/entry.browser.spec.mjs` | Optional Playwright check of the entry screen (fakes the API and the audio): entrance and reduced motion, focus, the welcome and its caption, mute, voice off, start without sound, naming the assistant, a proposed project created from its card, phone width, contrast |
 | `tests/browser.spec.mjs` | Optional Playwright check (fakes the API): cards and links, placeholders, rename by keyboard, contrast, new untitled project, empty and full workspace, old links, the project switcher, phone width |

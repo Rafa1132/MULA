@@ -34,10 +34,10 @@ The PNGs in `public/catalogue/` are proof-of-concept images drawn in code by `sc
 
 | File | Size |
 |---|---|
-| `operator.png`, `forecasting.png`, `store.png` | 528 × 660 (4:5 portrait, 2× the largest card) |
+| `operator.png`, `forecasting.png`, `store.png`, `marketing.png`, `sales.png`, `customer-service.png` | 528 × 660 (4:5 portrait, 2× the largest card) |
 | `tokopedia-sync.png`, `store-monitor.png`, `store-admin.png`, `stock-sheet.png`, `invoice-maker.png`, `delivery-tracker.png`, `shop-website.png`, `todo.png` | 720 × 540 (4:3 landscape, 2× the phone-width card) |
 | `publishers/mula.png` | 64 × 64, the striped-sun mark on Night (shown at 16 and 32 px) |
-| `<id>/1.png`, `2.png`, `3.png` for every entry, plus `4.png` for `tokopedia-sync` and `todo` (35 files) | 1600 × 1000 (16:10), detail-page previews |
+| `<id>/1.png`, `2.png`, `3.png` for every entry, plus `4.png` for `tokopedia-sync` and `todo` (41 files) | 1600 × 1000 (16:10), detail-page previews |
 
 Keep important detail away from the top-left corner, where the status chip sits.
 
