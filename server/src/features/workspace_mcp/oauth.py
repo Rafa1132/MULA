@@ -23,7 +23,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from fastapi import HTTPException
 
 from ...common import config
-from ...common.database import Jsonb, database
+from ...common.database import Jsonb, act_as, system_database
 from ..connect import keys
 
 MCP_PATH = "/workspace-mcp/"
@@ -124,7 +124,7 @@ def resource_project(resource) -> str | None:
         found = project_path(resource[len(base):])
     if found is None:
         raise OAuthError("invalid_target", "The app asked for a different server than this one.")
-    with database() as db:
+    with system_database() as db:
         row = db.execute("SELECT id FROM projects WHERE id = %s AND archived_at IS NULL", (found[0],)).fetchone()
     if row is None:
         raise OAuthError("invalid_target", "The project in this connector's address wasn't found.")
@@ -212,7 +212,7 @@ def register(body: dict) -> dict:
     if method != "none":
         secret = secrets.token_urlsafe(32)
         secret_hash = digest(secret)
-    with database() as db:
+    with system_database() as db:
         # One lock for every registration, so the cap holds even when apps register at once.
         db.execute("SELECT pg_advisory_xact_lock(hashtext('oauth_clients'))")
         count = db.execute("SELECT count(*) AS n FROM oauth_clients").fetchone()["n"]
@@ -232,7 +232,7 @@ def register(body: dict) -> dict:
 def client(client_id) -> dict | None:
     if not isinstance(client_id, str) or len(client_id) > 100:
         return None
-    with database() as db:
+    with system_database() as db:
         return db.execute("SELECT * FROM oauth_clients WHERE id = %s", (client_id,)).fetchone()
 
 
@@ -240,7 +240,7 @@ def bind_redirect_uri(found: dict, redirect_uri) -> dict:
     """For an app registered without a redirect URI: its first one becomes its only one. The update
     only applies while the list is still empty, so two requests at once can't both pick one."""
     uri = checked_redirect_uri(redirect_uri)
-    with database() as db:
+    with system_database() as db:
         db.execute("UPDATE oauth_clients SET redirect_uris = %s WHERE id = %s AND redirect_uris = '[]'::jsonb",
                    (Jsonb([uri]), found["id"]))
         row = db.execute("SELECT * FROM oauth_clients WHERE id = %s", (found["id"],)).fetchone()
@@ -271,7 +271,7 @@ def start_approval(params: dict) -> dict:
     if state is not None and len(state) > MAX_STATE_CHARS:
         raise OAuthError("invalid_request", "The app's state value is too long.")
     approval_id = secrets.token_urlsafe(32)
-    with database() as db:
+    with system_database() as db:
         db.execute("DELETE FROM oauth_authorizations WHERE expires_at < now() - interval '1 day'")
         db.execute("""INSERT INTO oauth_authorizations (id, client_id, redirect_uri, state, code_challenge, project_id, expires_at)
                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
@@ -292,7 +292,7 @@ def pending(approval_id) -> dict:
     """An approval still waiting for the person, with its app's name."""
     if not isinstance(approval_id, str) or len(approval_id) > 100:
         raise OAuthError("invalid_request", "This sign-in link has expired. Start again from your app.")
-    with database() as db:
+    with system_database() as db:
         row = db.execute("""SELECT a.*, c.name AS client_name FROM oauth_authorizations a JOIN oauth_clients c ON c.id = a.client_id
                             WHERE a.id = %s AND a.code_hash IS NULL AND a.expires_at > now()""", (approval_id,)).fetchone()
     if row is None:
@@ -305,13 +305,13 @@ def already_approved(approval_id) -> bool:
     pressed again while the browser was leaving), and the first one went through."""
     if not isinstance(approval_id, str) or len(approval_id) > 100:
         return False
-    with database() as db:
+    with system_database() as db:
         row = db.execute("SELECT 1 FROM oauth_authorizations WHERE id = %s AND code_hash IS NOT NULL", (approval_id,)).fetchone()
     return row is not None
 
 
 def signed_in(approval_id: str, account_id: str) -> None:
-    with database() as db:
+    with system_database() as db:
         db.execute("UPDATE oauth_authorizations SET account_id = %s WHERE id = %s AND code_hash IS NULL", (account_id, approval_id))
 
 
@@ -328,7 +328,7 @@ def with_query(uri: str, values: dict) -> str:
 def approve(approval: dict, project_id: str) -> str:
     """Issues the one-time code for the chosen project; returns where to send the browser."""
     code = secrets.token_urlsafe(32)
-    with database() as db:
+    with system_database() as db:
         updated = db.execute("""UPDATE oauth_authorizations SET project_id = %s, code_hash = %s, expires_at = %s
                                 WHERE id = %s AND code_hash IS NULL AND account_id = %s RETURNING id""",
                              (project_id, digest(code), now() + timedelta(minutes=CODE_MINUTES), approval["id"],
@@ -339,7 +339,7 @@ def approve(approval: dict, project_id: str) -> str:
 
 
 def deny(approval: dict) -> str:
-    with database() as db:
+    with system_database() as db:
         db.execute("DELETE FROM oauth_authorizations WHERE id = %s", (approval["id"],))
     return with_query(approval["redirect_uri"], {"error": "access_denied", "state": approval["state"], "iss": base_url()})
 
@@ -381,7 +381,7 @@ def exchange_code(form: dict, authorization: str | None) -> dict:
     code = form.get("code")
     if not isinstance(code, str) or len(code) > 100:
         raise OAuthError("invalid_grant", "That code isn't valid.")
-    with database() as db:
+    with system_database() as db:
         # Marked used in the same statement that finds it, so a code can never be spent twice.
         row = db.execute("""UPDATE oauth_authorizations SET used_at = now()
                             WHERE code_hash = %s AND used_at IS NULL AND expires_at > now()
@@ -393,6 +393,8 @@ def exchange_code(form: dict, authorization: str | None) -> dict:
         raise OAuthError("invalid_grant", "The redirect URI doesn't match the one the code was issued for.")
     if not pkce_matches(form.get("code_verifier"), row["code_challenge"]):
         raise OAuthError("invalid_grant", "The PKCE verifier doesn't match.")
+    # The code checks out: the key is made as the account that approved it (its links, its keys).
+    act_as(row["account_id"])
     try:
         _, secret = keys.create_agent_key(row["account_id"], row["project_id"], found["name"])
     except HTTPException as error:

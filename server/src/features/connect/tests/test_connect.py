@@ -22,6 +22,7 @@ from src.features.claude_code import runner, service as claude_service
 from src.features.cli_adapters import service as cli_service
 from src.features.connect import files, jobs, lease
 from src.main import app
+from tests.support.acting import acting_as
 from tests.support.account_fixture import AccountFixture
 from tests.support.linked_agents import link_agent
 
@@ -134,7 +135,8 @@ class ConnectCase(AccountFixture):
         link_agent(self.account["id"], "claude")
 
     def pick_agent(self, account_id, agent):
-        with accounts.database() as db:
+        # Set-up outside a request: on the system login, as row-level rules expect.
+        with accounts.system_database() as db:
             db.execute("UPDATE accounts SET coding_agent = %s WHERE id = %s", (agent, account_id))
 
     def new_key(self, client=None, label="My laptop"):
@@ -246,9 +248,11 @@ class ProjectSyncTests(ConnectCase, unittest.TestCase):
 class LeaseTests(ConnectCase, unittest.TestCase):
     def test_one_job_changes_a_project_at_a_time(self):
         _, sari = self.teammate("sari", "editor")
-        lease.acquire(self.project["id"], self.account["id"], "job-a")
-        lease.acquire(self.project["id"], self.account["id"], "job-a")  # a retry is fine
-        with self.assertRaises(HTTPException) as busy:
+        with acting_as(self.account["id"]):
+            lease.acquire(self.project["id"], self.account["id"], "job-a")
+            lease.acquire(self.project["id"], self.account["id"], "job-a")  # a retry is fine
+        # Sari's send asks; she shares the project, so she sees who holds it.
+        with acting_as(sari["id"]), self.assertRaises(HTTPException) as busy:
             lease.acquire(self.project["id"], sari["id"], "job-b")
         self.assertEqual(busy.exception.status_code, 409)
         self.assertIn("owner is changing", busy.exception.detail)

@@ -2,6 +2,40 @@
 
 Dates use Asia/Jakarta. Entries before 13 November 2026 are condensed. Each entry names its author.
 
+## 4 December 2026 — Row-level rules on the personal tables; passwords in their own table (El Kahfi, with Claude)
+
+Step 2 of row-level security (migration `0019_rls_personal`).
+
+- Own rows only: `sessions`, `onboarding`, `library_workspaces`, `linked_agents`, `connect_keys`,
+  `oauth_authorizations`, `workspaces`, `workspace_members`.
+- `accounts`: readable by any signed-in account, changeable only by itself. Decided by El: a
+  teammate who leaves stays named on their cards and chats (the Board test for that keeps passing),
+  and a username was never secret, since adding a teammate by username already says it exists.
+- `salt` and `password_hash` moved from `accounts` to `account_credentials`, which the app's login
+  can't read at all (row-level security, no rule); sign-up and sign-in read it on the system login.
+- Tests now run the app as `mula_test_app` (no superuser, no BYPASSRLS), so they exercise the
+  rules. That found one real gap: the OAuth token exchange made the agent key as nobody; it now acts
+  as the account that approved the code. About ten test helpers that wrote rows outside any request
+  now use the system login or `tests/support/acting.py`.
+
+## 4 December 2026 — Each transaction says who is asking; a system login for work with no user (El Kahfi, with Claude)
+
+Step 1 of row-level security (design: El's wiki, `mula-rls-design`). No rules yet, so nothing is
+refused that wasn't before.
+
+- `database.act_as(account_id)` once the account is known; each `database()` transaction then runs
+  `set_config('mula.account_id', <id>, true)`, for that transaction only.
+- `accounts.current_account` and the Connect `device` dependency are now `async`: a value set in a
+  plain `def` dependency is lost before the route runs (tested).
+- `system_database()` and `MULA_SYSTEM_DATABASE_URL` (Neon: `mula_system`, `BYPASSRLS`) for sign-in,
+  sign-up, session and key lookups, the OAuth flow and finding a teammate by username; the WhatsApp
+  webhook calls `act_as_system()`. MCP tool calls, setup codes and the OAuth approval pages act as
+  the account they verified.
+- No extra round trip: `BEGIN` and `set_config` go out as one statement string (measured on Neon:
+  72 ms with identity, 76 ms without; sending them separately had cost about 30 ms). Pooled
+  connections are in autocommit mode so psycopg never starts a transaction on its own.
+- Tests: `tests/database/test_acting_as.py`.
+
 ## 4 December 2026 — Squashed baseline merged with the Hermes removal and the Board tables (El Kahfi, with Claude)
 
 Main had moved on: Rafung removed Hermes and added the Board's PostgreSQL tables (`0017_board`,

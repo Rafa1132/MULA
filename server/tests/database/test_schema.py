@@ -7,14 +7,15 @@ from src.common import database
 from tests.support.database_fixture import DatabaseFixture
 
 # Every table the migrations leave: 0001_baseline's 33, less the 12 that 0018 drops with the runtime
-# agents, plus the Board's two from 0017 (alembic_version is Alembic's own).
+# agents, plus the Board's two from 0017 and account_credentials from 0019 (alembic_version is Alembic's own).
 TABLES = {
     "accounts", "sessions", "login_failures", "workspaces", "workspace_members", "projects", "project_members",
     "chats", "messages", "onboarding", "knowledge_entries", "whatsapp_connections", "support_conversations",
     "support_messages", "support_tickets", "library_workspaces", "connect_keys", "project_leases",
     "oauth_clients", "oauth_authorizations", "linked_agents", "board_cards", "board_activity",
+    "account_credentials",
 }
-LATEST_REVISION = "0018_remove_runtime_agents"
+LATEST_REVISION = "0019_rls_personal"
 
 
 class SchemaTests(DatabaseFixture, unittest.TestCase):
@@ -32,7 +33,7 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         self.assertEqual(self.tables(), TABLES | {"alembic_version"})
 
     def test_downgrade_to_base_drops_every_table(self):
-        database.downgrade(database.DATABASE_URL, self.schema, "base")
+        database.downgrade(database.MIGRATION_URL, self.schema, "base")
         self.assertEqual(self.tables(), {"alembic_version"})
         database.migrate()
         self.assertEqual(self.tables(), TABLES | {"alembic_version"})
@@ -50,7 +51,7 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         """ensure_current is what the app runs at startup instead of migrating."""
         database.ensure_current()
         self.assertEqual(database.latest_revision(), LATEST_REVISION)
-        database.downgrade(database.DATABASE_URL, self.schema, "base")
+        database.downgrade(database.MIGRATION_URL, self.schema, "base")
         with self.assertRaises(database.SchemaNotCurrent) as caught:
             database.ensure_current()
         self.assertIn("has no tables yet", str(caught.exception))
@@ -84,8 +85,9 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
             self.assertEqual(columns[key], "YES", key)
 
     def test_foreign_keys_and_identity_columns(self):
-        with database.database() as db:
-            db.execute("INSERT INTO accounts (id, username, salt, password_hash, conversation_id) VALUES ('a1', 'one', 's', 'h', 'c1')")
+        # Constraints, not row-level rules: rows from nowhere are written on the system login.
+        with database.system_database() as db:
+            db.execute("INSERT INTO accounts (id, username, conversation_id) VALUES ('a1', 'one', 'c1')")
             db.execute("INSERT INTO workspaces (id, owner_account_id) VALUES ('w1', 'a1')")
             db.execute("INSERT INTO projects (id, workspace_id, conversation_id) VALUES ('p1', 'w1', 'pc1')")
             first = db.execute("INSERT INTO messages (project_id, role, text) VALUES ('p1', 'user', 'x') RETURNING id, agent_id").fetchone()
@@ -93,15 +95,15 @@ class SchemaTests(DatabaseFixture, unittest.TestCase):
         self.assertEqual(first["agent_id"], "operator")
         self.assertGreater(second["id"], first["id"])
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):
-            with database.database() as db:
+            with database.system_database() as db:
                 db.execute("INSERT INTO sessions (token_hash, account_id, expires) VALUES ('t', %s, 1)", (str(uuid4()),))
         # Project data needs a real project.
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):
-            with database.database() as db:
+            with database.system_database() as db:
                 db.execute("INSERT INTO messages (project_id, role, text) VALUES (%s, 'user', 'z')", (str(uuid4()),))
         with self.assertRaises(database.UniqueViolation):
-            with database.database() as db:
-                db.execute("INSERT INTO accounts (id, username, salt, password_hash, conversation_id) VALUES ('a2', 'one', 's', 'h', 'c2')")
+            with database.system_database() as db:
+                db.execute("INSERT INTO accounts (id, username, conversation_id) VALUES ('a2', 'one', 'c2')")
 
     def test_each_test_schema_is_isolated(self):
         with database.database() as db:

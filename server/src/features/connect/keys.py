@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from ...common.database import database
+from ...common.database import database, system_database
 from . import linking
 
 KEY_PREFIX = "mula_connect_"
@@ -147,7 +147,7 @@ def resolve_key(authorization: str | None, allow_agent: bool = False) -> dict:
     if scheme != "Bearer" or not key.startswith(prefixes):
         raise refused
     digest = key_hash(key)
-    with database() as db:
+    with system_database() as db:
         row = db.execute("""SELECT k.id, k.key_hash, k.revoked_at, k.purpose, k.project_id, k.agent, a.id AS account_id, a.username
                             FROM connect_keys k JOIN accounts a ON a.id = k.account_id WHERE k.key_hash = %s""", (digest,)).fetchone()
         # The lookup is by hash; compare again in constant time so timing never confirms a near miss.

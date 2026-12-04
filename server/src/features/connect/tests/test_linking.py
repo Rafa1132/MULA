@@ -11,12 +11,13 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from src.common.database import database
+from src.common.database import system_database
 from src.features.connect import identities, jobs, linking
 from src.features.connect.tests.test_connect import ConnectCase
 from src.features.workspace_mcp import oauth_routes
 from src.features.workspace_mcp.tests.test_workspace_mcp import SAMPLE, McpCase
 from src.main import app
+from tests.support.acting import acting_as
 from tests.support.linked_agents import FINGERPRINTS, report_login
 
 CLAUDE_STATUS = {"loggedIn": True, "authMethod": "claude.ai", "email": "Rafa.Example@gmail.com", "orgId": "org-1",
@@ -96,7 +97,7 @@ class LinkingTests(ConnectCase, unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         claude = {agent["id"]: agent for agent in response.json()["agents"]}["claude"]
         self.assertEqual((claude["linked"], claude["login"]), (True, "ra…@gmail.com (Claude Pro)"))
-        with database() as db:
+        with system_database() as db:
             row = db.execute("SELECT * FROM linked_agents WHERE account_id = %s", (self.account["id"],)).fetchone()
         self.assertNotEqual(row["identity_hash"], FINGERPRINTS["claude"], "the fingerprint itself isn't stored")
         again = self.client.post("/api/me/linked-agents/claude")
@@ -187,11 +188,13 @@ class McpLinkTests(McpCase):
 
     def test_the_sign_in_page_refuses_an_unlinked_claude_app(self):
         self.unlink("claude")
-        page = oauth_routes.unlinked_agent_page(self.account["id"], "Claude")
-        self.assertEqual(page.status_code, 403)
-        self.assertIn("Add Claude in Settings", page.body.decode())
-        self.assertIsNone(oauth_routes.unlinked_agent_page(self.account["id"], "ChatGPT"), "ChatGPT is still linked")
-        self.assertIsNone(oauth_routes.unlinked_agent_page(self.account["id"], "Cursor"))
+        # The page is checked once the person signed in on it (oauth_routes.sign_in acts as them).
+        with acting_as(self.account["id"]):
+            page = oauth_routes.unlinked_agent_page(self.account["id"], "Claude")
+            self.assertEqual(page.status_code, 403)
+            self.assertIn("Add Claude in Settings", page.body.decode())
+            self.assertIsNone(oauth_routes.unlinked_agent_page(self.account["id"], "ChatGPT"), "ChatGPT is still linked")
+            self.assertIsNone(oauth_routes.unlinked_agent_page(self.account["id"], "Cursor"))
 
     def test_a_stranger_still_sees_nothing(self):
         stranger = TestClient(app)

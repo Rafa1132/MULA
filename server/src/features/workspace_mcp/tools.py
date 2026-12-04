@@ -29,6 +29,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from ...common import config
+from ...common.database import act_as
 from ..chats import service as chats
 from ..chats.routes import CHAT_ID, answering
 from ..claude_code import commands
@@ -79,6 +80,8 @@ def caller_project(ctx: Context) -> dict:
     project is a 404."""
     headers = ctx.headers or {}
     account = keys.resolve_key(headers.get("authorization"), allow_agent=True)
+    # The rest of this tool call acts as the key's account (common/database.py).
+    act_as(account["id"])
     # A project's address (/workspace-mcp/<id>/<name>-mcp) names the project; ProjectPath put its id here.
     project_id = headers.get(URL_PROJECT_HEADER) or headers.get(HEADER)
     if account["purpose"] == keys.AGENT:

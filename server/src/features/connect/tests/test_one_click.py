@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src.common import config
-from src.common.database import database
+from src.common.database import system_database
 from src.features.connect import computer_setup, setup_codes
 from src.features.connect.tests.test_connect import ConnectCase
 from src.main import app
@@ -30,7 +30,7 @@ class SetupTests(ConnectCase, unittest.TestCase):
         return self.client.post("/api/connect/setup", json=body, headers={"Authorization": f"Bearer {secret or self.secret}"})
 
     def agent_keys(self, label=None):
-        with database() as db:
+        with system_database() as db:
             rows = db.execute("""SELECT project_id, label, agent, revoked_at FROM connect_keys
                                  WHERE account_id = %s AND purpose = 'agent' ORDER BY created""", (self.account["id"],)).fetchall()
         return [row for row in rows if label is None or row["label"] == label]

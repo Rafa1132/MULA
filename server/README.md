@@ -129,16 +129,23 @@ Service tickets and Mula Connect state. `MULA_DATABASE_URL` in `server/.env` nam
 memory store stays a SQLite file under `.runtime/workspaces/` (see `docs/memory-and-sqlite.md`);
 `MULA_DATA_DIR` moves that folder.
 
-Two logins, two jobs:
+Three logins, three jobs:
 
 | Setting | Login | Used by | May |
 |---|---|---|---|
 | `MULA_MIGRATION_URL` | the table owner (Neon: `MulaDB_owner`, direct host) | the **migration step**, `server/.venv/bin/python server/scripts/migrate.py` | create and change tables (runs the Alembic revisions in `migrations/`) |
 | `MULA_DATABASE_URL` | the app (Neon: `mula_app`, `-pooler` host) | the running backend | read and write rows only |
+| `MULA_SYSTEM_DATABASE_URL` | the system login (Neon: `mula_system`, `-pooler` host, `BYPASSRLS`) | the few steps with no signed-in user: sign-in, key checks, the OAuth flow, WhatsApp webhooks | read and write rows; row-level security will not apply to it |
 
 The migration step runs first: `./run.sh` runs it before the server, and `docker/api-start.sh` before the backend in the container. The backend never changes the schema. At startup it only checks that the schema is at the latest revision and refuses to start otherwise, with the command to run. Because the app's login owns no table, row-level security will apply to it (Postgres lets a table's owner skip it). Leave `MULA_MIGRATION_URL` empty for a local database with one login: the step then uses `MULA_DATABASE_URL`.
 
 The `mula_app` login was made once on Neon with the owner login: `CREATE ROLE mula_app LOGIN PASSWORD '…'`, `GRANT CONNECT` on the database, `USAGE` on schema `public`, `SELECT, INSERT, UPDATE, DELETE` on all tables, `USAGE, SELECT` on all sequences, and the same two as `ALTER DEFAULT PRIVILEGES IN SCHEMA public` so tables from later revisions are covered.
+
+Leave `MULA_SYSTEM_DATABASE_URL` empty locally: that work then uses `MULA_DATABASE_URL`. On Neon, `mula_system` was made like `mula_app` (same grants and default privileges), plus `BYPASSRLS`.
+
+**Who is asking (groundwork for row-level security; no rules yet).** Once a request's account is known (session cookie in `accounts.current_account`, a Connect key in `connect/routes.py` `device`, an MCP key in `workspace_mcp/tools.py`, the OAuth approval pages), the code calls `database.act_as(account_id)`, and every `database()` transaction after that runs `set_config('mula.account_id', <id>, true)`: for that transaction only, so a pooled connection never carries it into someone else's query. Lookups made before anyone is known use `system_database()`. The WhatsApp webhook calls `act_as_system()`. `act_as` must run in async code or in the same call that then uses the database: a plain `def` dependency runs on a copy of the request's context, so what it sets is lost (that is why `current_account` and `device` are `async`). `BEGIN` and `set_config` go to the server as one statement string, so this costs no extra round trip (each is about 25 ms to Neon in Singapore). Pooled connections run in autocommit mode for this: transactions are started by `database()` itself, never implicitly by psycopg.
+
+**Row-level rules (0019, personal tables).** `sessions`, `onboarding`, `library_workspaces`, `linked_agents`, `connect_keys`, `oauth_authorizations`, `workspaces`, `workspace_members`: an account sees and changes only its own rows. `accounts`: any signed-in account reads any row (id, username, settings), so names stay on cards and in chats after someone leaves a project; it changes only its own. Passwords are in `account_credentials`, which has row-level security and no rule, so only sign-in (the system login) reads it. Nobody known means no rows. The tests run the app as `mula_test_app`, a login with no special rights, so they exercise these rules (`tests/support/database_fixture.py`); the test URL's login needs CREATEROLE to make it once. A test that calls a service function outside a request uses `tests/support/acting.py`.
 
 Neon's pooler refuses a `search_path` sent at connect time, so the backend sends one only for a schema other than `public` (tests, which connect directly).
 

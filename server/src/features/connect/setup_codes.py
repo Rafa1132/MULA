@@ -16,7 +16,7 @@ import time
 from fastapi import HTTPException
 
 from ...common import config
-from ...common.database import database
+from ...common.database import act_as, database
 from . import keys, linking
 
 CODE_SECONDS = 10 * 60
@@ -88,6 +88,8 @@ def redeem(code: str, label: str, address: str, now: float | None = None) -> dic
     if entry is None:
         raise HTTPException(404, EXPIRED)
     account_id, _ = entry
+    # The code was made by this account, so the rest of the request acts as it.
+    act_as(account_id)
     label = keys.clean_label(label)
     # Running the command again on the same computer replaces its key instead of adding one.
     with database() as db:
