@@ -58,6 +58,7 @@ function fakeApi(page, { projects }) {
     if (path === "/api/auth/me") return route.fulfill({ json: { id: "a1", username: "owner", conversation_id: "c" } });
     if (path === "/api/workspace") return route.fulfill({ json: { id: "w1", name: null, projects, max_projects: 20 } });
     if (path === "/api/onboarding") return route.fulfill({ json: ONBOARDED });
+    if (path === "/api/inventory/mine") return route.fulfill({ json: { workspaces: [] } });
     if (path === "/api/projects" && request.method() === "GET") return route.fulfill({ json: projects });
     if (path === "/api/projects" && request.method() === "POST") {
       const name = (body.name ?? "").trim() || null;

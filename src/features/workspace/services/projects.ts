@@ -49,3 +49,13 @@ export async function renameProject(id: string, name: string) {
 export async function fetchProjects() {
   return readJson<Project[]>(await fetch("/api/projects", { cache: "no-store" }), "Could not load your projects.");
 }
+
+// An agent saved in the account's inventory: an ICM workspace, ready to add to any project
+// (server/src/features/icm/library.py). `version` goes up each time it is saved again.
+export type SavedAgent = { name: string; version: number; description: string; created_at: string; updated_at: string };
+
+export async function fetchAgents() {
+  const result = await readJson<{ workspaces?: unknown }>(await fetch("/api/inventory/mine", { cache: "no-store" }), "Could not load your agents.");
+  if (!Array.isArray(result.workspaces)) throw new Error("The server sent an agent list Mula can't read.");
+  return result.workspaces as SavedAgent[];
+}
