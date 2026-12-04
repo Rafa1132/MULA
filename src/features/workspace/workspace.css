@@ -25,13 +25,13 @@
 .workspace-brand .mula-logo { width: 88px; }
 .workspace-account { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .workspace-account strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
-.workspace-main { display: flex; flex-direction: column; gap: 20px; padding: 48px clamp(16px, 4vw, 40px) 64px; max-width: 1400px; margin: 0 auto; scroll-margin-top: 0; }
+.workspace-main { display: flex; flex-direction: column; gap: 56px; padding: 48px clamp(16px, 4vw, 40px) 64px; max-width: 1400px; margin: 0 auto; scroll-margin-top: 0; }
 .workspace-title { font-size: clamp(26px, 3vw, 34px); }
 .workspace-intro p { margin: 6px 0 0; line-height: 1.6; }
 .workspace-eyebrow { color: var(--ink); opacity: .72; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 4px !important; }
-.workspace-projects { min-width: 0; }
+.workspace-projects, .workspace-agents { min-width: 0; }
 .workspace-limit { margin: 0 0 14px; line-height: 1.5; }
-.workspace-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.workspace-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 .workspace-section-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .workspace-empty { padding: 28px; border: 1px dashed var(--line); border-radius: var(--radius); text-align: center; }
 .project-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }

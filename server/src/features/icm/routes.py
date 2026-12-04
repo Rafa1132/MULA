@@ -1,6 +1,7 @@
 """HTTP for workspaces (/api/workspaces), the personal workspace inventory (/api/inventory) and the
-ICM template in a chosen folder (/api/icm). Every route is project-scoped through `current_project`;
-every write is owner only.
+ICM template in a chosen folder (/api/icm). Every route is project-scoped through `current_project`,
+except `GET /api/inventory/mine` (the account's own inventory, for the Workspace page); every write is
+owner only.
 
 Note: elsewhere in Mula's code "workspace" can also mean a project (`features/workspaces`,
 `.runtime/workspaces/<project>`). Here it always means an ICM workspace inside a project."""
@@ -12,6 +13,7 @@ from ..chats import service as chats
 from ..chats.routes import CHAT_ID
 from ..claude_code import commands
 from ..claude_code import service as claude_service
+from ..auth.service import current_account
 from ..workspaces.access import current_project
 from . import archive, install, library, workspaces
 from .files import CopyError
@@ -114,6 +116,13 @@ def save_workspace(name: str, project: dict = Depends(current_project)):
 
 
 # --- the personal inventory ---------------------------------------------------------------------
+
+@inventory_router.get("/mine")
+def my_inventory(account: dict = Depends(current_account)):
+    """The signed-in account's own inventory, for the Workspace page's Agents section, which has no
+    project. Read only; adding, uploading and downloading stay on the project-scoped routes below."""
+    return {"workspaces": library.list_library(account["id"])}
+
 
 @inventory_router.get("/workspaces")
 def inventory(project: dict = Depends(current_project)):

@@ -39,7 +39,7 @@ In the Inputs table, Layer `3` paths are relative to the workspace folder, Layer
 | `files.py` | Copies a folder into a project through a staging folder and a rename; never overwrites, never follows symlinks. |
 | `archive.py` | Zip export (workspace folder only, never runs) and untrusted import: 5 MB / 20 MB unpacked / 300 entries, text files only, one top-level folder, no links or escapes. |
 | `library.py` | The per-account inventory (`library_workspaces` table, files in `.runtime/library/<account>/<name>/`); saving bumps the version. Drafts can't be saved (they have errors). |
-| `routes.py` | `/api/workspaces`, `/api/inventory/workspaces`, `/api/icm/template`. Writes are owner only; another project's workspace or chat is 404. |
+| `routes.py` | `/api/workspaces`, `/api/inventory/workspaces`, `/api/icm/template`. Writes are owner only; another project's workspace or chat is 404. `GET /api/inventory/mine` lists the signed-in account's own inventory with no project, for the Workspace page's Agents section. |
 
 ## Chats with a workspace
 
