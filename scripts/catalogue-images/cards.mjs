@@ -3,11 +3,13 @@
 import { PALETTE as P, circle, line, path, rect, svg } from "./kit.mjs";
 
 // Copied from src/features/team/components/PixelAgent.tsx (a .tsx file Node can't import),
-// so the cards match the My team map. "store" is new, in the same style: a face under a
-// striped shop awning. "." is transparent.
+// so the cards match the My team map. "store", "marketing", "sales" and "customer-service" are
+// new, in the same style: a face under a striped shop awning, a gold face with sparks, a purple
+// face with a coin, and a blue face with a headset. "." is transparent.
 const PIXEL_COLOURS = {
   k: "#2b2019", y: "#f9c74f", o: "#f26b1d", d: "#d9541a", b: "#5bb5d8", c: "#3d93b5",
   g: "#c9c3d6", h: "#a8a1b8", e: "#FF7A3D", w: "#F4F1EA",
+  u: "#e0a93a", p: "#b49be8", q: "#9278cc",
 };
 const PIXEL_ART = {
   operator: [
@@ -27,6 +29,24 @@ const PIXEL_ART = {
     ".kggggggggggggk.", ".kggggggggggggk.", ".kggkkggggkkggk.", ".kggkkggggkkggk.",
     ".kggggggggggggk.", ".kgggkggggkgggk.", ".kggggkkkkggggk.", ".khhhhhhhhhhhhk.",
     ".khhhhhhhhhhhhk.", "..kkkkkkkkkkkk..", "................", "................",
+  ],
+  marketing: [
+    "..y....yy....y..", "...y...yy...y...", ".......kk.......", "..kkkkkkkkkkkk..",
+    ".kyyyyyyyyyyyyk.", ".kyyyyyyyyyyyyk.", ".kyykkyyyykkyyk.", ".kyykkyyyykkyyk.",
+    ".kyyyyyyyyyyyyk.", ".kyyykyyyykyyyk.", ".kyyyykkkkyyyyk.", ".kuuuuuuuuuuuuk.",
+    ".kuuuuuuuuuuuuk.", "..kkkkkkkkkkkk..", "................", "................",
+  ],
+  sales: [
+    "......kkkk......", "......kyyk......", "......kkkk......", "..kkkkkkkkkkkk..",
+    ".kppppppppppppk.", ".kppppppppppppk.", ".kppkkppppkkppk.", ".kppkkppppkkppk.",
+    ".kppppppppppppk.", ".kpppkppppkpppk.", ".kppppkkkkppppk.", ".kqqqqqqqqqqqqk.",
+    ".kqqqqqqqqqqqqk.", "..kkkkkkkkkkkk..", "................", "................",
+  ],
+  "customer-service": [
+    "....kkkkkkkk....", "...k........k...", "..k..........k..", "..kkkkkkkkkkkk..",
+    "kkbbbbbbbbbbbbkk", "kkbbbbbbbbbbbbkk", ".kbbkkbbbbkkbbk.", ".kbbkkbbbbkkbbk.",
+    ".kbbbbbbbbbbbbk.", ".kbbbkbbbbkbbbk.", ".kbbbbkkkkbbbbk.", ".kcccccccccccck.",
+    ".kcccccccccccck.", "..kkkkkkkkkkkk..", "................", "................",
   ],
 };
 
@@ -51,6 +71,16 @@ const AGENT_SCENES = {
   operator: { sky: P.night, sun: P.ember, motif: () => [0, 1, 2].map((i) => circle(264, 300, 150 + i * 46, "none", { stroke: P.gold, strokeWidth: 3, opacity: 0.5 - i * 0.14 })).join("") },
   forecasting: { sky: "#14161C", sun: P.gold, motif: () => [60, 110, 90, 150, 130, 200, 250].map((h, i) => rect(30 + i * 72, 540 - h, 40, h, P.ember, { r: 6, opacity: 0.35 + i * 0.07 })).join("") },
   store: { sky: P.night, sun: P.gold, motif: () => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => rect(i * 66, 0, 33, 74, P.ember, { opacity: 0.85 })).join("") + rect(0, 74, 528, 10, P.gold) },
+  // Rays spreading out from the sun, like a message going out.
+  marketing: { sky: P.night, sun: P.ember, motif: () => [-60, -36, -12, 12, 36, 60].map((degrees) => {
+    const angle = (degrees - 90) * Math.PI / 180;
+    return line(264 + Math.cos(angle) * 180, 300 + Math.sin(angle) * 180, 264 + Math.cos(angle) * 250, 300 + Math.sin(angle) * 250, P.gold, 8, { cap: "round" });
+  }).join("") },
+  // A rising line, like sales going up.
+  sales: { sky: "#14161C", sun: P.gold, motif: () => path("M 40 470 L 150 410 L 240 440 L 350 330 L 488 250", { stroke: P.ember, width: 10, opacity: 0.8 }) + circle(488, 250, 14, P.ember) },
+  // Speech bubbles either side, like a conversation with a customer. Kept clear of the top-left
+  // corner, where the shop puts its "Coming soon" tag.
+  "customer-service": { sky: P.night, sun: P.gold, motif: () => rect(34, 330, 120, 70, P.bone, { r: 22, opacity: 0.85 }) + rect(374, 200, 120, 70, P.ember, { r: 22, opacity: 0.85 }) },
 };
 
 export function agentCard(id) {

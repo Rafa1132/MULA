@@ -20,7 +20,7 @@ const CUSTOMERS = ["Bu Rina", "Pak Joko", "Mbak Sari", "Mas Dimas", "Bu Wati", "
 const WEEK = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
 const ACCENTS = {
-  operator: P.ember, forecasting: P.gold, store: P.ember, "tokopedia-sync": P.ember, "store-monitor": P.gold,
+  operator: P.ember, forecasting: P.gold, store: P.ember, marketing: P.ember, sales: P.gold, "customer-service": P.night, "tokopedia-sync": P.ember, "store-monitor": P.gold,
   "store-admin": P.night, "stock-sheet": P.gold, "invoice-maker": P.ember, "delivery-tracker": P.night, "shop-website": P.ember, todo: P.ember,
 };
 
@@ -61,6 +61,14 @@ function composer(box, placeholder) {
   return rect(box.x, y, box.width, 66, P.white, { r: 33, stroke: P.line, strokeWidth: 1.5 })
     + text(box.x + 30, y + 41, placeholder, { size: 19, fill: P.quiet })
     + circle(box.x + box.width - 33, y + 33, 24, P.ember) + icon(box.x + box.width - 45, y + 21, 24, ICONS.send, P.night);
+}
+
+/** A placeholder preview for an agent: a sample conversation, centred, with the chat box below. */
+function agentChat(id, name, nav, messages, prompt) {
+  return () => frame(id, name, nav, (box) => {
+    const inner = { ...box, width: 980, x: box.x + 160 };
+    return chat(inner, messages) + composer(inner, prompt);
+  });
 }
 
 function frame(id, name, nav, body) {
@@ -218,6 +226,48 @@ const SCREENS = {
       });
       return out;
     }),
+  ],
+  marketing: [
+    agentChat("marketing", "Marketing", ["Chat", "Kalender"], [
+      ["user", 560, ["Buatkan caption untuk promo Keripik Singkong minggu ini."]],
+      ["agent", 800, ["Pedasnya pas, renyahnya nagih! Keripik Singkong Pedas", "diskon 15% sampai Minggu. Stok terbatas, yuk checkout sekarang.", "Mau saya buatkan versi yang lebih santai juga?"]],
+    ], "Minta ide promosi…"),
+    agentChat("marketing", "Marketing", ["Chat", "Kalender"], [
+      ["user", 520, ["Kapan sebaiknya saya posting minggu ini?"]],
+      ["agent", 800, ["Pelanggan Anda paling aktif Jumat dan Sabtu malam.", "Saran: Jumat 19.00 untuk promo, Sabtu 20.00 untuk produk baru,", "dan Senin pagi untuk pengingat stok terbatas."]],
+    ], "Minta ide promosi…"),
+    agentChat("marketing", "Marketing", ["Chat", "Kalender"], [
+      ["user", 480, ["Promo bulan lalu berhasil tidak?"]],
+      ["agent", 800, ["Promo Sambal Bawang menaikkan penjualannya 34%.", "Promo Kopi Robusta kurang berhasil: hanya naik 4%.", "Lain kali, coba bundel kopi dengan Gula Aren Cair."]],
+    ], "Minta ide promosi…"),
+  ],
+  sales: [
+    agentChat("sales", "Sales", ["Chat", "Pesanan"], [
+      ["user", 500, ["Bagaimana penjualan minggu ini?"]],
+      ["agent", 800, ["Penjualan minggu ini " + rupiah(4820000) + ", naik 9% dari minggu lalu.", "Produk terlaris: Keripik Singkong Pedas (31) dan Sambal Bawang (24).", "Sabtu jadi hari tersibuk."]],
+    ], "Tanya soal penjualan…"),
+    agentChat("sales", "Sales", ["Chat", "Pesanan"], [
+      ["user", 520, ["Siapa pelanggan yang sudah lama tidak belanja?"]],
+      ["agent", 800, ["Bu Rina dan Pak Hendra belum belanja selama 30 hari.", "Keduanya biasa membeli Kopi Robusta.", "Mau saya siapkan pesan penawaran untuk mereka?"]],
+    ], "Tanya soal penjualan…"),
+    agentChat("sales", "Sales", ["Chat", "Pesanan"], [
+      ["user", 440, ["Produk apa yang bisa dijual bersama?"]],
+      ["agent", 800, ["Pembeli Kopi Robusta sering juga membeli Gula Aren Cair.", "Paket keduanya seharga " + rupiah(72000) + " masih memberi untung yang sama.", "Mau saya tambahkan sebagai paket di toko?"]],
+    ], "Tanya soal penjualan…"),
+  ],
+  "customer-service": [
+    agentChat("customer-service", "Customer service", ["Chat", "Pertanyaan"], [
+      ["user", 520, ["Ada pertanyaan pelanggan yang belum dijawab?"]],
+      ["agent", 800, ["Ada 3. Mbak Sari menanyakan ongkir ke Bandung,", "Mas Dimas menanyakan tanggal kedaluwarsa sambal,", "dan Bu Wati menanyakan status pesanannya."]],
+    ], "Tanya soal pelanggan…"),
+    agentChat("customer-service", "Customer service", ["Chat", "Pertanyaan"], [
+      ["user", 460, ["Bantu jawab pertanyaan Mas Dimas."]],
+      ["agent", 800, ["Draf balasan: Halo Mas Dimas, Sambal Bawang kami tahan", "6 bulan sejak dibuat. Stok yang kami kirim dibuat bulan ini.", "Kirim sekarang, atau ubah dulu?"]],
+    ], "Tanya soal pelanggan…"),
+    agentChat("customer-service", "Customer service", ["Chat", "Pertanyaan"], [
+      ["user", 480, ["Apa yang paling sering ditanyakan?"]],
+      ["agent", 800, ["Minggu ini: ongkos kirim (12 kali), status pesanan (9 kali)", "dan cara pembayaran (5 kali).", "Saya bisa menyiapkan jawaban siap pakai untuk ketiganya."]],
+    ], "Tanya soal pelanggan…"),
   ],
   "tokopedia-sync": [
     () => frame("tokopedia-sync", "Store app", ["Hubungkan", "Ringkasan", "Stok", "Riwayat"], (box) => {

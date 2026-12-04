@@ -3,6 +3,7 @@
 .landing {
   --background: #000; --surface: #0a0a0a; --ink: #f5f4ef; --muted: #a3a3a3;
   --edge: rgb(255 255 255 / 10%); --line: rgb(255 255 255 / 14%); --field: #141414;
+  --raised: #141414; --shadow: none; --ease: cubic-bezier(.2, .7, .2, 1); --accent: #f5f4ef;
   min-height: 100dvh; display: flex; flex-direction: column; background: var(--background); color: var(--ink);
 }
 
@@ -14,6 +15,20 @@
 .landing-nav-links a { padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 15px; text-decoration: none; }
 .landing-nav-links a:hover { color: var(--ink); }
 .landing-nav-links .landing-nav-current { color: var(--ink); background: #1c1c1c; }
+/* Right of the top bar: Log in for visitors, the profile menu for someone signed in. */
+.landing-nav-account { margin-left: auto; min-height: 36px; display: flex; align-items: center; }
+.landing-login { display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--ink); color: var(--background); font-size: 14px; font-weight: 500; text-decoration: none; }
+.landing-login:hover { opacity: .88; }
+.profile { position: relative; }
+.profile-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--field); color: var(--ink); cursor: pointer; }
+.profile-button:hover, .profile-button[aria-expanded="true"] { border-color: var(--muted); }
+.profile-avatar { font-size: 14px; font-weight: 600; }
+.profile-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; display: flex; flex-direction: column; min-width: 220px; padding: 6px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 40px rgb(0 0 0 / 60%); }
+.profile-name { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--edge); color: var(--muted); font-size: 13px; }
+.profile-name strong { color: var(--ink); font-weight: 500; }
+.profile-menu a, .profile-menu button { display: block; margin-top: 4px; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.profile-menu a:hover, .profile-menu button:hover:not(:disabled) { background: var(--field); }
+.profile-error { margin: 6px 12px; color: #ff9b8f; font-size: 13px; }
 
 /* Fills the first screen below the top bar, so the About section starts below the fold. */
 .landing-main { flex: 1; min-height: calc(100dvh - 88px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 16px 72px; text-align: center; }
@@ -24,6 +39,11 @@
 .landing-card { width: min(100%, 460px); display: flex; flex-direction: column; gap: 12px; padding: 28px; border: 1px solid var(--edge); border-radius: 24px; background: var(--surface); text-align: left; }
 .landing-button { display: flex; align-items: center; justify-content: center; min-height: 46px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; }
 .landing-button:hover { border-color: var(--muted); }
+/* Signed in: one way into the workspace in place of the card. */
+.landing-signed-in { display: flex; flex-direction: column; align-items: center; }
+.landing-signed-in .download-primary { margin-top: 0; }
+.landing-signed-in-note { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.landing-card-placeholder { width: min(100%, 460px); min-height: 420px; }
 .landing-divider { margin: 4px 0; text-align: center; color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 
 /* The shared account form, embedded in the card. */
@@ -82,11 +102,52 @@ a.download-option:hover { text-decoration: underline; text-underline-offset: 4px
 /* Not a link yet: the build or store listing does not exist. */
 .download-option-pending { color: var(--muted); }
 
-/* The public Catalogue page: the download page's layout with a status tag and a description. */
-.catalogue-status { margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
-.catalogue-title { margin-top: 20px; }
-.catalogue-lede { max-width: 34ch; margin: 16px 0 0; color: var(--muted); font-size: 18px; line-height: 1.5; }
-.download-row .catalogue-kind-text { display: block; color: var(--muted); font-size: 16px; line-height: 1.55; }
+/* The public Catalogue: a shop-style grid of product cards anyone can browse. */
+.shop { flex: 1; width: min(100% - 32px, 1160px); margin: 0 auto; padding: 56px 0 120px; }
+.shop-title { margin: 0; font-size: clamp(36px, 5vw, 52px); font-weight: 700; letter-spacing: -.02em; }
+.shop-lede { margin: 12px 0 0; color: var(--muted); font-size: 18px; }
+.shop-preview-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; opacity: .8; }
+.shop-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 36px; }
+.shop-search { flex: 1 1 280px; }
+.shop-search input { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-size: 15px; }
+.shop-search input:focus { outline: 0; border-color: var(--muted); box-shadow: 0 0 0 3px rgb(255 255 255 / 10%); }
+.shop-count { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+.shop-empty { margin: 32px 0 0; color: var(--muted); }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; margin: 20px 0 0; padding: 0; list-style: none; }
+.product-card { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--edge); border-radius: 16px; background: var(--surface); color: var(--ink); text-decoration: none; overflow: hidden; transition: border-color .2s var(--ease), translate .2s var(--ease); }
+.product-card:hover { border-color: rgb(255 255 255 / 28%); translate: 0 -2px; }
+.product-card:hover img { transform: scale(1.03); }
+.product-art { position: relative; }
+.product-art .catalogue-frame { border-radius: 0; outline: 0; }
+.product-badge { position: absolute; top: 12px; left: 12px; padding: 4px 10px; border-radius: 999px; background: rgb(0 0 0 / 75%); color: var(--ink); font-size: 12px; }
+.product-body { display: flex; flex-direction: column; flex: 1; padding: 16px 18px 18px; }
+.product-meta { margin: 0; color: var(--muted); font-size: 12px; }
+.product-name { margin: 6px 0 0; font-size: 18px; font-weight: 600; }
+.product-description { flex: 1; margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.product-price { margin: 14px 0 0; font-size: 15px; font-weight: 600; }
+
+/* A product's page: previews beside the details, then its plugins. */
+.product-page { flex: 1; width: min(100% - 32px, 1160px); margin: 0 auto; padding: 32px 0 120px; }
+.product-back { color: var(--muted); font-size: 14px; text-decoration: none; }
+.product-back:hover { color: var(--ink); }
+.product-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 48px; margin-top: 24px; align-items: start; }
+.product-verified { color: var(--ink); }
+.product-title { margin: 8px 0 0; font-size: clamp(32px, 4vw, 44px); font-weight: 700; letter-spacing: -.02em; }
+.product-summary { margin: 14px 0 0; font-size: 18px; line-height: 1.5; }
+.product-page-price { margin: 24px 0 0; font-size: 28px; font-weight: 700; }
+.product-action-group { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 20px; }
+.product-action { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 20px; padding: 0 28px; border: 0; border-radius: 10px; background: var(--ink); color: var(--background); font-size: 16px; font-weight: 500; text-decoration: none; }
+.product-action-group .product-action { margin-top: 0; }
+.product-action:hover:not(:disabled) { opacity: .88; }
+.product-action:disabled { background: var(--field); color: var(--muted); border: 1px solid var(--line); }
+.product-action-secondary { color: var(--muted); font-size: 14px; }
+.product-action-note { margin: 0; color: var(--muted); font-size: 13px; }
+.product-action-placeholder { min-height: 48px; margin-top: 20px; }
+.product-long { margin: 28px 0 0; padding-top: 24px; border-top: 1px solid var(--edge); color: var(--muted); font-size: 16px; line-height: 1.7; }
+
+@media (max-width: 860px) {
+  .product-layout { grid-template-columns: 1fr; gap: 28px; }
+}
 
 /* The pricing page: a heading, then one card per tier, the featured one outlined. */
 .pricing-main { flex: 1; width: min(100% - 32px, 1080px); margin: 0 auto; padding: 72px 0 120px; }
@@ -115,8 +176,9 @@ a.download-option:hover { text-decoration: underline; text-underline-offset: 4px
   .download-icon { width: 150px; border-radius: 34px; }
   .download-card { padding: 24px 20px 8px; margin-top: 80px; }
   .download-row { grid-template-columns: 110px 1fr; }
-  .landing-nav { gap: 24px; padding: 16px; }
-  .landing-nav-links { gap: 20px; }
+  /* Too narrow for one row: the logo and the account stay on top, the links move to a row below. */
+  .landing-nav { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .landing-nav-links { order: 3; width: 100%; gap: 4px; margin-left: -12px; }
   .landing-card { padding: 20px; border-radius: 18px; }
 }
 
