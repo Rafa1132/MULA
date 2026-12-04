@@ -10,7 +10,7 @@ function takes the `project` from `access.current_project`, so the caller is alr
 """
 from fastapi import HTTPException
 
-from ...common.database import database
+from ...common.database import database, system_database
 
 ROLES = ("owner", "editor", "member")
 # Roles the owner can give. There is one owner per project, the account that made it.
@@ -65,10 +65,13 @@ def add_member(project: dict, username: str, role: str) -> dict:
     require_owner(project)
     require_team_role(role)
     username = clean_username(username)
-    with database() as db:
+    # Someone who isn't a teammate yet isn't visible to the owner, so the lookup by username uses the
+    # system login; adding them is the owner's own write.
+    with system_database() as db:
         account = db.execute("SELECT id, username FROM accounts WHERE username = %s", (username,)).fetchone()
-        if account is None:
-            raise HTTPException(404, "No Mula account has that username. Ask your teammate to sign up first.")
+    if account is None:
+        raise HTTPException(404, "No Mula account has that username. Ask your teammate to sign up first.")
+    with database() as db:
         # ON CONFLICT keeps an existing role (including the owner's) untouched; a row back means it was new.
         added = db.execute("""INSERT INTO project_members (project_id, account_id, role) VALUES (%s, %s, %s)
                               ON CONFLICT (project_id, account_id) DO NOTHING RETURNING account_id""",

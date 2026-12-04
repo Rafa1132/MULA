@@ -2,8 +2,16 @@ import re
 import os
 
 
-# The application database (accounts, sessions, chats, the Board, customer conversations). Empty means the backend refuses to start; see common/database.py.
+# The application database (accounts, sessions, chats, the Board, customer conversations). The running app's login: in
+# production a row-only login such as mula_app, possibly through a pooler. Empty means the backend
+# refuses to start; see common/database.py.
 MULA_DATABASE_URL = os.getenv("MULA_DATABASE_URL", "").strip()
+# The table owner's login, used only by the migration step (server/scripts/migrate.py). Empty
+# means the same login as MULA_DATABASE_URL (a local database with one login).
+MULA_MIGRATION_URL = os.getenv("MULA_MIGRATION_URL", "").strip()
+# The login for work with no signed-in user (sign-in, key checks, OAuth, webhooks); in production
+# `mula_system`, which row-level security does not apply to. Empty means MULA_DATABASE_URL.
+MULA_SYSTEM_DATABASE_URL = os.getenv("MULA_SYSTEM_DATABASE_URL", "").strip()
 # Schema inside that database; tests and rehearsals use one of their own.
 MULA_DATABASE_SCHEMA = os.getenv("MULA_DATABASE_SCHEMA", "public").strip() or "public"
 # Where per-account files live (the memory stores under workspaces/). Not the database.

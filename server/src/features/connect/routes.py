@@ -15,10 +15,12 @@ from typing import Literal
 from pathlib import Path as FilePath
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...common import config
+from ...common import database
 from ..auth import accounts
 from ..chats import service as chats
 from ..chats.routes import CHAT_ID
@@ -161,8 +163,12 @@ def unlink_agent(agent: str = Path(max_length=20), account: dict = Depends(accou
 # --- the helper ----------------------------------------------------------------------------------
 
 
-def device(authorization: str | None = Header(default=None)) -> dict:
-    return keys.resolve_key(authorization)
+async def device(authorization: str | None = Header(default=None)) -> dict:
+    """The account a Connect key acts as. Async, like accounts.current_account, so `act_as` reaches
+    the route; the key lookup itself runs in a worker thread."""
+    account = await run_in_threadpool(keys.resolve_key, authorization)
+    database.act_as(account["id"])
+    return account
 
 
 def device_project(account: dict = Depends(device), x_mula_project: str | None = Header(default=None, alias=HEADER)) -> dict:

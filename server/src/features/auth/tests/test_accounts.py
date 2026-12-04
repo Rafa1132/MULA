@@ -16,8 +16,9 @@ class AccountTests(AccountFixture, unittest.TestCase):
 
     def test_password_hashes_cookie_and_logout_revocation(self):
         token = self.client.cookies.get('mula_session')
-        with accounts.database() as db:
-            record = db.execute('SELECT * FROM accounts').fetchone()
+        # Hashes and sessions are read the way sign-in reads them: on the system login.
+        with accounts.system_database() as db:
+            record = db.execute('SELECT * FROM account_credentials').fetchone()
             self.assertNotEqual(record['password_hash'], 'long-password-123')
             self.assertNotEqual(db.execute('SELECT token_hash FROM sessions').fetchone()['token_hash'], token)
         self.client.post('/api/auth/logout')
@@ -32,7 +33,7 @@ class AccountTests(AccountFixture, unittest.TestCase):
         self.assertNotIn('password_hash', response.json())
 
     def test_expired_session_is_rejected(self):
-        with accounts.database() as db:
+        with accounts.system_database() as db:
             db.execute('UPDATE sessions SET expires = %s', (int(time.time()) - 1,))
         self.assertEqual(self.client.get('/api/auth/me').status_code, 401)
 
@@ -58,8 +59,8 @@ class AccountTests(AccountFixture, unittest.TestCase):
             for username, password in (('', 'x'), ('   ', 'x'), ('someone', '')):
                 self.assertEqual(other.post('/api/auth/signup', json={'username': username, 'password': password}).status_code, 422)
             self.assertEqual(TestClient(app).post('/api/auth/login', json={'username': 'a b', 'password': 'x'}).status_code, 200)
-        with accounts.database() as db:
-            self.assertNotEqual(db.execute("SELECT password_hash FROM accounts WHERE username = 'a b'").fetchone()['password_hash'], 'x')
+        with accounts.system_database() as db:
+            self.assertNotEqual(db.execute("SELECT c.password_hash FROM account_credentials c JOIN accounts a ON a.id = c.account_id WHERE a.username = 'a b'").fetchone()['password_hash'], 'x')
 
     def test_invite_code_gates_sign_up_but_not_sign_in(self):
         code = 'a1b2c3d4e5f6a7b8c9d0'
@@ -74,7 +75,7 @@ class AccountTests(AccountFixture, unittest.TestCase):
                     response = other.post('/api/auth/signup', json=body)
                     self.assertEqual(response.status_code, 403)
                     self.assertNotIn(code, response.text)
-            with accounts.database() as db:
+            with accounts.system_database() as db:
                 self.assertIsNone(db.execute("SELECT id FROM accounts WHERE username = 'invited'").fetchone())
             response = other.post('/api/auth/signup', json={'username': 'invited', 'password': 'long-enough-password', 'invite': f' {code} '})
             self.assertEqual(response.status_code, 201, response.text)

@@ -76,8 +76,7 @@ only to people you'd trust with that.
 ## Customer Service on WhatsApp
 
 Meta calls the backend at `https://<host>/api/channels/whatsapp/webhook/<id>`, through the public HTTPS
-address above (Caddy passes `/api/*`). Two settings in `server/.env`, then recreate `api` (the
-migration `0006_customer_service` runs on start):
+address above (Caddy passes `/api/*`). Two settings in `server/.env`, then recreate `api`:
 
 - `MULA_SECRET_KEY=<openssl rand -hex 32>`: encrypts each workspace's WhatsApp token and app secret. New
   installs make one with that command. Keep it with your backups: if it changes, stored

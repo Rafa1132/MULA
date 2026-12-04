@@ -40,13 +40,15 @@ class LauncherTests(unittest.TestCase):
 
         with patch.object(launcher, "launch", side_effect=launch), \
              patch.object(launcher, "ensure_database", side_effect=lambda url: started.append("Database")), \
+             patch.object(launcher, "migrate_database", side_effect=lambda: started.append("Migrate")), \
              patch.object(launcher, "dotenv_values", return_value={}), \
              patch.object(launcher.shutil, "which", return_value="/usr/bin/true"), \
              patch.object(launcher.Path, "exists", return_value=True), \
              patch("sys.argv", ["run.py", "--no-open"]):
             with self.assertRaises(KeyboardInterrupt):
                 launcher.main()
-        self.assertEqual(started, ["Database", "Server", "Client"])
+        # The schema is migrated after the database is up and before the server, which only checks it.
+        self.assertEqual(started, ["Database", "Migrate", "Server", "Client"])
 
     def test_server_without_board_is_not_reused(self):
         with patch.object(launcher, "responds", side_effect=[True, True, True, False]):

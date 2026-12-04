@@ -12,6 +12,7 @@ import logging
 from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from ...common.database import act_as
 from ..auth import service as accounts
 from ..connect import linking
 from ..workspaces import service as projects
@@ -189,6 +190,8 @@ def sign_in(approval_id: str, username: str = Form(max_length=64), password: str
     except HTTPException as error:
         return sign_in_page(approval_id, approval["client_name"], str(error.detail))
     oauth.signed_in(approval_id, account["id"])
+    # Signed in with their password: the project list is read as them.
+    act_as(account["id"])
     found = projects.projects_for(account["id"])
     if approval["project_id"] is not None:
         # The connector was added with one project's address: only that project can be chosen.
@@ -221,6 +224,8 @@ def decide(approval_id: str, project_id: str = Form(max_length=64), decision: st
         return sign_in_page(approval_id, approval["client_name"], "Sign in first.")
     if decision != "approve":
         return RedirectResponse(oauth.deny(approval), status_code=303)
+    # The approval was signed in by this account (sign_in above); the checks below read as them.
+    act_as(approval["account_id"])
     if approval["project_id"] is not None and project_id != approval["project_id"]:
         return error_page("This connector is for a different project.", 403)
     # The project must still be one this person is on (they may have been removed meanwhile).

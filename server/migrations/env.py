@@ -1,7 +1,7 @@
 """Alembic environment for Mula's application database.
 
 The database URL and schema come from `src.common.database.migrate()` (programmatic use, the
-normal path) or from `MULA_DATABASE_URL` / `MULA_DATABASE_SCHEMA` when the `alembic` command is
+normal path) or from `MULA_MIGRATION_URL` (else `MULA_DATABASE_URL`) / `MULA_DATABASE_SCHEMA` when the `alembic` command is
 run by hand from the `server/` folder. Revisions are plain SQL; SQLAlchemy is only the engine
 Alembic drives.
 """
@@ -12,7 +12,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
 config = context.config
-URL = config.attributes.get("url") or os.environ.get("MULA_DATABASE_URL", "")
+# By hand, the table owner's login (MULA_MIGRATION_URL) wins over the app's.
+URL = config.attributes.get("url") or os.environ.get("MULA_MIGRATION_URL", "") or os.environ.get("MULA_DATABASE_URL", "")
 SCHEMA = config.attributes.get("schema") or os.environ.get("MULA_DATABASE_SCHEMA", "public") or "public"
 if not URL:
     raise SystemExit("MULA_DATABASE_URL is not set; see server/README.md, 'Database'.")

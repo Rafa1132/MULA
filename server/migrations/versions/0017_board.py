@@ -1,7 +1,7 @@
 """The Board as Mula's own kanban, in PostgreSQL instead of the runtime's `hermes kanban`.
 
 Revision ID: 0017_board
-Revises: 0016_linked_agents
+Revises: 0001_baseline
 Create Date: 2026-12-03
 
 - `board_cards`: one row per card. `status` is the column it sits in. A card tracks who is supposed
@@ -16,7 +16,7 @@ boards were created empty on first visit.
 from alembic import op
 
 revision = "0017_board"
-down_revision = "0016_linked_agents"
+down_revision = "0001_baseline"
 branch_labels = None
 depends_on = None
 

@@ -13,6 +13,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 
+from ....common import database
 from ...support import service as support
 from ...workspaces.access import current_project
 from . import service
@@ -102,6 +103,9 @@ def handle_change(row, value: dict, tasks: BackgroundTasks) -> None:
 
 @router.post("/api/channels/whatsapp/webhook/{connection_id}")
 async def receive(connection_id: str, request: Request, tasks: BackgroundTasks):
+    # Meta calls this, not a person: no account to act as. The request (and the replies it
+    # schedules in `tasks`) uses the system login; the signature check below is the access check.
+    database.act_as_system()
     row = service.connection(connection_id)
     if row is None:
         raise HTTPException(404, "Unknown webhook.")

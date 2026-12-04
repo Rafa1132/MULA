@@ -2,6 +2,79 @@
 
 Dates use Asia/Jakarta. Entries before 13 November 2026 are condensed. Each entry names its author.
 
+## 4 December 2026 — Row-level rules on the personal tables; passwords in their own table (El Kahfi, with Claude)
+
+Step 2 of row-level security (migration `0019_rls_personal`).
+
+- Own rows only: `sessions`, `onboarding`, `library_workspaces`, `linked_agents`, `connect_keys`,
+  `oauth_authorizations`, `workspaces`, `workspace_members`.
+- `accounts`: readable by any signed-in account, changeable only by itself. Decided by El: a
+  teammate who leaves stays named on their cards and chats (the Board test for that keeps passing),
+  and a username was never secret, since adding a teammate by username already says it exists.
+- `salt` and `password_hash` moved from `accounts` to `account_credentials`, which the app's login
+  can't read at all (row-level security, no rule); sign-up and sign-in read it on the system login.
+- Tests now run the app as `mula_test_app` (no superuser, no BYPASSRLS), so they exercise the
+  rules. That found one real gap: the OAuth token exchange made the agent key as nobody; it now acts
+  as the account that approved the code. About ten test helpers that wrote rows outside any request
+  now use the system login or `tests/support/acting.py`.
+
+## 4 December 2026 — Each transaction says who is asking; a system login for work with no user (El Kahfi, with Claude)
+
+Step 1 of row-level security (design: El's wiki, `mula-rls-design`). No rules yet, so nothing is
+refused that wasn't before.
+
+- `database.act_as(account_id)` once the account is known; each `database()` transaction then runs
+  `set_config('mula.account_id', <id>, true)`, for that transaction only.
+- `accounts.current_account` and the Connect `device` dependency are now `async`: a value set in a
+  plain `def` dependency is lost before the route runs (tested).
+- `system_database()` and `MULA_SYSTEM_DATABASE_URL` (Neon: `mula_system`, `BYPASSRLS`) for sign-in,
+  sign-up, session and key lookups, the OAuth flow and finding a teammate by username; the WhatsApp
+  webhook calls `act_as_system()`. MCP tool calls, setup codes and the OAuth approval pages act as
+  the account they verified.
+- No extra round trip: `BEGIN` and `set_config` go out as one statement string (measured on Neon:
+  72 ms with identity, 76 ms without; sending them separately had cost about 30 ms). Pooled
+  connections are in autocommit mode so psycopg never starts a transaction on its own.
+- Tests: `tests/database/test_acting_as.py`.
+
+## 4 December 2026 — Squashed baseline merged with the Hermes removal and the Board tables (El Kahfi, with Claude)
+
+Main had moved on: Rafung removed Hermes and added the Board's PostgreSQL tables (`0017_board`,
+`0018_remove_runtime_agents`) on top of the old 16-revision chain, which the squash had replaced.
+
+- The history is now `0001_baseline` (the 16 squashed), `0017_board`, `0018_remove_runtime_agents`.
+  `0017_board` follows `0001_baseline` instead of `0016_linked_agents`; nothing else in it changed.
+- 0018 leaves 21 of the baseline's 33 tables; with the Board's two, the schema has 23 tables.
+- The env file is `server/.env` (main renamed it from `.env.hermes`); the migration step reads it.
+- `test_launcher` now fakes the migration step, so it no longer depends on the developer's real env file.
+- A Neon database at `0001_baseline` upgrades with the migration step; no rebuild needed.
+
+## 2 December 2026 — The app no longer migrates; a separate step does (El Kahfi, with Claude)
+
+Request: take table building out of the app's startup, so the app can log in as a row-only user and row-level security will apply to it (Postgres lets a table's owner skip it).
+
+Changed:
+- **Two logins.** `MULA_DATABASE_URL` is the running app's login (on Neon: `mula_app`, rows only, through the `-pooler` host). New `MULA_MIGRATION_URL` is the table owner's login (on Neon: the owner, direct host), used only to migrate; empty means the same as `MULA_DATABASE_URL`, so a local database with one login works as before.
+- **Migration step** `server/scripts/migrate.py`: brings the schema to the latest revision with the owner's login and prints the revision, never a connection string. `./run.sh` (`scripts/run.py`) and `docker/api-start.sh` run it before the backend; a failure stops the start.
+- **The backend only checks.** At startup `database.ensure_current()` reads the recorded revision and refuses to start, naming the command, when the schema is empty, behind, or from the old revisions. It never changes the schema.
+- **Pooler support.** Neon's pooler refuses a `search_path` sent at connect time, so `connection_options` sends none for the default `public` schema; tests, which use their own schemas and connect directly, still send it.
+- `migrations/env.py` prefers `MULA_MIGRATION_URL` when Alembic is run by hand. `server/.env.example` and `server/README.md` ("Database") describe both logins and how `mula_app` was made.
+
+Checks: new schema tests (startup check on an empty, current and old schema; the two URLs; no search_path for `public`). Full backend suite: 714 tests, 713 pass; `claude_code` `test_a_turn_nobody_reads_is_cleaned_up` fails about 2 runs in 5 even alone (a timing race in that test, in code this change doesn't touch). On Neon: the migration step ran as the owner (already at `0001_baseline`), and a backend started on port 8001 passed its startup check as `mula_app` through the pooler.
+
+## 1 December 2026 — Database migrations squashed into one baseline (El Kahfi, with Claude)
+
+Request: the database starts fresh (the data so far was test data, and it moves to a managed PostgreSQL), so squash the 16 Alembic revisions into one.
+
+Changed:
+- **`server/migrations/versions/0001_baseline.py`** replaces `0001_initial` through `0016_linked_agents`. It creates the same tables, columns, constraints and indexes, in foreign-key order. The only intended difference: `library_workspaces` constraints are named after the table, not the old `library_agents`. The old revisions and their data backfills stay in git history.
+- **Old databases are refused clearly.** `database.migrate()` checks the recorded revision first; a schema still at an old revision (such as `0016_linked_agents`) stops the backend with `SchemaFromOldMigrations` and how to recreate it, instead of Alembic's "Can't locate revision". There is no upgrade path from the old chain.
+- **Removed** `server/scripts/migrate_sqlite_to_postgres.py` and its test: it copied the pre-PostgreSQL SQLite file into revision `0001_initial`, which no longer exists. Also removed the tests of the old backfills (0002 projects from accounts, 0005 links from delegations, 0007 chats from history, 0008 column removal).
+- `server/README.md` ("Database") explains the baseline and how to recreate a database; `docker/README.md` no longer names `0006_customer_service`.
+
+Not changed: no row-level security, Board or memory tables yet (planned with Rafung); the app still runs migrations at startup with its own database user.
+
+Checks: a schema built by the old 16 revisions and one built by `0001_baseline` were dumped with `pg_dump --schema-only` and compared; they differ only in the three `library_workspaces` constraint names. The full backend suite (710 tests) passes against a local `mula_test` database.
+
 ## 22 November 2026 — Customer Service agent on WhatsApp (Muhammad Rafandi, with Claude)
 
 Request: a built-in Customer Service agent that answers customers over the WhatsApp Business Cloud API, from a knowledge base, handing anything else to the owner. Choices: WhatsApp only, so there is no order lookup (order questions become handoff tickets); `cryptography` added for encrypting secrets.
