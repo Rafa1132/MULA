@@ -1,20 +1,20 @@
-// Pure Board logic: grouping cards into columns, labels, and which actions a card offers. Kept free
-// of React and fetch so it is unit tested (tests/columns.test.mjs).
-import type { Card, Column } from "../types.ts";
+// Pure Board logic: grouping cards into columns, labels, who a card is for, and where it can move.
+// Kept free of React and fetch so it is unit tested (tests/columns.test.mjs).
+import type { Assignee, AssigneeOption, Card, Column } from "../types.ts";
 
-export const COLUMN_ORDER: Column[] = ["todo", "working", "needs_you", "done"];
+export const COLUMN_ORDER: Column[] = ["todo", "in_progress", "review", "done"];
 
 export const COLUMN_LABELS: Record<Column, string> = {
   todo: "To do",
-  working: "Working",
-  needs_you: "Needs you",
+  in_progress: "In progress",
+  review: "Review",
   done: "Done",
 };
 
 export const COLUMN_EMPTY: Record<Column, string> = {
-  todo: "Add a card, choose an agent, then press Start.",
-  working: "Nothing is being worked on.",
-  needs_you: "No card is waiting for you.",
+  todo: "Add a card and say who should work on it.",
+  in_progress: "Nothing is being worked on.",
+  review: "Nothing is waiting for review.",
   done: "Finished cards appear here.",
 };
 
@@ -29,56 +29,38 @@ export function groupByColumn(cards: Card[]): ColumnGroup[] {
   }));
 }
 
-/** "ready" means Start was pressed but no worker has picked the card up yet (up to one dispatcher tick). */
-export function isStarting(card: Card): boolean {
-  return card.column === "working" && card.status === "ready";
+/** The select value for an assignee: "member:<id>", "agent:<id>", or "" for nobody. */
+export function assigneeKey(assignee: Assignee | AssigneeOption | null): string {
+  if (assignee === null) return "";
+  return `${assignee.kind}:${assignee.id}`;
 }
 
-/** A short line under the card's title saying where it stands. */
-export function statusLine(card: Card): string {
-  if (card.column === "todo") {
-    if (card.agent_name === null) return "No agent yet";
-    return `Waits for Start · ${card.agent_name}`;
-  }
-  if (card.column === "working") {
-    if (isStarting(card)) return `Starting · ${card.agent_name ?? "agent"}`;
-    return `${card.agent_name ?? "An agent"} is working`;
-  }
-  if (card.column === "needs_you") {
-    if (card.status === "review") return "Ready for your review";
-    return "The agent has a question";
-  }
-  return "Done";
+/** The API's assignee for a select value, or null for nobody. Anything malformed is nobody. */
+export function assigneeFromKey(key: string): { kind: "member" | "agent"; id: string } | null {
+  const split = key.indexOf(":");
+  if (split < 1) return null;
+  const kind = key.slice(0, split);
+  const id = key.slice(split + 1);
+  if ((kind !== "member" && kind !== "agent") || id === "") return null;
+  return { kind, id };
 }
 
-export type CardActions = {
-  start: boolean;
-  // "Continue" instead of "Start" for a card the agent sent back with a question.
-  startLabel: "Start" | "Continue";
-  sendBack: boolean;
-  done: boolean;
-  archive: boolean;
-  edit: boolean;
-};
-
-/** Which buttons a card shows. The server enforces the same rules; this only hides what would be refused. */
-export function actionsFor(card: Card): CardActions {
-  const waiting = card.column === "todo" || card.column === "needs_you";
-  let startLabel: CardActions["startLabel"] = "Start";
-  if (card.column === "needs_you") startLabel = "Continue";
-  return {
-    start: waiting && card.agent !== null,
-    startLabel,
-    sendBack: isStarting(card),
-    done: waiting,
-    archive: card.column !== "working",
-    edit: card.column !== "working",
-  };
+/** "Ana", "Writer (agent)", "Ana (left the project)" or "Nobody yet". */
+export function assigneeLabel(assignee: Assignee | null): string {
+  if (assignee === null) return "Nobody yet";
+  if (assignee.kind === "agent") return `${assignee.name} (agent)`;
+  if (!assignee.current) return `${assignee.name} (left the project)`;
+  return assignee.name;
 }
 
-/** Poll only while something can change without the owner: a card in Working. */
-export function needsPolling(cards: Card[]): boolean {
-  return cards.some((card) => card.column === "working");
+/** Whether the card is for the signed-in person. */
+export function isAssignedTo(card: Card, accountId: string): boolean {
+  return card.assignee !== null && card.assignee.kind === "member" && card.assignee.id === accountId;
+}
+
+/** The columns a card can move to from where it is: every other one, in board order. */
+export function moveTargets(card: Card): Column[] {
+  return COLUMN_ORDER.filter((column) => column !== card.column);
 }
 
 /** A runtime timestamp (seconds) as a short local date and time, or "". */

@@ -43,7 +43,7 @@ In the Inputs table, Layer `3` paths are relative to the workspace folder, Layer
 
 ## Chats with a workspace
 
-`POST /api/chat` with `workspace` and `kind` (`run` or `build`; Claude Code mode only, Hermes mode answers 422). The first message creates the chat (`chats.workspace`, `chats.kind`, `chats.run_path`, migration `0010_workspaces`) and its stage output folders, then runs Claude Code with the matching note. General chats have `workspace` NULL and are the only ones the Chats page lists.
+`POST /api/chat` with `workspace` and `kind` (`run` or `build`). The first message creates the chat (`chats.workspace`, `chats.kind`, `chats.run_path`, migration `0010_workspaces`) and its stage output folders, then runs Claude Code with the matching note. General chats have `workspace` NULL and are the only ones the Chats page lists.
 
 ## Outside coding agents
 

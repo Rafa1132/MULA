@@ -6,13 +6,12 @@ from src.common import config
 from src.features.auth import accounts
 from src.main import app
 from tests.support.account_fixture import AccountFixture
-from tests.support.runtime_fixture import answer, gateway, stream_response
 
 
 class AccountTests(AccountFixture, unittest.TestCase):
     def test_unauthenticated_requests_cannot_read_or_chat(self):
         other = TestClient(app)
-        self.assertEqual(other.get('/api/conversation').status_code, 401)
+        self.assertEqual(other.get('/api/chats').status_code, 401)
         self.assertEqual(other.post('/api/agents/operator/chat', json={'message': 'hi'}).status_code, 401)
 
     def test_password_hashes_cookie_and_logout_revocation(self):
@@ -106,27 +105,10 @@ class AccountTests(AccountFixture, unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('MULA_RELAXED_AUTH is for local development', result.stderr)
 
-    def test_history_ownership_and_login_continuity(self):
+    def test_another_account_cannot_open_this_project(self):
         second = TestClient(app)
         self.switch_to_new_account('second', second)
-        with gateway(lambda request: stream_response(answer('Hello owner'))):
-            self.assertEqual(self.client.post('/api/agents/operator/chat', json={'message': 'Private business'}).status_code, 200)
-            owner_session = self.client.get('/api/conversation').json()['session_id']
-            forbidden = second.post('/api/agents/operator/chat', json={'message': 'hi', 'session_id': owner_session})
-        self.assertEqual(forbidden.status_code, 403)
-        self.assertEqual(second.get('/api/conversation').json()['messages'], [])
-        saved = self.client.get('/api/conversation').json()
-        self.assertEqual([m['text'] for m in saved['messages']], ['Private business', 'Hello owner'])
-        self.assertNotEqual(second.get('/api/conversation').json()['session_id'], saved['session_id'])
-        # The second account can't open the owner's project at all.
-        self.assertEqual(second.get('/api/conversation', headers={'X-Mula-Project': self.project['id']}).status_code, 404)
+        self.assertEqual(second.get('/api/chats', headers={'X-Mula-Project': self.project['id']}).status_code, 404)
         self.client.post('/api/auth/logout')
         self.client.post('/api/auth/login', json={'username': 'owner', 'password': 'long-password-123'})
-        self.assertEqual(self.client.get('/api/conversation').json(), saved)
-
-    def test_streamed_reply_is_saved(self):
-        with gateway(lambda request: stream_response(answer('Saved stream'))):
-            self.client.post('/api/agents/operator/chat', json={'message': 'hello', 'stream': True})
-        saved = self.client.get('/api/conversation').json()['messages'][-1]
-        self.assertEqual(saved['text'], 'Saved stream')
-        self.assertIsNone(saved['note'])
+        self.assertEqual(self.client.get('/api/chats').status_code, 200)

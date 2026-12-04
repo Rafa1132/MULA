@@ -144,8 +144,3 @@ def format_entries(found: list[dict]) -> str:
         lines.append(line)
         used += len(line)
     return "\n".join(lines)
-
-
-def all_text(project_id: str) -> str:
-    """Every entry's text, for the grounding check (grounding.py)."""
-    return "\n".join(f"{entry['title']} {entry['body']} {entry['price']}" for entry in entries(project_id))

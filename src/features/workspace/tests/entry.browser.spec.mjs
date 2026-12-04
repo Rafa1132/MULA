@@ -10,8 +10,6 @@ const screenshots = process.env.MULA_SCREENSHOT_DIR || "/tmp";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.MULA_BROWSER_PATH, args: ["--autoplay-policy=no-user-gesture-required"] });
 
 const PROJECT = "11111111-2222-4333-8444-555555555555";
-const NEW_PROJECT = "33333333-4444-4555-8666-777777777777";
-const PROPOSAL = "44444444-5555-4666-8777-888888888888";
 const GREETING = "Hi, welcome to Mula. I'm your assistant across every business you run here. A few quick questions so I can help you better. Skip any you like, or skip them all for now.";
 const QUESTIONS = [
   { id: "assistant_name", question: "What would you like to call me?", placeholder: "For example: Operator, Sari or Kopi" },
@@ -74,9 +72,8 @@ function project(id, name, description = null) {
 
 /**
  * The backend, in the browser. `state` is the onboarding state; `speech` is "ok" or "off";
- * `chatDelay` holds the assistant's reply back so the orb's thinking state can be seen.
  */
-async function fakeApi(page, { state, speech = "ok", chatDelay = 0, messages = [], proposals = [] }) {
+async function fakeApi(page, { state, speech = "ok" }) {
   const calls = [];
   const projects = [project(PROJECT, "Kopi Senja")];
   let current = state;
@@ -100,17 +97,6 @@ async function fakeApi(page, { state, speech = "ok", chatDelay = 0, messages = [
     if (path === "/api/speech/welcome") {
       if (speech === "off") return route.fulfill({ status: 503, json: { detail: "AI voice is switched off on this server. Chat still works." } });
       return route.fulfill({ contentType: "audio/wav", body: WELCOME_AUDIO });
-    }
-    if (path === "/api/orchestrator/conversation") return route.fulfill({ json: { messages, proposals } });
-    if (path === "/api/orchestrator/chat") {
-      await new Promise((resolve) => setTimeout(resolve, chatDelay));
-      const proposal = { id: PROPOSAL, message_id: 9, name: "Roti Pagi", description: "A morning bakery in Bandung.", status: "pending", project_id: null };
-      return route.fulfill({ json: { reply: "I can set up “Roti Pagi” for you. Press Create project below to confirm.", truncated: false, message_id: 9, proposals: [proposal] } });
-    }
-    if (path === `/api/orchestrator/proposals/${PROPOSAL}/confirm`) {
-      const created = project(NEW_PROJECT, "Roti Pagi", "A morning bakery in Bandung.");
-      projects.push(created);
-      return route.fulfill({ json: { proposal: { id: PROPOSAL, message_id: 9, name: "Roti Pagi", description: "A morning bakery in Bandung.", status: "created", project_id: NEW_PROJECT }, project: created } });
     }
     return route.fulfill({ status: 404, json: { detail: "Not faked." } });
   });
@@ -206,33 +192,15 @@ try {
   assert.equal(quietCalls.some((call) => call.path === "/api/speech/welcome"), false);
   assert.equal(quietCalls.some((call) => call.path === "/api/onboarding/welcome"), true);
 
-  // 4. A returning owner: a silent orb and the chat, with the focus in the input. The assistant
-  // proposes a project; it is created only on "Create project", and its card appears below.
+  // 4. A returning owner: a silent orb, no "Tap to begin", and the way into a project's chat.
   const back = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const backErrors = [];
   back.on("pageerror", (error) => backErrors.push(error.message));
-  const backCalls = await fakeApi(back, { state: onboarding({ status: "done", finished: "completed", step: "done", welcome_pending: false }), chatDelay: 600 });
+  await fakeApi(back, { state: onboarding({ status: "done", finished: "completed", step: "done", welcome_pending: false }) });
   await back.goto(baseURL + "/workspace");
-  await back.waitForFunction(() => document.activeElement?.id === "assistant-message", null, { timeout: 6000 });
+  await back.getByText("Open a project below to start a chat.").waitFor();
   assert.equal(await back.getByRole("button", { name: "Tap to begin" }).count(), 0);
   assert.equal(await orbState(back), "idle");
-  await back.keyboard.type("Set up a project for my bakery, Roti Pagi");
-  await back.keyboard.press("Enter");
-  await back.waitForFunction(() => document.querySelector(".chat-orb canvas")?.getAttribute("data-state") === "thinking");
-  const card = back.getByRole("group", { name: "Roti Pagi" });
-  await card.waitFor();
-  assert.equal(backCalls.some((call) => call.path.includes("/proposals/")), false, "nothing is created before the button");
-  const eyebrowRatio = await contrastOf(card.locator(".proposal-eyebrow"));
-  assert.ok(eyebrowRatio >= 4.5, `proposal contrast ${eyebrowRatio.toFixed(2)}`);
-  await back.screenshot({ path: `${screenshots}/entry-proposal.png` });
-  await card.getByRole("button", { name: "Create project" }).click();
-  const open = card.getByRole("link", { name: "Open Roti Pagi" });
-  await open.waitFor();
-  assert.equal(await open.getAttribute("href"), `/projects/${NEW_PROJECT}`);
-  assert.equal(await open.evaluate((element) => element === document.activeElement), true, "focus moves to the new project's link");
-  const newCard = back.locator(".project-grid").getByRole("listitem").filter({ hasText: "Roti Pagi" });
-  await newCard.waitFor();
-  await newCard.getByText("A morning bakery in Bandung.").waitFor();
   assert.deepEqual(backErrors, []);
 
   // Focus the owner placed during the entrance stays where they put it.
@@ -261,7 +229,7 @@ try {
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no horizontal scroll with the chat");
   await phone.screenshot({ path: `${screenshots}/entry-phone-chat.png` });
 
-  console.log("Entry browser check passed: black first screen, orb fades in before the chat, focus on Tap to begin, keyboard begin plays the welcome (orb speaking, caption matches), focus to the input, mute stops and is remembered, naming the assistant, cue to the projects, reduced motion, orb tap, voice off falls back to text, start without sound requests no audio, returning owner (silent orb, input focused, thinking state), proposal created only on the button with focus to its link and a new card, focus placed during the entrance is kept, phone width, contrast.");
+  console.log("Entry browser check passed: black first screen, orb fades in before the chat, focus on Tap to begin, keyboard begin plays the welcome (orb speaking, caption matches), focus to the input, mute stops and is remembered, naming the assistant, cue to the projects, reduced motion, orb tap, voice off falls back to text, start without sound requests no audio, returning owner (silent orb, the way into a project's chat), focus placed during the entrance is kept, phone width, contrast.");
 } finally {
   await browser.close();
 }

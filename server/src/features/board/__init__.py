@@ -1,1 +1,1 @@
-"""The project Board (the runtime's kanban). main.py imports .routes directly."""
+"""The project Board: Mula's own kanban in PostgreSQL. main.py imports .routes directly."""

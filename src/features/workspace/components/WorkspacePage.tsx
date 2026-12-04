@@ -8,7 +8,6 @@ import { AccountForm } from "@/features/auth";
 import { Project, Workspace, createProject, fetchWorkspace, renameProject } from "../services/projects";
 import ProjectCard from "./ProjectCard";
 import EntryStage from "./EntryStage";
-import type { CreatedProject } from "@/features/orchestrator/services/orchestrator";
 import "@/features/orchestrator/orchestrator.css";
 import "../workspace.css";
 
@@ -16,7 +15,7 @@ type Account = { id: string; username: string };
 
 /**
  * The page above projects, as one vertical page: first a full-height black screen with the
- * owner's assistant (the orchestrator) as an orb and its chat (EntryStage), then the projects,
+ * owner's assistant (the orchestrator) as an orb and its onboarding (EntryStage), then the projects,
  * each a separate business, below. Inviting teammates is a placeholder.
  */
 export default function WorkspacePage() {
@@ -83,16 +82,6 @@ export default function WorkspacePage() {
     }
   }
 
-  // A project the assistant proposed and the owner confirmed: its card appears below straight away.
-  function addCreated(project: CreatedProject) {
-    setWorkspace((current) => {
-      if (current === null) return current;
-      if (current.projects.some((each) => each.id === project.id)) return current;
-      return { ...current, projects: [...current.projects, project] };
-    });
-    setNotice(`Created “${project.display_name}”. It's in your projects below.`);
-  }
-
   async function rename(project: Project, name: string) {
     setBusy(true);
     try {
@@ -118,7 +107,7 @@ export default function WorkspacePage() {
 
   const full = workspace.projects.length >= workspace.max_projects;
   return <div className="workspace-page">
-    <EntryStage onProjectCreated={addCreated}
+    <EntryStage
       brand={<a href="/" className="workspace-brand" aria-label="Mula home"><MulaLogo /></a>}
       account={<div className="workspace-account">
         <span className="avatar" aria-hidden="true">{account.username.slice(0, 1).toUpperCase()}</span>

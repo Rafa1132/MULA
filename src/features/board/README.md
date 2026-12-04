@@ -1,13 +1,18 @@
 # Board page
 
-`/projects/<id>/board`, after Chat in the sidebar. Four columns (To do, Working, Needs you, Done) of the
-project's cards, from `/api/board` (see `server/src/features/board/README.md`).
+`/projects/<id>/board`, after Chat in the sidebar. It shows four columns (To do, In progress,
+Review, Done) of the project's cards, from `/api/board` (see `server/src/features/board/README.md`).
+Each card says who is supposed to work on it: a teammate or an agent. The page only tracks work;
+nothing runs when a card moves.
 
-- `services/columns.ts`: pure grouping, labels and which actions a card offers (unit tested).
-- `services/board.ts`: the API calls, through `projectFetch`; card ids are checked before a URL is built.
-- `components/BoardPage.tsx`: the page shell (same as Inventory); reloads every 10 s while a card is Working.
-- `components/NewCardDialog.tsx`, `CardPanel.tsx`, `CardTile.tsx`.
+- `services/columns.ts`: pure logic for grouping, labels, assignee keys and labels, "Assigned to me",
+  and where a card can move (unit tested).
+- `services/board.ts`: the API calls, through `projectFetch`. Card ids are checked before a URL is built.
+- `components/BoardPage.tsx`: the page shell (same as Inventory). It has the "Assigned to me" filter
+  and reloads every 15 s while the tab is visible, so teammates' changes show up.
+- `components/NewCardDialog.tsx`, `CardPanel.tsx` (Move to…, Edit, Archive, comments, history),
+  `CardTile.tsx`, `AssigneeSelect.tsx` (people, then agents, then nobody; keeps a teammate who left
+  as a choice, so editing never silently reassigns).
 
-Moving a card is done with buttons, not drag-and-drop, so running an agent is always a deliberate Start.
-Start shows only when the card has an agent, with a note that a cloud brain may use credits. Buttons are
-ink; mint is reserved for the orchestrator.
+Cards move with buttons rather than drag-and-drop, so they work the same with a keyboard and on a
+phone. Buttons are ink; mint is reserved for the orchestrator.

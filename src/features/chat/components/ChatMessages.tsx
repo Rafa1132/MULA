@@ -1,8 +1,7 @@
 "use client";
 
 // The shared conversation: the agent's lines on the left with its name, the owner's on the right,
-// replies in Markdown, a note under a line, "Play reply", and room under a reply for its cards
-// (the workspace's project proposals, a project's agent requests). It scrolls inside itself and
+// replies in Markdown, a note under a line, and "Play reply". It scrolls inside itself and
 // follows new lines only while the owner is at the bottom, so reading back is never interrupted.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -29,8 +28,6 @@ type Props = {
   loading?: boolean;
   /** Shown when there are no lines yet. */
   empty?: ReactNode;
-  /** Cards under a line, e.g. proposals or agent requests. */
-  extra?: (line: ChatLine) => ReactNode;
   /** When given, a finished reply offers "Play reply"... */
   onPlay?: (text: string) => void;
   /** ...while this is true (not while muted, busy or listening). */
@@ -42,7 +39,7 @@ export function Reply({ text }: { text: string }) {
   return <Markdown skipHtml components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer noopener" /> }}>{text}</Markdown>;
 }
 
-export default function ChatMessages({ lines, speaker, loading = false, empty, extra, onPlay, playable = true }: Props) {
+export default function ChatMessages({ lines, speaker, loading = false, empty, onPlay, playable = true }: Props) {
   const log = useRef<HTMLOListElement>(null);
   const following = useRef(true);
 
@@ -66,7 +63,6 @@ export default function ChatMessages({ lines, speaker, loading = false, empty, e
       {line.text && line.role === "user" && <div className="chat-text">{line.text}</div>}
       {!line.text && !line.note && !line.body && <span className="waiting-label">Preparing your reply</span>}
       {line.note && <p className="chat-note">{line.note}</p>}
-      {extra?.(line)}
       {onPlay && playable && line.role === "assistant" && line.text && <button type="button" className="play-reply text-button" onClick={() => onPlay(line.text)}><Icon name="voice" />Play reply</button>}
     </li>)}
   </ol>;

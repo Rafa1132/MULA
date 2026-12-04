@@ -1,6 +1,6 @@
 # Claude Code chat
 
-The project chat as Claude Code with an interface (`MULA_CHAT_RUNTIME=claude-code`). Each chat is a real Claude Code session: slash commands, skills, tools, `/compact` and resumable history behave as in a terminal, and Mula is the GUI. No Operator persona, Mula tools, memory or agent requests are involved; Hermes is untouched.
+The project chat as Claude Code with an interface. Each chat is a real Claude Code session: slash commands, skills, tools, `/compact` and resumable history behave as in a terminal, and Mula is the GUI.
 
 ## How a turn works
 

@@ -60,7 +60,7 @@ test("allows a final event without a trailing newline", async () => {
   assert.equal(events.length, 1);
 });
 
-test("accepts Hermes session metadata before answer tokens", async () => {
+test("accepts session metadata before answer tokens", async () => {
   const events = [];
   await readChatStream(
     body([new TextEncoder().encode(
@@ -75,27 +75,3 @@ test("accepts Hermes session metadata before answer tokens", async () => {
   assert.equal(events[2].type, "done");
 });
 
-test("memory source metadata passes through without replacing answer tokens", async () => {
-  const events = [];
-  const text = [
-    { type: "memory", paths: ["business-knowledge/suppliers.md"], note: "Saved to memory" },
-    { type: "token", content: "Aroma supplies coffee." },
-    { type: "done", truncated: false },
-  ].map((event) => JSON.stringify(event)).join("\n");
-  await readChatStream(body([new TextEncoder().encode(text)]), (event) => events.push(event));
-  assert.deepEqual(events[0].paths, ["business-knowledge/suppliers.md"]);
-  assert.equal(events[1].content, "Aroma supplies coffee.");
-});
-
-test("agent requests arrive before the reply finishes", async () => {
-  const events = [];
-  const request = { id: "r1", to_name: "Forecasting", status: "pending", approved_in_advance: false };
-  const text = [
-    { type: "token", content: "I asked Forecasting." },
-    { type: "request", request },
-    { type: "done", truncated: false },
-  ].map((event) => JSON.stringify(event)).join("\n");
-  await readChatStream(body([new TextEncoder().encode(text)]), (event) => events.push(event));
-  assert.deepEqual(events[1].request, request);
-  assert.equal(events[2].type, "done");
-});

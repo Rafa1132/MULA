@@ -1,5 +1,5 @@
 import { proxyBackend } from "@/common/services/server-proxy";
-// Add a card. It is always parked in To do; nothing runs until someone presses Start.
+// Add a card, in To do unless another column is named. The Board only tracks work; nothing runs.
 export async function POST(request: Request) {
   return proxyBackend(request, "/api/board/cards");
 }

@@ -1,11 +1,6 @@
-/* The assistant's cards and forms (proposals, the onboarding summary and personality) and /settings.
+/* The assistant's forms (the onboarding summary and personality) and /settings.
    The chat itself is features/chat/chat.css. Colours are theme tokens only, so light and dark both
    keep body text at full ink (contrast well above 4.5:1). */
-.proposal-card { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); white-space: normal; }
-.proposal-eyebrow { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-.proposal-name { margin: 0; font-size: 16px; font-weight: 600; }
-.proposal-description, .proposal-outcome { margin: 0; line-height: 1.5; }
-.proposal-outcome a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .assistant-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .assistant-summary dl { margin: 0 0 10px; display: grid; gap: 8px; }
 .assistant-summary dt { font-size: 12px; font-weight: 600; }

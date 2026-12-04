@@ -100,7 +100,7 @@ export default function CataloguePage() {
     results = (
       <div className="catalogue-empty">
         <h2>Nothing matches “{query.trim()}”</h2>
-        <p>Try a shorter word, or search for a type of work such as “stock” or “forecast”.</p>
+        <p>Try a shorter word, or search for a type of work such as “stock” or “invoice”.</p>
         <button type="button" className="catalogue-action" onClick={clearSearch}>Clear search</button>
       </div>
     );

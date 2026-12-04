@@ -3,7 +3,6 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from ...common import config
 from ..workspaces.access import current_project
 from ..claude_code import runner
 from . import live, service
@@ -20,9 +19,7 @@ def answering(chat_id: str) -> str | None:
 
 @router.get("")
 def chats(project: dict = Depends(current_project)):
-    # `runtime` tells the page whether this project's chat is the Chats page (claude-code) or the
-    # single conversation (hermes).
-    return {"runtime": config.MULA_CHAT_RUNTIME, "chats": service.list_chats(project["id"])}
+    return {"chats": service.list_chats(project["id"])}
 
 
 @router.get("/{chat_id}")

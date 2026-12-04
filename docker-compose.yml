@@ -1,5 +1,5 @@
 # PostgreSQL for local development, for machines without a native PostgreSQL.
-# Credentials come from .env.postgres, written by server/scripts/setup_hermes.py (git-ignored).
+# Credentials come from .env.postgres, (git-ignored; see server/README.md).
 #   docker compose up -d postgres
 # The launcher (./run.sh) starts this service itself when MULA_DATABASE_URL does not answer
 # and Docker is installed. A Homebrew PostgreSQL on :5432 is used as is; see server/README.md.
@@ -29,18 +29,11 @@ services:
       dockerfile: Dockerfile.api
     container_name: mula-api
     env_file:
-      - server/.env.hermes
+      - server/.env
     environment:
       # Same database as ./run.sh, reached by its service name inside compose.
       MULA_DATABASE_HOST: postgres
-      # Ollama on the Mac. Later: the OpenRouter URL.
-      MULA_MODEL_BASE_URL: http://host.docker.internal:11434/v1
-      HERMES_HOME: /app/.runtime/hermes
-      HERMES_BASE_URL: http://127.0.0.1:8642
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
-      - mula-hermes:/app/.runtime/hermes
       - mula-workspaces:/app/.runtime/workspaces
       - mula-connect-sessions:/app/.runtime/connect_sessions
     depends_on:
@@ -51,7 +44,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-      start_period: 90s
+      start_period: 30s
     restart: unless-stopped
 
   web:
@@ -71,8 +64,6 @@ services:
 
 volumes:
   mula-postgres:
-  # Hermes home for the container: seeded from the image on first start, then keeps profiles and state.
-  mula-hermes:
   # Each account's memory store.
   mula-workspaces:
   # Mula Connect: each chat's Claude session, carried between teammates' computers. Without a

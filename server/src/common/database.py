@@ -70,7 +70,7 @@ def pool() -> ConnectionPool:
     if _pool is None:
         if not DATABASE_URL:
             raise DatabaseNotConfigured(
-                "MULA_DATABASE_URL is not set. Add it to server/.env.hermes (see server/README.md, 'Database')."
+                "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
             )
         _pool = ConnectionPool(
             DATABASE_URL, min_size=0, max_size=POOL_SIZE, open=True, timeout=CONNECT_TIMEOUT_SECONDS, name="mula",
@@ -107,7 +107,7 @@ def migrate(url: str | None = None, schema: str | None = None, revision: str = "
         schema = SCHEMA
     if not url:
         raise DatabaseNotConfigured(
-            "MULA_DATABASE_URL is not set. Add it to server/.env.hermes (see server/README.md, 'Database')."
+            "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
         )
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
@@ -117,7 +117,7 @@ def migrate(url: str | None = None, schema: str | None = None, revision: str = "
 
 
 def downgrade(url: str, schema: str, revision: str) -> None:
-    """Take the schema back to an earlier revision; only the SQLite copy script uses this."""
+    """Take the schema back to an earlier revision; the schema tests use this."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
     config.attributes["url"] = url

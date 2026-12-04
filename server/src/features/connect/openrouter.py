@@ -2,7 +2,7 @@
 
 In a project with Connect on, a turn normally runs on the sender's computer (jobs.py). A person who
 picked OpenRouter as their coding agent (agents.py), and whom the owner allows, is answered by the
-Mula server itself with the `qwen-openrouter` brain (common/brains.py), on the owner's OpenRouter credit.
+Mula server itself with Qwen on OpenRouter (pinned to Chutes), on the owner's OpenRouter credit.
 
 It is a chat-only answer: the model sees the chat's earlier messages and nothing else, and has no
 tools, so it can't read or change the project's files or run commands. The prompt says so, and the
@@ -18,13 +18,14 @@ from pathlib import Path
 
 import httpx
 
-from ...common import brains
 from ...common import config
 from ..claude_code import runner
 from ..voice.service import openrouter_key
 from . import chat_models
 
-BRAIN = brains.BRAINS["qwen-openrouter"]
+# OpenRouter may serve a model from many hosts; `openrouter_only` pins this one to Chutes so
+# requests never move elsewhere.
+BRAIN = {"name": "Qwen 3.8 27B", "runtime_model": "qwen/qwen3.8-27b", "openrouter_only": ["chutes"]}
 MODEL = BRAIN["runtime_model"]
 # Shown under each reply this answers.
 NOTE = f"Answered by {BRAIN['name']} (OpenRouter), which can't see or change the project's files."

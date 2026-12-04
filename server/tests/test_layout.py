@@ -20,7 +20,10 @@ class LayoutTests(unittest.TestCase):
             ("/health", "GET"), ("/ready", "GET"),
             ("/api/auth/signup", "POST"), ("/api/auth/login", "POST"),
             ("/api/auth/logout", "POST"), ("/api/auth/me", "GET"),
-            ("/api/conversation", "GET"),
+            ("/api/chats", "GET"),
             ("/api/agents/operator/chat", "POST"), ("/api/speech", "POST"),
         }
         self.assertTrue(expected.issubset(routes))
+        # The runtime-agent endpoints went with Hermes (migration 0018).
+        removed = {"/api/conversation", "/api/team", "/api/forecasting/run", "/api/orchestrator/chat"}
+        self.assertFalse(removed & {path for path, _ in routes})

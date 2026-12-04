@@ -1,5 +1,7 @@
 # Mula harness — current architecture
 
+> **Historical (2026-12-03).** The Hermes runtime, the Operator and Forecasting agents, the `/mcp` agent tools and the per-project runtime profiles described here were removed (migration `0018_remove_runtime_agents`). Project chats now run on Claude Code (`server/src/features/claude_code`) and Mula Connect. The account boundary, PostgreSQL storage and memory store sections still describe the code.
+
 This document describes the implemented local application as of 2026-10-31. **Mula agent runtime** is the name used here for the upstream-based agent execution service. Mula is also the product name; LARAS remains the underlying system name.
 
 The **harness** is the software around Qwen: account checks, agent instructions, conversation selection, model requests, context management, streaming, storage and process startup. Qwen generates the response; the harness determines which context reaches it and what actions are available.

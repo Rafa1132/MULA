@@ -1,11 +1,11 @@
-// The account's own assistant: onboarding, its profile (USER.md), personality and chat. None of
+// The account's own assistant: onboarding, its profile (USER.md), name and personality. None of
 // these belong to a project, so they use plain fetch, without the project header.
 
 export type Field = "name" | "business" | "help" | "style";
 export type About = Record<Field, string | null>;
 export type PersonalityKey = "tone" | "formality" | "language" | "emoji";
 export type Personality = Record<PersonalityKey, string>;
-// "assistant_name" is the first question: what the owner calls their assistant (its SOUL.md, not USER.md).
+// "assistant_name" is the first question: what the owner calls their assistant (not part of USER.md).
 export type Question = "assistant_name" | Field;
 export type Step = Question | "summary" | "personality" | "done";
 
@@ -25,29 +25,7 @@ export type OnboardingState = {
   personality_options: Record<PersonalityKey, string[]>;
 };
 
-export type AssistantMessage = { id: number; role: "user" | "assistant"; text: string };
-
-/** A project the assistant proposed. Nothing exists until the owner confirms it. */
-export type ProjectProposal = {
-  id: string;
-  name: string;
-  description: string | null;
-  status: "pending" | "created" | "declined";
-  project_id: string | null;
-  message_id: number | null;
-};
-
-export type AssistantSettings = { name: string; name_given: boolean; default_name: string; tools: string[] };
-
-// The project as the workspace lists it (the same shape as features/workspace's Project).
-export type CreatedProject = {
-  id: string;
-  name: string | null;
-  display_name: string;
-  description: string | null;
-  role: "owner" | "member";
-  created_at: string;
-};
+export type AssistantSettings = { name: string; name_given: boolean; default_name: string };
 
 export const FIELD_LABELS: Record<Field, string> = {
   name: "Name",
@@ -146,37 +124,8 @@ export function fetchAssistantSettings() {
 }
 
 /** A blank name goes back to the default. */
-export function saveAssistantSettings(name: string, proposeProjects: boolean) {
-  return call<AssistantSettings>("/api/orchestrator/assistant", "PUT", { name, propose_projects: proposeProjects });
-}
-
-export function fetchAssistantMessages() {
-  return call<{ messages: AssistantMessage[]; proposals: ProjectProposal[] }>("/api/orchestrator/conversation");
-}
-
-/** `signal` lets the owner stop waiting; the server still finishes the turn and keeps it in the conversation. */
-export function sendAssistantMessage(message: string, signal?: AbortSignal) {
-  return call<{ reply: string; truncated: boolean; message_id: number; proposals: ProjectProposal[] }>("/api/orchestrator/chat", "POST", { message }, signal);
-}
-
-export function confirmProposal(id: string) {
-  return call<{ proposal: ProjectProposal; project: CreatedProject }>(`/api/orchestrator/proposals/${encodeURIComponent(id)}/confirm`, "POST");
-}
-
-export function declineProposal(id: string) {
-  return call<{ proposal: ProjectProposal }>(`/api/orchestrator/proposals/${encodeURIComponent(id)}/decline`, "POST");
-}
-
-/** Proposals grouped under the reply that made them. */
-export function proposalsByMessage(proposals: ProjectProposal[]) {
-  const grouped = new Map<number, ProjectProposal[]>();
-  for (const proposal of proposals) {
-    if (proposal.message_id === null) continue;
-    const list = grouped.get(proposal.message_id) ?? [];
-    list.push(proposal);
-    grouped.set(proposal.message_id, list);
-  }
-  return grouped;
+export function saveAssistantSettings(name: string) {
+  return call<AssistantSettings>("/api/orchestrator/assistant", "PUT", { name });
 }
 
 /** The chat lines for onboarding so far: the welcome, then each question with its answer. */
