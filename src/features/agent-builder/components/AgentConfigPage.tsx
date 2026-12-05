@@ -407,7 +407,7 @@ function Frame({ children, explorerToggle, explorerOpen = false, crumb, status, 
   return <div className="agent-page">
     <header className="agent-topbar">
       {explorerToggle && <button type="button" className="explorer-toggle" onClick={explorerToggle} aria-pressed={explorerOpen}
-        aria-label="Show the explorer" title="Show or hide the explorer (⌘B)">
+        aria-label="Explorer" title="Show or hide the explorer (⌘B)">
         <span className="explorer-toggle-glyph" aria-hidden="true" />
       </button>}
       <a className="agent-brand" href="/workspace" aria-label="Mula workspace"><MulaLogo /></a>
