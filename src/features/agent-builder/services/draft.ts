@@ -221,8 +221,13 @@ export function identityProblems(identity: Identity): string[] {
 export function basicsProblems(draft: AgentDraft): string[] {
   const problems = identityProblems(draft);
   if (draft.stages.length === 0) problems.push("Add at least one stage.");
-  if (hasDuplicates(draft.shared.map(referenceFile))) problems.push("Two shared files have the same name. Rename one.");
-  return problems;
+  return [...problems, ...sharedProblems(draft)];
+}
+
+/** Problems with the shared files alone (Layer 3), so the Shared files sector can flag them. */
+export function sharedProblems(draft: AgentDraft): string[] {
+  if (hasDuplicates(draft.shared.map(referenceFile))) return ["Two shared files have the same name. Rename one."];
+  return [];
 }
 
 /** The files a new agent will have, before the server has previewed them (no contents yet). */

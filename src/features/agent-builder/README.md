@@ -28,7 +28,10 @@ Laid out like a code editor:
 
 ## Configuration
 
-One section per layer, the same for a new agent (an empty canvas) and a saved one:
+Four sectors, the same for a new agent (an empty canvas) and a saved one. A header over them (`ConfigNav`,
+`services/sectors.ts`) shows one at a time; the sector is kept in the URL's hash (`#stages`), and ← → move
+between them. A sector with something to fix shows how many beside its name, and a blocked save opens the
+first one.
 
 - **Agent**: the agent's name (its title), the folder name (made from the name unless edited) and the
   description, what it does and when to use it. The description is written once: it is `SKILL.md`'s
@@ -46,7 +49,7 @@ One section per layer, the same for a new agent (an empty canvas) and a saved on
   last card, **Add stage**, adds one and opens it.
 - **Shared files** (Layer 3, `FileList`): files every stage can read, added, renamed, edited and deleted
   here for any agent with stage cards. Layer 4 (run outputs) has nothing to configure.
-- **Mula's check**: the validator's findings.
+- **Deployment** (work in progress): for now, Mula's check, the validator's findings.
 
 How a saved agent is edited depends on how its files read back (`mode` in `AgentConfigPage`):
 
