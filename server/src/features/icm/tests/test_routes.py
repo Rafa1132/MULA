@@ -508,6 +508,33 @@ class InventoryTests(WorkspaceRouteCase):
         self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": []}).status_code, 422)
         self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["version"], 3)
 
+    def test_any_agents_shared_files_are_saved_with_its_stages(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        before = detail_texts(detail)
+        self.assertEqual(detail["shared"], ["video.md"])
+        keep = [{"folder": item["folder"], "stage": None} for item in detail["stages"]]
+        video = {"file": "video.md", "text": before["shared/video.md"].rstrip("\n") + "\n\nOne more rule."}
+        voice = {"file": "voice.md", "text": "# Voice\n\nPlain words."}
+        saved = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video, voice]})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        after = self.client.get("/api/inventory/agents/video-editor").json()
+        self.assertEqual(after["shared"], ["video.md", "voice.md"])
+        texts = detail_texts(after)
+        self.assertTrue(texts["shared/video.md"].endswith("One more rule.\n"))
+        self.assertEqual(texts["shared/voice.md"], "# Voice\n\nPlain words.\n")
+        self.assertEqual(texts["stages/01-intake/CONTEXT.md"], before["stages/01-intake/CONTEXT.md"])
+        # Left out of the list, a shared file goes; without a list, they all stay.
+        removed = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video]})
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["shared"], ["video.md"])
+        unchanged = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep})
+        self.assertEqual(unchanged.status_code, 200, unchanged.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["shared"], ["video.md"])
+        twice = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video, video]})
+        self.assertEqual(twice.status_code, 422)
+
     def test_a_catalogue_agents_stages_are_configured_one_at_a_time(self):
         self.client.headers.pop("X-Mula-Project", None)
         self.client.post("/api/inventory/catalogue/sales")

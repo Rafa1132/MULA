@@ -10,12 +10,15 @@ import {
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
   DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
-  showsOverview, slugify, stagePlan, toSpec, wiringProblems,
+  sharedProblems, showsOverview, slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
+import { SECTORS, sectorFromHash } from "../services/sectors";
+import type { Sector } from "../services/sectors";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
 import Explorer from "./Explorer";
+import ConfigNav, { panelId, tabId } from "./ConfigNav";
 import ExplorerResizer from "./ExplorerResizer";
 import FileList from "./FileList";
 import FileView from "./FileView";
@@ -52,6 +55,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const [preview, setPreview] = useState<Check | null>(null);
   const [tabs, setTabs] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState(CONFIGURATION);
+  // The configuration sector shown (Agent, Stages, Shared files, Deployment), kept in the URL's hash.
+  const [sector, setSector] = useState<Sector>("agent");
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState<number>(EXPLORER_WIDTH.initial);
   const [busy, setBusy] = useState(false);
@@ -75,7 +80,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       const cards = loaded.stages.map((item) => item.stage);
       // Stage by stage for any other agent with stages: cards where a stage reads back, files where not.
       if (!editable && cards.length > 0) {
-        editable = fromStages(loaded.stages, loaded.shared, loaded.other_files ?? []);
+        editable = fromStages(loaded.stages, sharedTexts(loaded), loaded.other_files ?? []);
         if (editable) next = "stages";
       }
       setMode(next);
@@ -97,6 +102,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   useEffect(() => {
     if (window.localStorage.getItem(EXPLORER_KEY) === "hidden") setExplorerOpen(false);
     setExplorerWidth(restoreExplorerWidth(window.localStorage.getItem(EXPLORER_WIDTH_KEY), window.innerWidth));
+    setSector(sectorFromHash(window.location.hash));
     if (name) {
       void refresh(name);
       return;
@@ -187,6 +193,13 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     });
   }
 
+  function showSector(next: Sector) {
+    setSector(next);
+    setActiveTab(CONFIGURATION);
+    // replaceState, so moving between sectors doesn't fill the back button's history.
+    window.history.replaceState(null, "", `#${next}`);
+  }
+
   function openFile(path: string) {
     setTabs((current) => {
       if (current.includes(path)) return current;
@@ -210,7 +223,11 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   async function save() {
     setAttempted(true);
     if (blocking.length > 0) {
-      setActiveTab(CONFIGURATION);
+      // Open the first sector with something to fix; the list above the sectors says what.
+      const flags = sectorFlags(true, identityFields(mode, draft, identity), draft, wiring, mode, []);
+      const flagged = SECTORS.find((item) => (flags[item.id] ?? 0) > 0);
+      if (flagged) showSector(flagged.id);
+      else setActiveTab(CONFIGURATION);
       return;
     }
     setBusy(true);
@@ -244,9 +261,13 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     if (mode === "agent") return updateAgent(current, toSpec({ ...draft, name: agentName(draft) }));
     let result: SavedAgent = { name: current, version: detail?.version ?? 0, description: "" };
     if (mode === "stages" && saved) {
-      // One save for every stage change (order, new, deleted, edited), so it's one new version.
+      // One save for every stage and shared file change (order, new, deleted, edited), so it's one new version.
       const after = stagePlan(draft);
-      if (JSON.stringify(after) !== JSON.stringify(stagePlan(saved))) result = await saveStages(current, after);
+      const shared = toSpec(draft).shared;
+      const sharedChanged = JSON.stringify(shared) !== JSON.stringify(toSpec(saved).shared);
+      const stagesMoved = JSON.stringify(after) !== JSON.stringify(stagePlan(saved));
+      if (sharedChanged) result = await saveStages(current, after, shared);
+      else if (stagesMoved) result = await saveStages(current, after);
     }
     if (identityChanged) {
       result = await updateIdentity(current, { ...identity, name: identity.name.trim() || slugify(identity.title) });
@@ -317,6 +338,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
         {activeTab !== CONFIGURATION && !activeFile && <p className="builder-muted">This file isn&apos;t part of the agent any more.</p>}
+        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
         {activeTab === CONFIGURATION && <div className="config">
           {notice && <p className="config-notice" role="status">{notice}</p>}
           {saveError && <div className="builder-problems" role="alert">
@@ -328,8 +350,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
           </div>}
 
-          <section className="config-section" aria-labelledby="config-agent">
-            <h2 id="config-agent" className="config-heading">Agent</h2>
+          {sector === "agent" && <section className="config-section config-agent" role="tabpanel" id={panelId("agent")} aria-labelledby={tabId("agent")}>
             <div className="config-grid">
               <label className="builder-field">
                 <span>Agent name</span>
@@ -348,25 +369,14 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <textarea className="builder-textarea" value={fields.description} maxLength={1024} rows={2}
                 placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
             </label>
-            {(mode === "new" || mode === "agent") && <div className="config-grid">
-              <label className="builder-field">
-                <span>Purpose <span className="config-layer">Layer 0</span></span>
-                <textarea className="builder-textarea" value={draft.purpose} maxLength={1000} rows={3}
-                  placeholder="What the agent is for, in a few sentences." onChange={(event) => setDraft({ ...draft, purpose: event.target.value })} />
-              </label>
-              {showsOverview(saved, draft) && <label className="builder-field">
-                <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
-                <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
-                  placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
-              </label>}
-            </div>}
-            {(mode === "stages" || mode === "files") && <p className="builder-muted">
-              This agent&apos;s purpose and routing are written in its own words: open AGENTS.md (Layer 0) and CONTEXT.md (Layer 1) in the explorer to change them.
-            </p>}
-          </section>
+            {(mode === "new" || mode === "agent") && showsOverview(saved, draft) && <label className="builder-field">
+              <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
+              <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
+                placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
+            </label>}
+          </section>}
 
-          <section className="config-section" aria-labelledby="config-stages">
-            <h2 id="config-stages" className="config-heading">Stages <span className="config-layer">Layer 2</span></h2>
+          {sector === "stages" && <section className="config-section" role="tabpanel" id={panelId("stages")} aria-labelledby={tabId("stages")}>
             <p className="builder-muted config-intro">{stagesIntro(mode)}</p>
             {mode === "files" && <ul className="builder-list">{(detail?.stages ?? []).map((item) => <li key={item.folder}>
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
@@ -374,21 +384,22 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
               problems={visibleProblems(showProblems, wiring)} onOpenFile={openFile}
               onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })} />}
-          </section>
+          </section>}
 
-          <section className="config-section" aria-labelledby="config-shared">
-            <h2 id="config-shared" className="config-heading">Shared files <span className="config-layer">Layer 3</span></h2>
-            {(mode === "new" || mode === "agent") && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
+          {sector === "shared" && <section className="config-section config-shared" role="tabpanel" id={panelId("shared")} aria-labelledby={tabId("shared")}>
+            {mode !== "files" && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
               folder="shared/" addLabel="+ Shared file" empty="Facts every stage can read: your voice, prices, rules. A stage reads one by adding it under Reads." />}
-            {(mode === "stages" || mode === "files") && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
+            {mode === "files" && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
             <p className="builder-muted config-intro">
               Layer 4 is written while the agent runs: each stage&apos;s outputs, in a folder per run, which later stages read.
             </p>
-          </section>
+          </section>}
 
-          {issues.length > 0 && <section className="config-section" aria-labelledby="config-check">
-            <h2 id="config-check" className="config-heading">Mula&apos;s check</h2>
-            <ul className="builder-warnings">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>
+          {sector === "deployment" && <section className="config-section config-check" role="tabpanel" id={panelId("deployment")} aria-labelledby={tabId("deployment")}>
+            <p className="builder-muted config-intro">Coming soon: where this agent runs and who can use it. For now, this is Mula&apos;s check of its files.</p>
+            <h2 className="config-heading">Mula&apos;s check</h2>
+            {issues.length === 0 && <p className="builder-muted">{checkSummary(mode, preview)}</p>}
+            {issues.length > 0 && <ul className="builder-warnings">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>}
           </section>}
         </div>}
       </div>
@@ -477,13 +488,47 @@ function folderHint(folder: string, saved: string | null) {
 }
 
 function stagesIntro(mode: Mode) {
-  if (mode === "stages") return "Each card is a stage: drag it to change the order, click it to configure it. Moving a stage renumbers its folder and updates every file that names it. A stage the cards can't show exactly opens as a file.";
   if (mode === "files") return "This agent's stages can't be shown as cards, so they're edited as files.";
-  return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right; drag a card to change the order, click it to configure it.";
+  return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right, in the order of their folder numbers; drag a card to change the order, click it to configure it.";
 }
 
 /** Card problems show once the agent has been saved, or after a first try at saving a new one. */
 function visibleProblems<T>(show: boolean, problems: T[]): T[] {
   if (show) return problems;
   return [];
+}
+
+/** The agent's shared files the cards offer (`detail.shared`), with their text, for the Shared files list. */
+function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
+  return detail.shared.map((file) => {
+    const found = detail.files.find((item) => item.path === `shared/${file}`);
+    let text = "";
+    if (found && found.text !== null) text = found.text.replace(/\n+$/, "");
+    return { file, text };
+  });
+}
+
+/**
+ * How many problems each sector has, for the flags in the header. Like the problems themselves, they show
+ * once the agent has been saved, or after a first try at saving a new one.
+ */
+function sectorFlags(show: boolean, identity: Identity, draft: AgentDraft, wiring: unknown[], mode: Mode, issues: Finding[]): Partial<Record<Sector, number>> {
+  if (!show) return {};
+  let stages = 0;
+  let shared = 0;
+  if (mode !== "files") {
+    stages = wiring.length;
+    if (draft.stages.length === 0) stages += 1;
+    shared = sharedProblems(draft).length;
+  }
+  return {
+    agent: identityProblems(identity).length, stages, shared,
+    deployment: issues.filter((issue) => issue.level === "error").length,
+  };
+}
+
+/** What Mula's check says when it found nothing to show. */
+function checkSummary(mode: Mode, preview: Check | null) {
+  if (mode === "new" && !preview) return "Fill in the agent's name, description and stages, and Mula checks the files it would write.";
+  return "No problems found.";
 }

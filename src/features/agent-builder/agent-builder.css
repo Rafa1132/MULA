@@ -86,7 +86,15 @@
 .agent-panel { flex: 1; min-height: 0; overflow: auto; }
 
 /* The configuration tab: one section per layer. */
-.config { display: flex; flex-direction: column; gap: 36px; padding: 28px clamp(16px, 3vw, 36px) 80px; }
+/* The sectors' header: underlined tabs, kept in view while the sector scrolls. */
+.config-nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; overflow-x: auto; padding: 0 clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); scrollbar-width: none; }
+.config-nav-tab { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; box-shadow: inset 0 -2px 0 transparent; }
+.config-nav-tab:hover { color: var(--ink); }
+.config-nav-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.config-nav-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--muted); border-radius: 6px; }
+.config-nav-tag { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--raised); color: var(--muted); font-size: 11px; }
+.config-nav-flag { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font-size: 11px; font-weight: 600; }
+.config { display: flex; flex-direction: column; gap: 24px; padding: 24px clamp(16px, 3vw, 36px) 80px; }
 .config-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .config-agent, .config-shared, .config-check { max-width: 1040px; }
 .config-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }

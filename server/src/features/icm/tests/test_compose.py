@@ -143,6 +143,18 @@ class ReadBackTests(unittest.TestCase):
         self.assertEqual(compose.editable_spec(files), read)
         self.assertEqual(read.stages[2].inputs[0].stage, 1)
 
+    def test_without_a_purpose_the_description_opens_agents_and_skill(self):
+        data = {**builder_spec(), "purpose": ""}
+        files = composed(data)
+        description = data["description"]
+        self.assertIn(f"\n{description} Last updated: 2026-12-06\n", files["AGENTS.md"])
+        self.assertIn(f"\n{description} Start at `AGENTS.md`", files["SKILL.md"])
+        read, today = compose.read_back(files)
+        self.assertEqual(read.purpose, "", "the same words as the description read back as no purpose")
+        self.assertEqual(compose.compose(read, today=today), files)
+        # An older agent's own purpose still reads back, so it stays editable as cards.
+        self.assertEqual(compose.read_back(composed(builder_spec()))[0].purpose, builder_spec()["purpose"])
+
     def test_an_agent_with_anything_extra_is_not_stage_editable(self):
         files = composed(builder_spec())
         self.assertIsNone(compose.editable_spec({**files, "setup/questionnaire.md": "# Questions\n"}))

@@ -76,7 +76,9 @@ class AgentSpec(Strict):
     name: str = Field(pattern=NAME_PATTERN)
     title: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=1024)
-    purpose: str = Field(min_length=1, max_length=PARAGRAPH)
+    # The opening line of AGENTS.md and SKILL.md. Empty (the configuration page's default) means the
+    # description, so an agent is described once; older agents may still carry a purpose of their own.
+    purpose: str = Field(default="", max_length=PARAGRAPH)
     overview: str = Field(default="", max_length=PARAGRAPH)
     shared: list[ReferenceFile] = Field(default_factory=list, max_length=20)
     stages: list[Stage] = Field(min_length=1, max_length=20)
@@ -172,9 +174,16 @@ def stage_context(spec: AgentSpec, folders: list[str], index: int, others: froze
     return "\n".join(lines) + "\n"
 
 
+def intro(spec: AgentSpec) -> str:
+    """What the agent is for, as one line: its purpose, or its description when it has no separate one."""
+    if spec.purpose.strip():
+        return one_line(spec.purpose)
+    return one_line(spec.description)
+
+
 def skill(spec: AgentSpec) -> str:
     return (f"---\nname: {spec.name}\ndescription: {one_line(spec.description)}\n---\n\n"
-            f"# {one_line(spec.title)}\n\n{one_line(spec.purpose)} Start at `AGENTS.md`, then `CONTEXT.md`.\n")
+            f"# {one_line(spec.title)}\n\n{intro(spec)} Start at `AGENTS.md`, then `CONTEXT.md`.\n")
 
 
 def agents(spec: AgentSpec, folders: list[str], today: str) -> str:
@@ -186,7 +195,7 @@ def agents(spec: AgentSpec, folders: list[str], today: str) -> str:
     if spec.shared:
         tree.append("├── shared/                  (Layer 3: facts every stage uses)")
     tree.append(f"└── stages/                  ({', '.join(folders)})")
-    lines = [f"# {one_line(spec.title)}", "", f"{one_line(spec.purpose)} Last updated: {today}", "",
+    lines = [f"# {one_line(spec.title)}", "", f"{intro(spec)} Last updated: {today}", "",
              "## Folder Map", "", "```", *tree, "```", "",
              "## Runs", "",
              "Each chat is one run. Write every stage's outputs in the run folder the chat names, "
@@ -353,6 +362,9 @@ def read_back(files: dict[str, str]) -> tuple[AgentSpec, str]:
         if skill[0] != "---" or skill[3] != "---" or not purpose.endswith(SKILL_TAIL):
             raise NotBuilderShaped("SKILL.md")
         purpose = purpose.removesuffix(SKILL_TAIL)
+        # The same words as the description: it has no purpose of its own (see AgentSpec.purpose).
+        if purpose == one_line(description):
+            purpose = ""
         routing = files["CONTEXT.md"].split("\n")
         today = TODAY.match(routing[2])
         if not today:
@@ -412,6 +424,19 @@ def shared_files(files: dict[str, str]) -> list[ReferenceFile]:
         if path.startswith("shared/") and re.fullmatch(REFERENCE_FILE, name):
             found.append(ReferenceFile(file=name, text=text.rstrip("\n")))
     return found
+
+
+def with_shared(files: dict[str, str], shared: list[ReferenceFile]) -> dict[str, str]:
+    """`files` with the shared files the stage editor offers (see `shared_files`) replaced by `shared`, as a
+    set: ones left out are removed. Any other file under shared/ stays. Raises ComposeError for two shared
+    files with one name."""
+    if len({item.file for item in shared}) != len(shared):
+        raise ComposeError("Two shared files have the same name.")
+    replaced = {f"shared/{item.file}" for item in shared_files(files)}
+    result = {path: text for path, text in files.items() if path not in replaced}
+    for item in shared:
+        result[f"shared/{item.file}"] = item.text.rstrip() + "\n"
+    return result
 
 
 def other_files(files: dict[str, str]) -> list[str]:

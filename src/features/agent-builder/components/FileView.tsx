@@ -56,7 +56,7 @@ export default function FileView({ agent, file, lockedReason, onSaved }: Props) 
     </header>
     {lockedReason && !editing && editable && <p className="builder-muted">{lockedReason}</p>}
     {file.preview && file.text !== null && <p className="builder-muted">Not saved yet: this is the file Mula will write when you save.</p>}
-    {file.preview && file.text === null && <p className="builder-muted">Not written yet. Fill in the agent&apos;s name, purpose and stages to preview this file.</p>}
+    {file.preview && file.text === null && <p className="builder-muted">Not written yet. Fill in the agent&apos;s name, description and stages to preview this file.</p>}
     {!file.preview && file.text === null && <p className="builder-muted">This isn&apos;t a text file, so it can&apos;t be shown here ({file.bytes} bytes).</p>}
     {file.text !== null && !editing && <pre className="file-view-text">{file.text}</pre>}
     {editing && <>

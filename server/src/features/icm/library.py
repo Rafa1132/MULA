@@ -312,13 +312,20 @@ def update_stage(account_id: str, name: str, folder: str, stage: compose.Stage) 
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def restructure_stages(account_id: str, name: str, plan: list[compose.StagePlan]) -> dict:
+def restructure_stages(account_id: str, name: str, plan: list[compose.StagePlan],
+                       shared: list[compose.ReferenceFile] | None = None) -> dict:
     """Saves any agent's stages in a new order, with stages added, removed or changed, as its next version.
     Kept folders are renumbered (keeping their names) and every mention of them rewritten; see
-    compose.restructure."""
+    compose.restructure. `shared`, when given, replaces the agent's shared files as a set first, so the
+    stages can read the new ones (see compose.with_shared)."""
     current = stored(account_id, name)
     texts = text_files(read_files(current))
+    # The shared files the owner's list replaces, removed from the copy below before it is written.
+    replaced: list[str] = []
     try:
+        if shared is not None:
+            replaced = [f"shared/{item.file}" for item in compose.shared_files(texts)]
+            texts = compose.with_shared(texts, shared)
         written, moves = compose.restructure(texts, plan)
     except compose.ComposeError as error:
         raise HTTPException(422, {"message": str(error), "issues": []}) from error
@@ -328,6 +335,9 @@ def restructure_stages(account_id: str, name: str, plan: list[compose.StagePlan]
             copy = copy_folder(current, scratch, Path(name))
         except CopyError as error:
             raise HTTPException(error.status, error.message) from error
+        for relative in replaced:
+            # Each path names a file shared_files found in this folder, so it is inside it.
+            (copy / relative).unlink(missing_ok=True)
         stages = copy / "stages"
         # Every kept stage moves aside first, so 01-a becoming 02-a can't land on a folder still in use.
         for folder in compose.stage_folders_in(texts):
