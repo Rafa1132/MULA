@@ -30,6 +30,11 @@ Don't run `./run.sh` and the Docker app at the same time: both use port 3000.
 - `mula-workspaces`: each project's memory store and notes vault.
 - `mula-connect-sessions`: Mula Connect's copy of each chat's Claude session, so the next turn (on any
   teammate's computer) remembers the chat after the api container is rebuilt.
+- `mula-library`: each account's own agents (the inventory).
+- `mula-users`: each account's `USER.md`.
+
+Anything the api writes under `/app/.runtime` without a volume is erased when the api container is
+recreated (any `up --build` that changes its image). A new data folder there needs a volume here.
 
 Secrets are read at run time from `server/.env`; no image contains them.
 
