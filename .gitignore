@@ -11,6 +11,7 @@ node_modules/
 .env.postgres
 # Browser profiles hold cookies and saved logins; never commit them.
 tokopedia_session/
+shopee_session/
 
 # macOS folder settings
 .DS_Store
