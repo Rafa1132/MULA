@@ -1,0 +1,492 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MulaLogo } from "@/common/components";
+import { accountHref } from "@/features/landing/services/return-path";
+import { displayName } from "@/features/workspaces/services/workspaces";
+import {
+  BuilderError, NotFound, checkAgent, createAgent, fetchAgent, updateAgent, updateIdentity, updateStage,
+} from "../services/api";
+import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
+import {
+  DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
+  slugify, toSpec, wiringProblems,
+} from "../services/draft";
+import type { AgentDraft, Identity, StageDraft } from "../services/draft";
+import { NEW_AGENT_HREF, agentHref } from "../services/links";
+import Explorer from "./Explorer";
+import FileList from "./FileList";
+import FileView from "./FileView";
+import StageBoard from "./StageBoard";
+import "../agent-builder.css";
+
+type Load = "loading" | "ready" | "signed-out" | "missing" | "error";
+
+// What can be changed. new: a blank agent, saved for the first time. agent: a builder-shaped agent, every
+// field and stage, saved together. stages: any other agent whose stage contracts read back exactly (a
+// Catalogue agent): its identity and each stage in place, other files kept. files: only its identity here;
+// stages are edited as files.
+type Mode = "new" | "agent" | "stages" | "files";
+
+const EXPLORER_KEY = "mula.agent-explorer";
+const CONFIGURATION = "";
+
+/**
+ * An agent's configuration page. "Create new" opens it blank (/agents/new); an agent's card opens it saved
+ * (/agents/<name>). On the left, the agent's folder as an explorer that hides with ⌘B; on the right, the
+ * configuration (its identity and the ICM layers, with the stages as cards edited in place) and a tab for
+ * each open file. Every save is checked by Mula first and becomes the agent's next version.
+ */
+export default function AgentConfigPage({ name }: { name: string | null }) {
+  const [load, setLoad] = useState<Load>("loading");
+  const [loadError, setLoadError] = useState("");
+  const [detail, setDetail] = useState<AgentDetail | null>(null);
+  const [mode, setMode] = useState<Mode>("new");
+  // The saved state (null for a new agent) and the one being edited.
+  const [saved, setSaved] = useState<AgentDraft | null>(null);
+  const [draft, setDraft] = useState<AgentDraft>(emptyDraft);
+  const [savedIdentity, setSavedIdentity] = useState<Identity>({ title: "", name: "", description: "" });
+  const [identity, setIdentity] = useState<Identity>({ title: "", name: "", description: "" });
+  const [preview, setPreview] = useState<Check | null>(null);
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useState(CONFIGURATION);
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveFindings, setSaveFindings] = useState<Finding[]>([]);
+  const [notice, setNotice] = useState("");
+  const checkRun = useRef(0);
+
+  async function refresh(agent: string) {
+    try {
+      const loaded = await fetchAgent(agent);
+      const named = { title: loaded.spec?.title ?? displayName(agent), name: agent, description: loaded.description };
+      setDetail(loaded);
+      setSavedIdentity(named);
+      setIdentity(named);
+      let editable: AgentDraft | null = null;
+      let next: Mode = "files";
+      if (loaded.spec) editable = fromSpec(loaded.spec);
+      if (editable) next = "agent";
+      const cards = loaded.stages.map((item) => item.stage);
+      if (!editable && cards.length > 0 && cards.every((stage) => stage !== null)) {
+        editable = fromStages(cards.filter((stage) => stage !== null), loaded.shared);
+        if (editable) next = "stages";
+      }
+      setMode(next);
+      setSaved(editable);
+      if (editable) setDraft(editable);
+      setLoad("ready");
+    } catch (failure) {
+      if (failure instanceof NotFound) setLoad("missing");
+      else if (failure instanceof BuilderError && failure.message.includes("Log in")) setLoad("signed-out");
+      else {
+        let message = "The agent couldn't be loaded.";
+        if (failure instanceof Error) message = failure.message;
+        setLoadError(message);
+        setLoad("error");
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (window.localStorage.getItem(EXPLORER_KEY) === "hidden") setExplorerOpen(false);
+    if (name) {
+      void refresh(name);
+      return;
+    }
+    // A new agent: signed in, and picking up a draft left in this browser.
+    fetch("/api/auth/me", { cache: "no-store" }).then((response) => {
+      if (response.status === 401) setLoad("signed-out");
+      else if (response.ok) setLoad("ready");
+      else {
+        setLoadError("Mula couldn't be reached. Check that the server is running, then reload.");
+        setLoad("error");
+      }
+    }).catch(() => {
+      setLoadError("Mula couldn't be reached. Check that the server is running, then reload.");
+      setLoad("error");
+    });
+    const restored = restoreDraft(window.localStorage.getItem(DRAFT_KEY));
+    if (restored) setDraft(restored);
+  }, [name]);
+
+  useEffect(() => {
+    // ⌘B / Ctrl+B shows and hides the explorer, as in a code editor.
+    function key(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setExplorer((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  useEffect(() => {
+    // A new agent is kept in this browser while it is written, so closing the tab loses nothing.
+    if (mode === "new" && load === "ready") window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }, [draft, mode, load]);
+
+  const wiring = useMemo(() => wiringProblems(draft), [draft]);
+  const blocking = useMemo(() => {
+    if (mode === "new" || mode === "agent") return [...basicsProblems(draft), ...wiring.map((problem) => problem.message)];
+    if (mode === "stages") return [...identityProblems(identity), ...wiring.map((problem) => problem.message)];
+    return identityProblems(identity);
+  }, [mode, draft, identity, wiring]);
+
+  const stagesChanged = useMemo(() => {
+    if (!saved) return false;
+    return JSON.stringify(toSpec(draft)) !== JSON.stringify(toSpec(saved));
+  }, [draft, saved]);
+  const identityChanged = JSON.stringify(identity) !== JSON.stringify(savedIdentity);
+  let dirty = stagesChanged || identityChanged;
+  if (mode === "new") dirty = true;
+  if (mode === "agent") dirty = stagesChanged;
+
+  useEffect(() => {
+    // Leaving a saved agent with unsaved changes asks first, the way an editor does.
+    if (!dirty || mode === "new") return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, mode]);
+
+  useEffect(() => {
+    // While a builder agent is new or changed, preview the files Mula would write, once typing pauses.
+    const previewable = (mode === "new" || (mode === "agent" && stagesChanged)) && blocking.length === 0;
+    const run = checkRun.current + 1;
+    checkRun.current = run;
+    if (!previewable) {
+      setPreview(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      checkAgent(toSpec(draft)).then((result) => {
+        if (checkRun.current === run) setPreview(result);
+      }).catch(() => {
+        // The explorer keeps showing the planned files; Save reports the real problem.
+        if (checkRun.current === run) setPreview(null);
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [draft, mode, stagesChanged, blocking.length]);
+
+  function setExplorer(update: (open: boolean) => boolean) {
+    setExplorerOpen((open) => {
+      const next = update(open);
+      if (next) window.localStorage.removeItem(EXPLORER_KEY);
+      else window.localStorage.setItem(EXPLORER_KEY, "hidden");
+      return next;
+    });
+  }
+
+  function openFile(path: string) {
+    setTabs((current) => {
+      if (current.includes(path)) return current;
+      return [...current, path];
+    });
+    setActiveTab(path);
+  }
+
+  function closeTab(path: string) {
+    const index = tabs.indexOf(path);
+    const remaining = tabs.filter((tab) => tab !== path);
+    setTabs(remaining);
+    if (activeTab === path) setActiveTab(remaining[Math.max(0, index - 1)] ?? CONFIGURATION);
+  }
+
+  function changeIdentity(update: Partial<Identity>) {
+    if (mode === "new" || mode === "agent") setDraft((current) => ({ ...current, ...update }));
+    else setIdentity((current) => ({ ...current, ...update }));
+  }
+
+  async function save() {
+    setAttempted(true);
+    if (blocking.length > 0) {
+      setActiveTab(CONFIGURATION);
+      return;
+    }
+    setBusy(true);
+    setSaveError("");
+    setSaveFindings([]);
+    try {
+      const result = await saveChanges();
+      if (mode === "new") window.localStorage.removeItem(DRAFT_KEY);
+      if (result.name !== name) {
+        window.location.assign(agentHref(result.name));
+        return;
+      }
+      await refresh(result.name);
+      setAttempted(false);
+      setNotice(`Saved as version ${result.version}.`);
+    } catch (failure) {
+      let message = "The changes couldn't be saved. Please try again.";
+      if (failure instanceof Error) message = failure.message;
+      if (failure instanceof BuilderError) setSaveFindings(failure.findings.filter((finding) => finding.level === "error"));
+      setSaveError(message);
+      setActiveTab(CONFIGURATION);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Creates the agent, or saves what changed: everything at once, or each changed stage then its identity. */
+  async function saveChanges(): Promise<SavedAgent> {
+    if (mode === "new") return createAgent(toSpec(draft));
+    const current = name ?? "";
+    if (mode === "agent") return updateAgent(current, toSpec({ ...draft, name: agentName(draft) }));
+    let result: SavedAgent = { name: current, version: detail?.version ?? 0, description: "" };
+    if (mode === "stages" && saved) {
+      const before = toSpec(saved).stages;
+      const after = toSpec(draft).stages;
+      const folders = detail?.stages.map((item) => item.folder) ?? [];
+      for (const [index, stage] of after.entries()) {
+        if (JSON.stringify(stage) === JSON.stringify(before[index])) continue;
+        result = await updateStage(current, folders[index], stage);
+      }
+    }
+    if (identityChanged) {
+      result = await updateIdentity(current, { ...identity, name: identity.name.trim() || slugify(identity.title) });
+    }
+    return result;
+  }
+
+  function discard() {
+    if (mode === "new") {
+      if (!window.confirm("Discard this agent? What you've written here will be cleared.")) return;
+      window.localStorage.removeItem(DRAFT_KEY);
+      setDraft(emptyDraft());
+    } else {
+      if (saved) setDraft(saved);
+      setIdentity(savedIdentity);
+    }
+    setAttempted(false);
+    setSaveError("");
+    setSaveFindings([]);
+  }
+
+  if (load === "loading") return <Frame><p className="agent-message" role="status">Loading…</p></Frame>;
+  if (load === "error") return <Frame><p className="agent-message" role="alert">{loadError}</p></Frame>;
+  if (load === "missing") return <Frame><p className="agent-message">That agent isn&apos;t in your agents.</p></Frame>;
+  if (load === "signed-out") {
+    const back = name ? agentHref(name) : NEW_AGENT_HREF;
+    return <Frame><div className="agent-message">
+      <p>Log in to configure agents. They&apos;re saved to your account, ready for any of your projects.</p>
+      <div className="builder-actions">
+        <a className="account-submit" href={accountHref("login", back)}>Log in</a>
+        <a className="account-toggle" href={accountHref("register", back)}>Create an account</a>
+      </div>
+    </div></Frame>;
+  }
+
+  const fields: Identity = identityFields(mode, draft, identity);
+  const title = fields.title || "Untitled agent";
+  const folderName = fields.name.trim() || slugify(fields.title);
+  const files = explorerFiles(mode, draft, detail, preview, stagesChanged);
+  const activeFile = files.find((file) => file.path === activeTab);
+  const issues = issuesShown(mode, detail, preview, stagesChanged);
+  const showProblems = attempted || mode !== "new";
+  let saveLabel = "Save changes";
+  if (mode === "new") saveLabel = "Create agent";
+  let lockedReason = "";
+  if (dirty && mode !== "new") lockedReason = "Save or discard your configuration changes before editing a file.";
+
+  return <Frame explorerToggle={() => setExplorer((open) => !open)} explorerOpen={explorerOpen} crumb={title}
+    status={statusText(mode, detail, dirty)}
+    actions={<>
+      {(dirty && mode !== "new") && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
+      {mode === "new" && <button type="button" className="text-button" onClick={discard} disabled={busy}>Discard draft</button>}
+      <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>{saveLabel}</button>
+    </>}>
+    {explorerOpen && <aside className="agent-explorer">
+      <Explorer name={folderName} files={files} active={activeTab} onOpen={openFile} onHide={() => setExplorer(() => false)} />
+    </aside>}
+    <main className="agent-editor">
+      <div className="agent-tabs" role="tablist" aria-label="Open">
+        <Tab label="Configuration" active={activeTab === CONFIGURATION} onSelect={() => setActiveTab(CONFIGURATION)} />
+        {tabs.map((path) => <Tab key={path} label={path.split("/").pop() ?? path} title={path} active={activeTab === path}
+          onSelect={() => setActiveTab(path)} onClose={() => closeTab(path)} />)}
+      </div>
+      <div className="agent-panel" role="tabpanel">
+        {activeTab !== CONFIGURATION && activeFile && <FileView key={`${activeFile.path}@${detail?.version ?? 0}@${activeFile.text?.length ?? -1}`}
+          agent={folderName} file={activeFile} lockedReason={lockedReason}
+          onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
+        {activeTab !== CONFIGURATION && !activeFile && <p className="builder-muted">This file isn&apos;t part of the agent any more.</p>}
+        {activeTab === CONFIGURATION && <div className="config">
+          {notice && <p className="config-notice" role="status">{notice}</p>}
+          {saveError && <div className="builder-problems" role="alert">
+            <p>{saveError}</p>
+            {saveFindings.length > 0 && <ul>{saveFindings.map((finding, index) => <li key={index}><code>{finding.path || folderName}</code> {finding.message}</li>)}</ul>}
+          </div>}
+          {showProblems && attempted && blocking.length > 0 && <div className="builder-problems" role="alert">
+            <p>Before saving:</p>
+            <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
+          </div>}
+
+          <section className="config-section" aria-labelledby="config-agent">
+            <h2 id="config-agent" className="config-heading">Agent</h2>
+            <div className="config-grid">
+              <label className="builder-field">
+                <span>Agent name</span>
+                <input value={fields.title} maxLength={80} placeholder="Weekly Digest" autoFocus={mode === "new"}
+                  onChange={(event) => changeIdentity({ title: event.target.value })} />
+              </label>
+              <label className="builder-field">
+                <span>Folder name</span>
+                <input value={fields.name} maxLength={64} placeholder={slugify(fields.title) || "weekly-digest"}
+                  onChange={(event) => changeIdentity({ name: event.target.value.toLowerCase() })} aria-describedby="config-folder-hint" />
+                <small id="config-folder-hint" className="builder-muted">{folderHint(folderName, name)}</small>
+              </label>
+            </div>
+            <label className="builder-field">
+              <span>Description <span className="builder-muted">· what it does and when to use it</span></span>
+              <textarea className="builder-textarea" value={fields.description} maxLength={1024} rows={2}
+                placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
+            </label>
+            {(mode === "new" || mode === "agent") && <div className="config-grid">
+              <label className="builder-field">
+                <span>Purpose <span className="config-layer">Layer 0</span></span>
+                <textarea className="builder-textarea" value={draft.purpose} maxLength={1000} rows={3}
+                  placeholder="What the agent is for, in a few sentences." onChange={(event) => setDraft({ ...draft, purpose: event.target.value })} />
+              </label>
+              <label className="builder-field">
+                <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
+                <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
+                  placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
+              </label>
+            </div>}
+            {(mode === "stages" || mode === "files") && <p className="builder-muted">
+              This agent&apos;s purpose and routing are written in its own words: open AGENTS.md (Layer 0) and CONTEXT.md (Layer 1) in the explorer to change them.
+            </p>}
+          </section>
+
+          <section className="config-section" aria-labelledby="config-stages">
+            <h2 id="config-stages" className="config-heading">Stages <span className="config-layer">Layer 2</span></h2>
+            <p className="builder-muted config-intro">{stagesIntro(mode)}</p>
+            {mode === "files" && <ul className="builder-list">{(detail?.stages ?? []).map((item) => <li key={item.folder}>
+              <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
+            </li>)}</ul>}
+            {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} problems={visibleProblems(showProblems, wiring)}
+              onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })}
+              locked={mode === "stages"} folders={lockedFolders(mode, detail)} />}
+          </section>
+
+          <section className="config-section" aria-labelledby="config-shared">
+            <h2 id="config-shared" className="config-heading">Shared files <span className="config-layer">Layer 3</span></h2>
+            {(mode === "new" || mode === "agent") && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
+              folder="shared/" addLabel="+ Shared file" empty="Facts every stage can read: your voice, prices, rules. A stage reads one by adding it under Reads." />}
+            {(mode === "stages" || mode === "files") && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
+            <p className="builder-muted config-intro">
+              Layer 4 is written while the agent runs: each stage&apos;s outputs, in a folder per run, which later stages read.
+            </p>
+          </section>
+
+          {issues.length > 0 && <section className="config-section" aria-labelledby="config-check">
+            <h2 id="config-check" className="config-heading">Mula&apos;s check</h2>
+            <ul className="builder-warnings">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>
+          </section>}
+        </div>}
+      </div>
+    </main>
+  </Frame>;
+}
+
+type FrameProps = {
+  children: React.ReactNode;
+  explorerToggle?: () => void;
+  explorerOpen?: boolean;
+  crumb?: string;
+  status?: string;
+  actions?: React.ReactNode;
+};
+
+/** The page around the configuration: the top bar (explorer toggle, the way back, status, Save). */
+function Frame({ children, explorerToggle, explorerOpen = false, crumb, status, actions }: FrameProps) {
+  return <div className="agent-page">
+    <header className="agent-topbar">
+      {explorerToggle && <button type="button" className="explorer-toggle" onClick={explorerToggle} aria-pressed={explorerOpen}
+        aria-label="Show the explorer" title="Show or hide the explorer (⌘B)">
+        <span className="explorer-toggle-glyph" aria-hidden="true" />
+      </button>}
+      <a className="agent-brand" href="/workspace" aria-label="Mula workspace"><MulaLogo /></a>
+      <nav className="agent-crumbs" aria-label="Breadcrumb">
+        <a href="/workspace#agents">Your agents</a>
+        {crumb && <><span aria-hidden="true">/</span><span className="agent-crumb-current">{crumb}</span></>}
+      </nav>
+      <div className="agent-topbar-actions">
+        {status && <span className="agent-status">{status}</span>}
+        {actions}
+      </div>
+    </header>
+    <div className="agent-body">{children}</div>
+  </div>;
+}
+
+function Tab({ label, title, active, onSelect, onClose }: { label: string; title?: string; active: boolean; onSelect: () => void; onClose?: () => void }) {
+  let className = "agent-tab";
+  if (active) className = "agent-tab agent-tab-active";
+  return <div className={className} title={title}>
+    <button type="button" role="tab" aria-selected={active} className="agent-tab-label" onClick={onSelect}>{label}</button>
+    {onClose && <button type="button" className="agent-tab-close" aria-label={`Close ${label}`} onClick={onClose}><span aria-hidden="true">×</span></button>}
+  </div>;
+}
+
+function identityFields(mode: Mode, draft: AgentDraft, identity: Identity): Identity {
+  if (mode === "new" || mode === "agent") return { title: draft.title, name: draft.name, description: draft.description };
+  return identity;
+}
+
+/**
+ * The files the explorer lists. A saved agent shows its files; a new or changed builder agent shows what
+ * Mula would write (the server's preview, or just the planned paths until the agent can be previewed).
+ */
+function explorerFiles(mode: Mode, draft: AgentDraft, detail: AgentDetail | null, preview: Check | null, changed: boolean): AgentFile[] {
+  const unsaved = mode === "new" || (mode === "agent" && changed);
+  if (unsaved && preview) {
+    return Object.entries(preview.files).map(([path, text]) => ({ path, bytes: text.length, text, preview: true }));
+  }
+  if (mode === "new") return plannedPaths(draft).map((path) => ({ path, bytes: 0, text: null, preview: true }));
+  return detail?.files ?? [];
+}
+
+/** The validator's findings: for the preview while there is one, else for the saved agent. */
+function issuesShown(mode: Mode, detail: AgentDetail | null, preview: Check | null, changed: boolean): Finding[] {
+  if ((mode === "new" || (mode === "agent" && changed)) && preview) return preview.issues;
+  if (mode === "new") return [];
+  return detail?.issues ?? [];
+}
+
+function statusText(mode: Mode, detail: AgentDetail | null, dirty: boolean) {
+  if (mode === "new") return "Not saved yet";
+  let text = `V${detail?.version ?? 1}`;
+  if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
+  else text += " · Ready";
+  if (dirty) text += " · Unsaved changes";
+  return text;
+}
+
+function folderHint(folder: string, saved: string | null) {
+  if (!folder) return "Made from the agent name.";
+  if (saved && folder !== saved) return `Saving renames ${saved}/ to ${folder}/.`;
+  return `Saved as ${folder}/`;
+}
+
+function stagesIntro(mode: Mode) {
+  if (mode === "stages") return "Each card is a stage's contract: what it reads, its steps, and what it writes. Configure them in place; the order is set by this agent's files.";
+  if (mode === "files") return "Some of this agent's stages are written in a way the cards can't change without losing something, so they're edited as files.";
+  return "Each card is a stage's contract: what it reads, its steps, and what it writes. Stages run left to right; drag a card by its grip to change the order.";
+}
+
+/** Card problems show once the agent has been saved, or after a first try at saving a new one. */
+function visibleProblems<T>(show: boolean, problems: T[]): T[] {
+  if (show) return problems;
+  return [];
+}
+
+/** The real stage folders when the order is fixed (titles don't rename them); else none. */
+function lockedFolders(mode: Mode, detail: AgentDetail | null) {
+  if (mode !== "stages") return undefined;
+  return detail?.stages.map((item) => item.folder);
+}

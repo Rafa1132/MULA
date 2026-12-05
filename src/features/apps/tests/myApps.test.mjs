@@ -41,7 +41,7 @@ test("last synced reads naturally", () => {
 });
 
 test("used by names the agents, or says none", () => {
-  assert.equal(usedByLabel(["operator", "store"]), "Operator, Store");
+  assert.equal(usedByLabel(["operator", "sales"]), "Operator, Sales");
   assert.equal(usedByLabel([]), "No agents yet");
   assert.equal(usedByLabel(["stock-sheet"]), "No agents yet");
   assert.equal(appCount(1), "1 app");

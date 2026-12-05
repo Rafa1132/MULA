@@ -13,12 +13,14 @@ from fastapi import HTTPException
 
 from ...common.database import database
 from ..cli_adapters import service as cli_service
-from . import archive, validator
+from . import archive, compose, validator
 from .workspaces import skill_info
-from .files import CopyError, copy_folder
-from .install import SKILLS
+from .files import CopyError, copy_folder, source_files
+from .install import ICM_SOURCE, SKILLS
 
 ACCOUNT_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+# Agents the public Catalogue offers, shipped with Mula: one ICM workspace folder per agent.
+CATALOGUE = ICM_SOURCE / "catalogue"
 
 
 def library_root(account_id: str) -> Path:
@@ -122,6 +124,291 @@ def upload(account_id: str, data: bytes) -> tuple[str, dict]:
         return folder.name, put(account_id, folder, folder.name, description)
     finally:
         shutil.rmtree(unpacked, ignore_errors=True)
+
+
+def catalogue_agent(name: str) -> Path:
+    """The shipped folder of a Catalogue agent, or 404. The name is checked before it touches a path."""
+    if not isinstance(name, str) or not validator.NAME.fullmatch(name):
+        raise HTTPException(404, "That agent isn't in the Catalogue.")
+    folder = CATALOGUE / name
+    if folder.is_symlink() or not folder.is_dir():
+        raise HTTPException(404, "That agent isn't in the Catalogue.")
+    return folder
+
+
+def add_from_catalogue(account_id: str, name: str) -> dict:
+    """Copies a Catalogue agent into the account's inventory. Adding it again stores Mula's current copy
+    as the next version, the same as saving a workspace again."""
+    folder = catalogue_agent(name)
+    require_valid(folder, name, "This Catalogue agent has problems, so it wasn't added.")
+    return put(account_id, folder, name, skill_info(folder)["description"])
+
+
+def in_library(account_id: str, name: str) -> bool:
+    with database() as db:
+        row = db.execute("SELECT 1 FROM library_workspaces WHERE account_id = %s AND name = %s", (account_id, name)).fetchone()
+    return row is not None
+
+
+def build_agent(spec: compose.AgentSpec, folder: Path) -> list[validator.Issue]:
+    """Writes the builder's agent into `folder` (which must not exist yet) and returns the validator's findings."""
+    try:
+        files = compose.compose(spec)
+    except compose.ComposeError as error:
+        raise HTTPException(422, {"message": str(error), "issues": []}) from error
+    for relative, text in files.items():
+        path = folder / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return validator.validate_workspace(folder, spec.name)
+
+
+def check_agent(account_id: str, spec: compose.AgentSpec) -> tuple[list[validator.Issue], dict[str, str]]:
+    """What the validator would say and the files Mula would write, without saving anything. The
+    configuration page shows both while an agent is new or has unsaved changes."""
+    scratch = Path(tempfile.mkdtemp(prefix=".check-", dir=library_root(account_id)))
+    try:
+        issues = build_agent(spec, scratch / spec.name)
+        return issues, compose.compose(spec)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def require_new_name(account_id: str, name: str) -> None:
+    """An agent name the account can still take: not the builder's own address, not one it already has."""
+    if name == "new":
+        # The web app's builder lives at /agents/new, so a saved agent can't take that name.
+        raise HTTPException(422, {"message": "“new” is reserved. Choose another folder name.", "issues": []})
+    if in_library(account_id, name):
+        raise HTTPException(409, f"You already have an agent called {name}. Choose another name.")
+
+
+def save_as(account_id: str, old: str, folder: Path, new: str, description: str) -> dict:
+    """Stores `folder` as agent `new`, the next version of `old`. When the name changes the inventory row
+    is renamed (so the version carries on) and the old folder is removed."""
+    if new == old:
+        return put(account_id, folder, new, description)
+    require_new_name(account_id, new)
+    with database() as db:
+        db.execute("UPDATE library_workspaces SET name = %s WHERE account_id = %s AND name = %s", (new, account_id, old))
+    try:
+        saved = put(account_id, folder, new, description)
+    except Exception:
+        with database() as db:
+            db.execute("UPDATE library_workspaces SET name = %s WHERE account_id = %s AND name = %s", (old, account_id, new))
+        raise
+    old_folder = library_root(account_id) / inventory_name(old)
+    if old_folder.is_dir() and not old_folder.is_symlink():
+        shutil.rmtree(old_folder)
+    return saved
+
+
+def create_agent(account_id: str, spec: compose.AgentSpec) -> dict:
+    """Saves a new agent from the builder straight into the inventory, with no project. Only a Ready agent
+    is saved, and never over one already there: the builder makes new agents, it doesn't replace them."""
+    require_new_name(account_id, spec.name)
+    scratch = Path(tempfile.mkdtemp(prefix=".build-", dir=library_root(account_id)))
+    try:
+        folder = scratch / spec.name
+        issues = build_agent(spec, folder)
+        if validator.has_errors(issues):
+            raise invalid(issues, "This agent has problems to fix before it can be saved.")
+        return put(account_id, folder, spec.name, compose.one_line(spec.description))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+# --- the agent dashboard ----------------------------------------------------------------------------
+
+def read_files(folder: Path) -> list[dict]:
+    """Every file of an agent with its text, or text None for a file that isn't readable text."""
+    try:
+        relatives = source_files(folder)
+    except CopyError as error:
+        raise HTTPException(error.status, error.message) from error
+    found = []
+    for relative in relatives:
+        path = folder / relative
+        size = path.stat().st_size
+        text = None
+        if path.suffix.lower() in archive.TEXT_SUFFIXES and size <= validator.MAX_FILE_BYTES:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                text = None
+        found.append({"path": relative.as_posix(), "bytes": size, "text": text})
+    return found
+
+
+def library_row(account_id: str, name: str) -> dict:
+    with database() as db:
+        row = db.execute("""
+            SELECT name, version, description, created_at, updated_at FROM library_workspaces
+            WHERE account_id = %s AND name = %s
+        """, (account_id, name)).fetchone()
+    if row is None:
+        raise HTTPException(404, "That workspace isn't in your inventory.")
+    return dict(row)
+
+
+def editable(files: list[dict]) -> compose.AgentSpec | None:
+    """The builder's fields when the stage editor can change this agent without losing anything."""
+    if any(file["text"] is None for file in files):
+        return None
+    return compose.editable_spec({file["path"]: file["text"] for file in files})
+
+
+def agent_detail(account_id: str, name: str) -> dict:
+    """Everything the dashboard shows: the inventory row, every file, the validator's findings and, when
+    the agent is in the builder's shape, its stages as builder fields (`spec`, else None)."""
+    folder = stored(account_id, name)
+    files = read_files(folder)
+    spec = editable(files)
+    spec_json = None
+    if spec is not None:
+        spec_json = spec.model_dump()
+    issues = [issue.to_json() for issue in validator.validate_workspace(folder, name)]
+    texts = text_files(files)
+    stages = [{"folder": stage_folder, "stage": stage.model_dump() if stage is not None else None}
+              for stage_folder, stage in compose.read_stages(texts)]
+    shared = [item.file for item in compose.shared_files(texts)]
+    return {**library_row(account_id, name), "files": files, "spec": spec_json, "stages": stages,
+            "shared": shared, "issues": issues}
+
+
+def text_files(files: list[dict]) -> dict[str, str]:
+    return {file["path"]: file["text"] for file in files if file["text"] is not None}
+
+
+def update_stage(account_id: str, name: str, folder: str, stage: compose.Stage) -> dict:
+    """Saves one stage's contract and references as the agent's next version; every other file stays as it
+    is. For any agent whose stage reads back exactly (see compose.read_stages)."""
+    current = stored(account_id, name)
+    texts = text_files(read_files(current))
+    if dict(compose.read_stages(texts)).get(folder) is None:
+        raise HTTPException(409, "This stage can't be changed as a card. Edit its CONTEXT.md instead.")
+    try:
+        written = compose.stage_files(texts, folder, stage)
+    except compose.ComposeError as error:
+        raise HTTPException(422, {"message": str(error), "issues": []}) from error
+    except compose.NotBuilderShaped as error:
+        raise HTTPException(409, "An earlier stage this one reads can't be read as a card. Edit the files instead.") from error
+    scratch = Path(tempfile.mkdtemp(prefix=".edit-", dir=library_root(account_id)))
+    try:
+        try:
+            copy = copy_folder(current, scratch, Path(name))
+        except CopyError as error:
+            raise HTTPException(error.status, error.message) from error
+        # The stage's references are replaced as a set: ones the owner removed go.
+        shutil.rmtree(copy / "stages" / folder / "references", ignore_errors=True)
+        for relative, text in written.items():
+            # Every path here was built from a stage folder that exists and validated file names.
+            path = copy / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        require_valid(copy, name, "This change has problems to fix before it can be saved.")
+        return put(account_id, copy, name, skill_info(copy)["description"])
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def update_agent(account_id: str, name: str, spec: compose.AgentSpec) -> dict:
+    """Saves the configuration page's changes as the agent's next version; a different `spec.name` renames
+    it. Only for an agent the stage editor can read back whole (see `editable`), so nothing is dropped."""
+    current = stored(account_id, name)
+    if editable(read_files(current)) is None:
+        raise HTTPException(409, "This agent has files the stage editor doesn't cover. Edit its files instead.")
+    scratch = Path(tempfile.mkdtemp(prefix=".build-", dir=library_root(account_id)))
+    try:
+        folder = scratch / spec.name
+        issues = build_agent(spec, folder)
+        if validator.has_errors(issues):
+            raise invalid(issues, "These changes have problems to fix before they can be saved.")
+        return save_as(account_id, name, folder, spec.name, compose.one_line(spec.description))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def first_heading(text: str, heading: str, pattern: str = r"# .+") -> str:
+    """`text` with its first line matching `pattern` replaced by `heading` (unchanged if there is none)."""
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if re.fullmatch(pattern, line):
+            lines[index] = heading
+            break
+    return "\n".join(lines)
+
+
+def renamed_files(folder: Path, old: str, new: str, title: str, description: str) -> None:
+    """Writes a new agent name, title and description into an agent's own files: SKILL.md's frontmatter and
+    heading, AGENTS.md's heading and folder map, and CONTEXT.md's routing heading. Anything else is left."""
+    skill_path = folder / "SKILL.md"
+    skill = skill_path.read_text(encoding="utf-8").split("\n")
+    if len(skill) < 3 or skill[0] != "---" or "---" not in skill[1:]:
+        raise HTTPException(409, "This agent's SKILL.md has no frontmatter to rename. Edit SKILL.md instead.")
+    end = skill.index("---", 1)
+    found = set()
+    for index in range(1, end):
+        if skill[index].startswith("name:"):
+            skill[index] = f"name: {new}"
+            found.add("name")
+        elif skill[index].startswith("description:"):
+            skill[index] = f"description: {description}"
+            found.add("description")
+    if found != {"name", "description"}:
+        raise HTTPException(409, "This agent's SKILL.md frontmatter isn't one name and one description line. Edit SKILL.md instead.")
+    body = first_heading("\n".join(skill[end + 1:]), f"# {title}")
+    skill_path.write_text("\n".join(skill[:end + 1]) + "\n" + body, encoding="utf-8")
+    agents_path = folder / "AGENTS.md"
+    if agents_path.is_file():
+        text = first_heading(agents_path.read_text(encoding="utf-8"), f"# {title}")
+        # The folder map's first line names the folder.
+        text = "\n".join(f"{new}/" if line == f"{old}/" else line for line in text.split("\n"))
+        agents_path.write_text(text, encoding="utf-8")
+    routing_path = folder / "CONTEXT.md"
+    if routing_path.is_file():
+        routing_path.write_text(first_heading(routing_path.read_text(encoding="utf-8"), f"# {title}: Routing", r"# .+: Routing"), encoding="utf-8")
+
+
+def update_identity(account_id: str, name: str, new: str, title: str, description: str) -> dict:
+    """Changes any agent's folder name, display name and description, keeping everything else. For agents
+    the configuration page can't rewrite whole (a Catalogue agent); builder agents save these with the rest."""
+    current = stored(account_id, name)
+    scratch = Path(tempfile.mkdtemp(prefix=".rename-", dir=library_root(account_id)))
+    try:
+        try:
+            folder = copy_folder(current, scratch, Path(new))
+        except CopyError as error:
+            raise HTTPException(error.status, error.message) from error
+        renamed_files(folder, name, new, compose.one_line(title), compose.one_line(description))
+        require_valid(folder, new, "This change has problems to fix before it can be saved.")
+        return save_as(account_id, name, folder, new, compose.one_line(description))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def edit_file(account_id: str, name: str, relative: str, text: str) -> dict:
+    """Replaces the text of one file the agent already has and saves the result as the next version, if
+    the validator finds no errors. New files and binary files aren't written here."""
+    current = stored(account_id, name)
+    known = {file["path"]: file for file in read_files(current)}
+    file = known.get(relative)
+    if file is None or file["text"] is None:
+        raise HTTPException(404, "That file isn't one of this agent's text files.")
+    if len(text.encode("utf-8")) > validator.MAX_FILE_BYTES:
+        raise HTTPException(413, f"A file can be at most {validator.MAX_FILE_BYTES // 1000} KB.")
+    scratch = Path(tempfile.mkdtemp(prefix=".edit-", dir=library_root(account_id)))
+    try:
+        try:
+            folder = copy_folder(current, scratch, Path(name))
+        except CopyError as error:
+            raise HTTPException(error.status, error.message) from error
+        # `relative` is one of the agent's own paths (checked above), never one the request made up.
+        (folder / relative).write_text(text, encoding="utf-8")
+        require_valid(folder, name, "This change has problems to fix before it can be saved.")
+        return put(account_id, folder, name, skill_info(folder)["description"])
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def add_to_project(account_id: str, name: str, project_folder: Path) -> Path:

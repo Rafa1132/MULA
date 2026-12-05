@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Viewer } from "../services/account";
 import LandingNav from "./LandingNav";
 import "../landing.css";
 
@@ -37,7 +38,7 @@ function detectPlatform(userAgent: string, touchPoints: number): Platform | null
  * The download page, laid out like a product download page: the app icon and name, one button for
  * the visitor's own platform, then every platform and the ways to get Mula on it. A draft for now.
  */
-export default function DownloadPage() {
+export default function DownloadPage({ viewer }: { viewer?: Viewer }) {
   // Detected after the first render: the server cannot know the visitor's platform.
   const [platform, setPlatform] = useState<Platform | null>(null);
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function DownloadPage() {
   if (platform) primaryLabel = `Download for ${platform}`;
 
   return <div className="landing">
-    <LandingNav current="download" />
+    <LandingNav current="download" viewer={viewer} />
     <main className="download-main">
       <div className="download-icon" aria-hidden="true"><span /></div>
       <h1 className="download-name">Mula</h1>

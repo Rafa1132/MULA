@@ -9,8 +9,10 @@ type Section = "download" | "pricing";
 
 // The public pages' top bar: the logo and the section links on the left, and on the right a Log in
 // button for visitors or a profile menu for someone signed in. The current page's link is highlighted.
-export default function LandingNav({ current }: { current?: Section }) {
-  const viewer = useViewer();
+// `viewer` is what the server already knows (getViewer), so the right button is there from the
+// first paint; without it the browser checks.
+export default function LandingNav({ current, viewer: initialViewer }: { current?: Section; viewer?: Viewer }) {
+  const viewer = useViewer(initialViewer);
   return <header className="landing-nav">
     <a href="/" className="landing-home" aria-label="Mula home"><MulaLogo /></a>
     <nav className="landing-nav-links" aria-label="Mula">

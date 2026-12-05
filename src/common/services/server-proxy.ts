@@ -89,6 +89,8 @@ export async function proxyBackend(request: Request, path: string) {
       if (path.startsWith("/api/claude")) maxBytes = 8_000;
       // Workspace actions carry at most a name and a one-line description.
       if (path.startsWith("/api/workspaces") || path.startsWith("/api/inventory") || path.startsWith("/api/icm")) maxBytes = 8_000;
+      // The agent builder sends a whole agent: every layer's text, stages and reference files.
+      if (path.startsWith("/api/inventory/agents")) maxBytes = 400_000;
       try {
         while (true) {
           const chunk = await reader.read();

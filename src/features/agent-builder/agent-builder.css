@@ -1,0 +1,187 @@
+/* The agent builder (/agents/new): a header, the layer steps, then one layer at a time. */
+.builder-page { min-height: 100dvh; background: var(--background); color: var(--ink); }
+.builder-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px clamp(16px, 4vw, 40px); }
+.builder-brand { display: inline-flex; border-radius: 8px; }
+.builder-brand .mula-logo { width: 88px; }
+.builder-header-actions { display: flex; align-items: center; gap: 14px; }
+.builder-header-actions a { text-decoration: none; }
+.builder-main { display: flex; flex-direction: column; gap: 28px; max-width: 1100px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 40px) 80px; }
+.builder-intro h1 { font-size: clamp(26px, 3vw, 34px); margin: 0; }
+.builder-intro p { margin: 6px 0 0; line-height: 1.6; }
+.builder-eyebrow { margin: 0 0 4px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.builder-muted { color: var(--muted); font-weight: 400; }
+/* Monochrome: problems stand out by weight and a filled panel, never by colour. */
+.builder-error { color: var(--ink); font-weight: 600; }
+.builder-ok { color: var(--ink); font-weight: 500; }
+.builder-lead { margin: 0; line-height: 1.6; }
+
+/* The layer steps: a row of pills that wraps, the current one filled, earlier ones ticked. */
+.builder-steps ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.builder-step { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.builder-step:hover { border-color: var(--ink); }
+.builder-step-layer { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.builder-step-title { font-size: 13px; font-weight: 500; }
+.builder-step-active { background: var(--ink); border-color: var(--ink); color: var(--background); }
+.builder-step-active .builder-step-layer { color: inherit; opacity: .7; }
+.builder-step-done .builder-step-title::after { content: " ✓"; color: var(--muted); }
+
+.builder-body { display: flex; flex-direction: column; gap: 18px; }
+.builder-step-head h2 { margin: 0; font-size: 22px; }
+.builder-panel, .stage-editor { display: flex; flex-direction: column; gap: 16px; padding: clamp(16px, 3vw, 24px); border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.builder-panel h3, .stage-editor h3 { margin: 0; font-size: 17px; }
+.builder-signin { max-width: 520px; }
+.builder-signin h1 { margin: 0; font-size: 24px; }
+.builder-signin p { margin: 0; line-height: 1.6; }
+.builder-signin a { text-decoration: none; }
+.builder-note { padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); line-height: 1.6; }
+.builder-note p { margin: 0; }
+.builder-note p + p { margin-top: 4px; }
+
+/* Fields: the global textarea is the chat box's, so the builder sets its own. */
+.builder-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500; }
+.builder-field small { font-size: 12px; font-weight: 400; }
+.builder-field input, .builder-field select, .builder-textarea, .stage-steps input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--background); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+.builder-field :is(input, select, textarea):focus-visible, .stage-steps input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+textarea.builder-textarea { flex: none; resize: vertical; min-height: 84px; max-height: none; line-height: 1.55; field-sizing: content; }
+textarea.builder-textarea-tall { min-height: 140px; }
+.builder-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.builder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.builder-grow { flex: 1; }
+.builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.builder-path { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.builder-remove { color: var(--muted); }
+.builder-remove:disabled { opacity: .4; cursor: not-allowed; }
+.builder-nav { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; }
+.builder-nav :only-child { margin-left: auto; }
+.builder-subhead { margin: 8px 0 0; font-size: 15px; }
+.builder-list, .builder-handoffs { margin: 0; padding-left: 18px; line-height: 1.8; }
+.builder-handoffs code, .builder-table code { font-family: var(--mono); font-size: 12px; }
+.builder-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.builder-table caption { text-align: left; padding-bottom: 8px; color: var(--muted); }
+.builder-table th, .builder-table td { padding: 8px 10px; border-top: 1px solid var(--line); text-align: left; }
+
+.builder-files { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.builder-file { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+
+/* The stage board: cards in run order, joined by arrows, wrapping onto new rows. */
+.builder-stages { display: flex; flex-direction: column; gap: 18px; }
+.stage-board { list-style: none; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; gap: 14px 34px; }
+.stage-card, .stage-card-add-wrap { position: relative; width: 200px; }
+/* The arrow to the next card (and to the Add card), in the gap between them. */
+.stage-card::after { content: "→"; position: absolute; top: 50%; right: -26px; translate: 0 -50%; color: var(--muted); font-size: 16px; pointer-events: none; }
+/* Arrows only join stages; the Add card isn't a step, and may wrap onto the next row. */
+.stage-card:nth-last-child(2)::after, .stage-card:last-child::after { content: none; }
+.stage-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); cursor: grab; transition: border-color .2s var(--ease), box-shadow .2s var(--ease), opacity .2s var(--ease), translate .2s var(--ease); }
+.stage-card:hover { border-color: var(--ink); box-shadow: var(--shadow-hover); translate: 0 -1px; }
+.stage-card:active { cursor: grabbing; }
+.stage-card:not([draggable="true"]) { cursor: default; }
+.stage-card-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.stage-card-selected:hover { border-color: var(--accent); }
+.stage-card-dragging { opacity: .4; }
+/* Where the dragged card will land: a bar in the gap before or after this card. */
+.stage-card-drop-before::before, .stage-card-drop-after::before { content: ""; position: absolute; top: 6px; bottom: 6px; width: 4px; border-radius: 2px; background: var(--accent); }
+.stage-card-drop-before::before { left: -19px; }
+.stage-card-drop-after::before { right: -19px; }
+.stage-card-drop-after::after { opacity: 0; }
+.stage-card-open { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px 14px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: inherit; border-radius: 14px 14px 0 0; }
+.stage-card-top { display: flex; justify-content: space-between; width: 100%; }
+.stage-card-number { font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--raised); }
+.stage-card-grip { color: var(--muted); letter-spacing: -2px; }
+.stage-card-title { font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.stage-card-summary { font-size: 12.5px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stage-card-meta { font-size: 12px; color: var(--muted); }
+.stage-card-folder { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.stage-card-warning { font-size: 12px; font-weight: 600; color: var(--ink); }
+.stage-card-warning::before { content: "● "; }
+.stage-card-moves { display: flex; justify-content: flex-end; gap: 2px; padding: 0 6px 6px; }
+.stage-card-moves .icon-button { padding: 4px 8px; font-size: 14px; }
+.stage-card-moves .icon-button:disabled { opacity: .3; }
+.stage-card-add { width: 100%; height: 100%; min-height: 150px; border: 1.5px dashed var(--line); border-radius: 14px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.stage-card-add:hover:not(:disabled) { border-color: var(--ink); color: var(--ink); }
+.stage-board-hint { margin: 0; font-size: 13px; }
+
+/* One stage's editor, below the board. */
+.stage-editor { border-color: var(--accent); }
+.stage-editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.stage-editor-head .builder-eyebrow { text-transform: none; letter-spacing: 0; font-family: var(--mono); }
+.stage-part { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); }
+.stage-part > * { align-self: stretch; }
+.stage-part > .account-toggle, .stage-part > .builder-actions { align-self: flex-start; }
+.stage-part legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 15px; }
+.stage-part legend .builder-muted { font-size: 13px; margin-left: 6px; }
+.stage-input, .stage-output { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 10px; }
+/* The input's kind shows in the weight of its left edge: from you, a reference, an earlier output. */
+.stage-input-user { border-left-color: var(--line); }
+.stage-input-reference { border-left-color: var(--muted); }
+.stage-input-earlier { border-left-color: var(--ink); }
+.stage-input-layer { font-size: 13px; font-weight: 600; }
+.stage-steps { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px; }
+.stage-steps li { display: list-item; }
+.stage-steps li > * { vertical-align: middle; }
+.stage-steps input { width: calc(100% - 44px); }
+/* The global icon button is a block; inline here so it sits beside its step. */
+.stage-steps .icon-button { display: inline-grid; margin-left: 4px; }
+
+.builder-problems, .builder-warnings { margin: 0; padding: 12px 14px 12px 32px; border-radius: 10px; line-height: 1.6; font-size: 13.5px; }
+.builder-problems { background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+.builder-warnings { background: var(--raised); }
+.builder-problems code, .builder-warnings code { font-family: var(--mono); font-size: 12px; }
+
+.builder-review { display: flex; flex-direction: column; gap: 16px; }
+.builder-todo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.builder-todo li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--raised); font-size: 14px; line-height: 1.5; }
+.builder-tree { margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--raised); font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; }
+
+@media (max-width: 560px) {
+  .stage-board { flex-direction: column; gap: 30px; }
+  .stage-card, .stage-card-add-wrap { width: 100%; }
+  .stage-card::after { content: "↓"; top: auto; bottom: -26px; right: 50%; translate: 50% 0; }
+  .stage-card-add { min-height: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-card { transition: none; }
+}
+
+/* A saved agent's dashboard (/agents/<name>): the header, then the file tree beside the stages. */
+.dashboard-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+.dashboard-title { margin: 0; font-size: clamp(26px, 3vw, 34px); }
+.dashboard-description { margin: 6px 0 0; max-width: 70ch; line-height: 1.6; color: var(--muted); }
+.dashboard-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.dashboard-facts li { padding: 6px 12px; border-radius: var(--radius-pill); background: var(--raised); font-size: 13px; }
+.dashboard-status::before { content: "● "; }
+.dashboard-status-bad { background: var(--ink) !important; color: var(--background); }
+.dashboard-notice { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); line-height: 1.5; }
+.dashboard-issues summary { cursor: pointer; font-weight: 500; }
+.dashboard-layout { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.dashboard-files { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow: auto; gap: 10px; }
+.dashboard-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.dashboard-stages { display: flex; flex-direction: column; gap: 16px; }
+.dashboard-section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.dashboard-section-title { margin: 0; font-size: 18px; }
+.dashboard-section-head p { margin: 4px 0 0; font-size: 13px; }
+/* Unsaved stage changes: a bar pinned to the bottom of the window until saved or discarded. */
+.dashboard-savebar { position: sticky; bottom: 16px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid var(--ink); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-hover); font-size: 14px; }
+.dashboard-savebar-findings { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+
+/* The file tree: monospace names, folders as labels, files as buttons; the open one filled. */
+.file-tree { font-family: var(--mono); font-size: 12.5px; }
+.file-tree-root { margin: 0 0 6px; font-weight: 600; }
+.file-tree-list { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); }
+.file-tree > .file-tree-list { padding-left: 0; border-left: 0; }
+.file-tree-folder { display: flex; align-items: center; gap: 6px; padding: 4px 6px; color: var(--muted); }
+.file-tree-file { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.file-tree-file:hover { background: var(--raised); }
+.file-tree-file-active { background: var(--ink); color: var(--background); }
+.file-tree-file-active:hover { background: var(--ink); }
+.file-tree-file-active .file-tree-layer { color: inherit; opacity: .7; }
+.file-tree-layer { margin-left: auto; font-family: var(--font); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+
+.file-view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.file-view-path { margin: 0; font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
+.file-view-text { margin: 0; padding: 14px 16px; max-height: 60vh; overflow: auto; border-radius: 10px; background: var(--raised); font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea.file-view-editor { min-height: 360px; font-family: var(--mono); font-size: 12.5px; }
+
+@media (max-width: 860px) {
+  .dashboard-layout { grid-template-columns: 1fr; }
+  .dashboard-files { position: static; max-height: none; }
+}

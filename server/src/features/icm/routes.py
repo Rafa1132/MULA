@@ -1,7 +1,9 @@
 """HTTP for workspaces (/api/workspaces), the personal workspace inventory (/api/inventory) and the
 ICM template in a chosen folder (/api/icm). Every route is project-scoped through `current_project`,
-except `GET /api/inventory/mine` (the account's own inventory, for the Workspace page); every write is
-owner only.
+except `GET /api/inventory/mine` (the account's own inventory, for the Workspace page) and
+`POST /api/inventory/catalogue/{name}` (adding a Catalogue agent to that inventory) and
+`/api/inventory/agents` (the agent builder's save and `/check`, and each saved agent's dashboard:
+`GET`/`PUT /agents/{name}`, `PUT /agents/{name}/identity`, `PUT /agents/{name}/stages/{folder}` and `PUT /agents/{name}/file`); every project write is owner only.
 
 Note: elsewhere in Mula's code "workspace" can also mean a project (`features/workspaces`,
 `.runtime/workspaces/<project>`). Here it always means an ICM workspace inside a project."""
@@ -15,7 +17,7 @@ from ..claude_code import commands
 from ..claude_code import service as claude_service
 from ..auth.service import current_account
 from ..workspaces.access import current_project
-from . import archive, install, library, workspaces
+from . import archive, compose, install, library, workspaces
 from .files import CopyError
 
 icm_workspaces_router = APIRouter(prefix="/api/workspaces")
@@ -122,6 +124,71 @@ def my_inventory(account: dict = Depends(current_account)):
     """The signed-in account's own inventory, for the Workspace page's Agents section, which has no
     project. Read only; adding, uploading and downloading stay on the project-scoped routes below."""
     return {"workspaces": library.list_library(account["id"])}
+
+
+@inventory_router.post("/catalogue/{name}", status_code=201)
+def add_catalogue_agent(name: str, account: dict = Depends(current_account)):
+    """Adds a Catalogue agent to the signed-in account's own inventory. Like `/mine`, it needs no project:
+    the Catalogue is outside any project, and the inventory belongs to the account."""
+    return library.add_from_catalogue(account["id"], name)
+
+
+@inventory_router.post("/agents/check")
+def check_new_agent(spec: compose.AgentSpec, account: dict = Depends(current_account)):
+    """The agent builder's Review step: the validator's findings for what the owner wrote. Saves nothing."""
+    issues, files = library.check_agent(account["id"], spec)
+    return {"issues": [issue.to_json() for issue in issues], "files": files}
+
+
+@inventory_router.post("/agents", status_code=201)
+def create_new_agent(spec: compose.AgentSpec, account: dict = Depends(current_account)):
+    """Saves a new agent from the agent builder into the signed-in account's inventory. No project: an
+    agent belongs to the account and is added to projects later."""
+    return library.create_agent(account["id"], spec)
+
+
+class Identity(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(pattern=compose.NAME_PATTERN)
+    title: str = Field(min_length=1, max_length=80)
+    description: str = Field(min_length=1, max_length=1024)
+
+
+class FileEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    path: str = Field(min_length=1, max_length=300)
+    text: str = Field(max_length=300_000)
+
+
+@inventory_router.get("/agents/{name}")
+def agent_dashboard(name: str, account: dict = Depends(current_account)):
+    """One saved agent for its dashboard: its files, the validator's findings, and its stages as the
+    builder's fields when the stage editor can change it (`spec`, else null)."""
+    return library.agent_detail(account["id"], name)
+
+
+@inventory_router.put("/agents/{name}")
+def update_agent(name: str, spec: compose.AgentSpec, account: dict = Depends(current_account)):
+    """Saves the dashboard's stage changes as the agent's next version."""
+    return library.update_agent(account["id"], name, spec)
+
+
+@inventory_router.put("/agents/{name}/identity")
+def update_agent_identity(name: str, identity: Identity, account: dict = Depends(current_account)):
+    """Renames any agent (folder name and display name) and changes its description; other files stay."""
+    return library.update_identity(account["id"], name, identity.name, identity.title, identity.description)
+
+
+@inventory_router.put("/agents/{name}/stages/{folder}")
+def update_agent_stage(name: str, folder: str, stage: compose.Stage, account: dict = Depends(current_account)):
+    """Saves one stage (its contract and references) as the agent's next version; other files stay."""
+    return library.update_stage(account["id"], name, folder, stage)
+
+
+@inventory_router.put("/agents/{name}/file")
+def edit_agent_file(name: str, edit: FileEdit, account: dict = Depends(current_account)):
+    """Replaces one existing text file of the agent and saves it as the next version."""
+    return library.edit_file(account["id"], name, edit.path, edit.text)
 
 
 @inventory_router.get("/workspaces")

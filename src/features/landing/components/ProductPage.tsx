@@ -1,5 +1,6 @@
 import { Carousel, formatPrice, publisherFor } from "@/features/catalogue";
 import type { CatalogueEntry } from "@/features/catalogue";
+import type { Viewer } from "../services/account";
 import ProductAction from "./ProductAction";
 import "@/features/catalogue/detail.css";
 import "../landing.css";
@@ -9,7 +10,7 @@ import "../landing.css";
  * publisher, price, the button to get it and the description on the right. Readable without
  * signing in. Like the shop, it has no top bar; the back link returns to the shop.
  */
-export default function ProductPage({ entry }: { entry: CatalogueEntry }) {
+export default function ProductPage({ entry, viewer }: { entry: CatalogueEntry; viewer?: Viewer }) {
   const publisher = publisherFor(entry);
   return <div className="landing">
     <main className="product-page">
@@ -21,9 +22,10 @@ export default function ProductPage({ entry }: { entry: CatalogueEntry }) {
           <h1 className="product-title">{entry.name}</h1>
           <p className="product-summary">{entry.description}</p>
           <p className="product-page-price">{formatPrice(entry.price)}</p>
-          <ProductAction comingSoon={entry.status === "coming_soon"} />
+          <ProductAction comingSoon={entry.status === "coming_soon"} agentTemplate={entry.agentTemplate}
+            pagePath={`/mula-catalogue/${encodeURIComponent(entry.id)}`} viewer={viewer} />
           <p className="product-long">{entry.longDescription}</p>
-          <p className="shop-preview-note">Preview: a sample listing while the Catalogue is built.</p>
+          {entry.placeholder && <p className="shop-preview-note">Preview: a sample listing while the Catalogue is built.</p>}
         </div>
       </div>
     </main>
