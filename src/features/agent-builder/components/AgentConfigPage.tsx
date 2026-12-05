@@ -10,7 +10,7 @@ import {
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
   DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
-  slugify, stagePlan, toSpec, wiringProblems,
+  showsOverview, slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
@@ -354,11 +354,11 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
                 <textarea className="builder-textarea" value={draft.purpose} maxLength={1000} rows={3}
                   placeholder="What the agent is for, in a few sentences." onChange={(event) => setDraft({ ...draft, purpose: event.target.value })} />
               </label>
-              <label className="builder-field">
+              {showsOverview(saved, draft) && <label className="builder-field">
                 <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
                 <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
                   placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
-              </label>
+              </label>}
             </div>}
             {(mode === "stages" || mode === "files") && <p className="builder-muted">
               This agent&apos;s purpose and routing are written in its own words: open AGENTS.md (Layer 0) and CONTEXT.md (Layer 1) in the explorer to change them.
@@ -487,4 +487,3 @@ function visibleProblems<T>(show: boolean, problems: T[]): T[] {
   if (show) return problems;
   return [];
 }
-

@@ -31,8 +31,9 @@ Laid out like a code editor:
 One section per layer:
 
 - **Agent**: the agent's name (its title), the folder name (made from the name unless edited), the
-  description (`SKILL.md`), the purpose (Layer 0, `AGENTS.md` and `CLAUDE.md`) and an optional routing
-  overview (Layer 1, `CONTEXT.md`). Changing the folder name renames the agent: the address changes and
+  description (`SKILL.md`) and the purpose (Layer 0, `AGENTS.md` and `CLAUDE.md`). Layer 1 (`CONTEXT.md`)
+  is written from the stages: its task table lists them in folder order. An agent that already has a
+  routing overview sentence in `CONTEXT.md` keeps a box to edit it; new agents don't get one. Changing the folder name renames the agent: the address changes and
   the version carries on.
 - **Stages** (Layer 2, `StageBoard`): one small card per stage, left to right in run order: its number,
   name, a one-line summary and what it reads, does and writes, in counts. Drag a card to change the order;

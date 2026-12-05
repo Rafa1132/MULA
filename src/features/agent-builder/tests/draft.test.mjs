@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentName, basicsProblems, emptyDraft, fromSpec, fromStages, emptyInput, emptyStage, moveStage, outputFile, referenceFile, removeStage,
-  restoreDraft, slugify, stageFolder, stagePlan, toSpec, wiringProblems,
+  restoreDraft, showsOverview, slugify, stageFolder, stagePlan, toSpec, wiringProblems,
 } from "../services/draft.ts";
 
 /** Two stages: Collect writes notes.md, Write reads it (Layer 4) and a shared voice file (Layer 3). */
@@ -202,4 +202,14 @@ test("a saved agent's stages save as a plan: kept folders move, new stages have 
   assert.equal(plan[0].stage, null);
   assert.equal(plan[1].stage.title, "Intake");
   assert.equal(plan[2].stage.outputs[0].file, "notes.md");
+});
+
+test("the routing overview box shows only for an agent that already has an overview", () => {
+  const empty = emptyDraft();
+  assert.equal(showsOverview(null, empty), false, "a new agent: CONTEXT.md lists the stages by number");
+  const withOverview = { ...emptyDraft(), overview: "Run Collect, then Write." };
+  assert.equal(showsOverview(withOverview, withOverview), true, "a saved overview can still be edited");
+  assert.equal(showsOverview(withOverview, empty), true, "clearing it keeps the box until saved");
+  assert.equal(showsOverview(null, withOverview), true, "a restored draft that had one");
+  assert.equal(showsOverview({ ...emptyDraft(), overview: "  " }, empty), false);
 });
