@@ -1,3 +1,4 @@
+import type { Viewer } from "../services/account";
 import LandingNav from "./LandingNav";
 import "../landing.css";
 
@@ -28,9 +29,9 @@ const TIERS: Tier[] = [
  * The pricing page: the same top bar as the other public pages, a heading, and one card per tier.
  * A placeholder until the plans are settled.
  */
-export default function PricingPage() {
+export default function PricingPage({ viewer }: { viewer?: Viewer }) {
   return <div className="landing">
-    <LandingNav current="pricing" />
+    <LandingNav current="pricing" viewer={viewer} />
     <main className="pricing-main">
       <h1 className="pricing-title">Pricing</h1>
       <p className="pricing-lede">Placeholder: plans and prices are not final.</p>

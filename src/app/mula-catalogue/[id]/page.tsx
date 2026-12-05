@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { findShopEntry, ProductPage } from "@/features/landing";
+import { getViewer } from "@/features/landing/services/viewer-server";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -14,5 +15,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const entry = findShopEntry((await params).id);
   if (entry === undefined) notFound();
-  return <ProductPage entry={entry} />;
+  return <ProductPage entry={entry} viewer={await getViewer()} />;
 }

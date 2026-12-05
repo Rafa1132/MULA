@@ -1,0 +1,105 @@
+// The agent builder's calls to the server (features/icm/routes.py): /check for the Review step's
+// findings, and the save itself. Both are for the signed-in account and need no project.
+import type { AgentSpec, Identity, SavedSpec } from "./draft.ts";
+
+export type Finding = { level: "error" | "warning"; path: string; check: string; message: string };
+export type SavedAgent = { name: string; version: number; description: string };
+
+export const OLD_SERVER = "This Mula server can't build agents yet. It needs updating to the latest version.";
+
+/** The server's reason for a failed call: a message, and the validator's findings when it sent them. */
+export class BuilderError extends Error {
+  findings: Finding[];
+  constructor(message: string, findings: Finding[] = []) {
+    super(message);
+    this.findings = findings;
+  }
+}
+
+async function send(method: "POST" | "PUT", path: string, body: unknown) {
+  const response = await fetch(path, {
+    method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (response.status === 401) throw new BuilderError("Your session has ended. Log in again; your draft is kept in this browser.");
+  if (response.ok) return response.json();
+  let message = "That didn't work. Please try again.";
+  let findings: Finding[] = [];
+  try {
+    const failure = await response.json();
+    if (typeof failure.detail === "string") message = failure.detail;
+    if (failure.detail && typeof failure.detail.message === "string") message = failure.detail.message;
+    if (failure.detail && Array.isArray(failure.detail.issues)) findings = failure.detail.issues;
+    // FastAPI's own 404 for a route it doesn't have: the Mula server is older than this page.
+    if (response.status === 404 && failure.detail === "Not Found") message = OLD_SERVER;
+    // Pydantic's list of field errors: something the page should have caught; say which field.
+    if (response.status === 422 && Array.isArray(failure.detail)) message = fieldMessage(failure.detail);
+  } catch {
+    // Not JSON (a proxy error page); the fallback says what failed.
+  }
+  throw new BuilderError(message, findings);
+}
+
+function fieldMessage(errors: { loc?: unknown[]; msg?: string }[]) {
+  const first = errors[0];
+  if (!first) return "Some of what you wrote can't be saved.";
+  const where = (first.loc ?? []).filter((part) => part !== "body").join(" › ");
+  return `Some of what you wrote can't be saved (${where}: ${first.msg ?? "invalid"}).`;
+}
+
+export type Check = { issues: Finding[]; files: Record<string, string> };
+
+/** The validator's findings and the files Mula would write for the agent as written. Saves nothing. */
+export async function checkAgent(spec: AgentSpec): Promise<Check> {
+  return send("POST", "/api/inventory/agents/check", spec);
+}
+
+/** Saves the agent into the account's agents. Refused (409) if one with that name is already there. */
+export async function createAgent(spec: AgentSpec): Promise<SavedAgent> {
+  return send("POST", "/api/inventory/agents", spec);
+}
+
+// --- a saved agent's dashboard -------------------------------------------------------------------------
+
+// `preview`: not saved yet, shown from the server's preview (or, without text, only planned).
+export type AgentFile = { path: string; bytes: number; text: string | null; preview?: boolean };
+export type AgentDetail = SavedAgent & {
+  updated_at: string;
+  files: AgentFile[];
+  // The agent's stages as builder fields, or null when it has files the stage editor doesn't cover.
+  spec: SavedSpec | null;
+  // Every stage folder in order, with its fields when it can be configured as a card (else null).
+  stages: { folder: string; stage: SavedSpec["stages"][number] | null }[];
+  // The shared files a stage can read as Layer 3 inputs.
+  shared: string[];
+  issues: Finding[];
+};
+
+export class NotFound extends Error {}
+
+export async function fetchAgent(name: string): Promise<AgentDetail> {
+  const response = await fetch(`/api/inventory/agents/${encodeURIComponent(name)}`, { cache: "no-store" });
+  if (response.status === 404) throw new NotFound("That agent isn't in your agents.");
+  if (response.status === 401) throw new BuilderError("Your session has ended. Log in again.");
+  if (!response.ok) throw new BuilderError("The agent couldn't be loaded. Please try again.");
+  return response.json();
+}
+
+/** Saves stage changes as the agent's next version. */
+export async function updateAgent(name: string, spec: AgentSpec): Promise<SavedAgent> {
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}`, spec);
+}
+
+/** Replaces one of the agent's text files; saved as the next version if the validator finds no errors. */
+export async function editAgentFile(name: string, path: string, text: string): Promise<SavedAgent> {
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/file`, { path, text });
+}
+
+/** Saves one stage's contract and references as the agent's next version; other files stay as they are. */
+export async function updateStage(name: string, folder: string, stage: AgentSpec["stages"][number]): Promise<SavedAgent> {
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/stages/${encodeURIComponent(folder)}`, stage);
+}
+
+/** Renames any agent (folder name and display name) and changes its description; other files stay. */
+export async function updateIdentity(name: string, identity: Identity): Promise<SavedAgent> {
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/identity`, identity);
+}

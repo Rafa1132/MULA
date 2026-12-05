@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isOwner } from "@/features/claude";
 import type { InventoryWorkspace, Issue, WorkspaceList } from "../types";
 import {
@@ -59,6 +59,12 @@ export default function WorkspacesPage() {
   }
 
   const [agentSetup, setAgentSetup] = useState(false);
+  // "Add an agent → Create new" on the account page links here with ?new=agent. Read after mount, so
+  // the server and first client render agree.
+  const [askedForNew, setAskedForNew] = useState(false);
+  useEffect(() => {
+    setAskedForNew(new URLSearchParams(window.location.search).get("new") === "agent");
+  }, []);
   const owner = list !== null && isOwner(list.role);
   const projectId = state.projectId;
 
@@ -76,7 +82,9 @@ export default function WorkspacesPage() {
       <button className="ws-button ws-button-quiet" aria-expanded={agentSetup} onClick={() => setAgentSetup(!agentSetup)}>Connect a coding agent</button>
     </div>}
     {agentSetup && <AgentSetup projectId={projectId} onClose={() => setAgentSetup(false)} />}
+    {askedForNew && list && !owner && <p className="ws-notice" role="status">Only the project&apos;s owner can create agents here. Ask them, or create the agent in a project of your own.</p>}
     {owner && list && !list.template && <div className="ws-panel">
+      {askedForNew && <p><strong>One step before your new agent:</strong> set up ICM in this project. The new-agent form opens once it&apos;s done.</p>}
       <p>This project uses your folder <code>{list.folder.path}</code>. Mula hasn&apos;t added its ICM files (AGENTS.md, CLAUDE.md and the agent builder) there, so new agents can&apos;t be built yet.</p>
       <button className="ws-button ws-button-quiet" disabled={working} onClick={() => void act(async () => { await setUpTemplate(); return "The ICM files were added to your folder."; })}>Set up ICM here</button>
     </div>}
@@ -98,7 +106,7 @@ export default function WorkspacesPage() {
       </ul>
     </div>}
     {list && <ul className="chats-grid" aria-label="Agents">
-      {owner && <li><NewWorkspaceCard projectId={projectId} canBuild={list.template} /></li>}
+      {owner && <li><NewWorkspaceCard projectId={projectId} canBuild={list.template} openOnLoad={askedForNew} /></li>}
       {list.workspaces.map((workspace) => {
         const problems = issueLabel(workspace.issues);
         let chats = `${workspace.chats} runs`;
@@ -127,13 +135,19 @@ export default function WorkspacesPage() {
  * The dashed first card: a button that opens a small form (name, and what it's for). Creating makes
  * a Draft workspace and opens its first build chat, where the harness fills in the stages.
  */
-function NewWorkspaceCard({ projectId, canBuild }: { projectId: string; canBuild: boolean }) {
+function NewWorkspaceCard({ projectId, canBuild, openOnLoad }: { projectId: string; canBuild: boolean; openOnLoad: boolean }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [description, setDescription] = useState("");
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const name = slugify(typed);
+
+  useEffect(() => {
+    // Sent here by "Add an agent → Create new": open the form, or wait until ICM is set up, since
+    // canBuild turns true when the list reloads after "Set up ICM here".
+    if (openOnLoad && canBuild) setOpen(true);
+  }, [openOnLoad, canBuild]);
 
   async function create(event: React.FormEvent) {
     event.preventDefault();

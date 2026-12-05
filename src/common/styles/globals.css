@@ -1,4 +1,4 @@
-/* Mula's look: a quiet, mostly monochrome page with one dawn-orange accent.
+/* Mula's look: a quiet, monochrome page. The accent tokens are greys of the ink, not a colour.
    Light by default; dark follows the device. Every colour comes from these
    tokens so a page, a chart or the orb never hardcodes a theme. Surfaces are
    separated by space and a soft shadow rather than lines; dark mode, where a
@@ -14,11 +14,11 @@
   --edge: transparent;        /* card edges: invisible in light, faint in dark */
   --shadow: 0 1px 2px rgb(22 20 15 / .04), 0 12px 32px -16px rgb(22 20 15 / .18);
   --shadow-hover: 0 2px 4px rgb(22 20 15 / .05), 0 18px 40px -16px rgb(22 20 15 / .24);
-  --accent: #d99063;          /* the logo's orange */
-  --accent-ink: #1c130d;      /* text placed on the accent */
-  --accent-text: #b45f32;     /* the accent darkened enough to read as text */
-  --accent-soft: #fbeadf;     /* a dawn tint for selected states */
-  --glow: #f4c3a0;            /* the halo behind the orb */
+  --accent: #16140f;          /* focus rings, selected edges: the ink itself */
+  --accent-ink: #fcfbf9;      /* text placed on the accent */
+  --accent-text: #4a463f;     /* links and quiet actions: a softer ink */
+  --accent-soft: #ece8e2;     /* a grey tint for selected states and notes */
+  --glow: #dcd8d2;            /* the halo behind the orb */
   --radius: 16px;
   --radius-pill: 999px;
   --ease: cubic-bezier(.2, .7, .2, 1);
@@ -36,11 +36,11 @@
     --edge: #26231f;
     --shadow: none;
     --shadow-hover: 0 18px 40px -16px rgb(0 0 0 / .6);
-    --accent: #d99063;
-    --accent-ink: #1c130d;
-    --accent-text: #e9a77d;
-    --accent-soft: #2a1f17;
-    --glow: #6b3f27;
+    --accent: #f2eee8;
+    --accent-ink: #0f0e0d;
+    --accent-text: #cfc9c1;
+    --accent-soft: #252321;
+    --glow: #34312e;
   }
 }
 

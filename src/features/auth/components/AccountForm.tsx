@@ -14,6 +14,9 @@ type Props = {
   // Inside another page's card (the landing page): only the fields and the submit button. That
   // page brings its own heading and its own way to the other mode.
   embedded?: boolean;
+  // Standalone only: a query string such as "?next=%2Fmula-catalogue%2Fsales" kept on the switch link,
+  // so moving between /login and /register still comes back to the page that sent the visitor.
+  switchQuery?: string;
 };
 
 type Rules = { relaxed: boolean; inviteRequired: boolean };
@@ -29,7 +32,7 @@ async function fetchRules(): Promise<Rules> {
   return { relaxed: rules.relaxed === true, inviteRequired: rules.invite_required === true };
 }
 
-export default function AccountForm({ onSignedIn, mode = "login", standalone = false, embedded = false }: Props) {
+export default function AccountForm({ onSignedIn, mode = "login", standalone = false, embedded = false, switchQuery = "" }: Props) {
   const [signup, setSignup] = useState(mode === "register");
   const [rules, setRules] = useState<Rules>(DEFAULT_RULES);
   const [username, setUsername] = useState("");
@@ -56,6 +59,7 @@ export default function AccountForm({ onSignedIn, mode = "login", standalone = f
     endpoint = "signup";
     autocomplete = "new-password";
   }
+  toggleHref += switchQuery;
   let usernameHint = "3–40 letters, numbers, dots, underscores or hyphens.";
   let passwordHint = "At least 10 characters.";
   let usernamePattern: string | undefined = "[A-Za-z0-9_.\\-]{3,40}";
