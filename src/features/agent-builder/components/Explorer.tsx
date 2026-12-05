@@ -23,7 +23,7 @@ const LAYERS: Record<string, string> = {
 
 /**
  * The agent's folder as an explorer, the way a code editor shows one: folders fold open and closed,
- * files open in the editor area. Files not saved yet (a new agent, or unsaved changes) are in italics.
+ * files open in the editor area. In each folder its files come first, then its subfolders. Files not saved yet (a new agent, or unsaved changes) are in italics.
  */
 export default function Explorer({ name, files, active, onOpen, onHide }: Props) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -65,18 +65,7 @@ function Items({ folder, depth, closed, active, onToggle, onOpen }: {
   folder: Folder; depth: number; closed: Set<string>; active: string; onToggle: (path: string) => void; onOpen: (path: string) => void;
 }) {
   return <ul className="explorer-list" role="group" style={guide(depth)}>
-    {folder.folders.map((child) => {
-      const open = !closed.has(child.path);
-      return <li key={child.path}>
-        <button type="button" className="explorer-row" style={indent(depth)} aria-expanded={open} onClick={() => onToggle(child.path)}>
-          <Chevron open={open} />
-          <span className="explorer-type" aria-hidden="true"><Icon name="folder" /></span>
-          <span className="explorer-name">{child.name}</span>
-          {depth === 1 && LAYERS[child.name] && <span className="explorer-layer">{LAYERS[child.name]}</span>}
-        </button>
-        {open && <Items folder={child} depth={depth + 1} closed={closed} active={active} onToggle={onToggle} onOpen={onOpen} />}
-      </li>;
-    })}
+    {/* Files first, then folders, top to bottom. */}
     {folder.files.map((file) => {
       const base = file.path.split("/").pop() ?? file.path;
       return <li key={file.path}>
@@ -89,6 +78,18 @@ function Items({ folder, depth, closed, active, onToggle, onOpen }: {
         </button>
       </li>;
     })}
+    {folder.folders.map((child) => {
+      const open = !closed.has(child.path);
+      return <li key={child.path}>
+        <button type="button" className="explorer-row" style={indent(depth)} aria-expanded={open} onClick={() => onToggle(child.path)}>
+          <Chevron open={open} />
+          <span className="explorer-type" aria-hidden="true"><Icon name="folder" /></span>
+          <span className="explorer-name">{child.name}</span>
+          {depth === 1 && LAYERS[child.name] && <span className="explorer-layer">{LAYERS[child.name]}</span>}
+        </button>
+        {open && <Items folder={child} depth={depth + 1} closed={closed} active={active} onToggle={onToggle} onOpen={onOpen} />}
+      </li>;
+    })}
   </ul>;
 }
 
@@ -98,7 +99,7 @@ function Chevron({ open }: { open: boolean }) {
   return <span className={className} aria-hidden="true"><Icon name="chevron" /></span>;
 }
 
-/** Nested folders from the flat paths, sorted folders first, then by name, as an editor lists them. */
+/** Nested folders from the flat paths, each folder's files and subfolders sorted by name. */
 export function buildTree(files: AgentFile[]): Folder {
   const root: Folder = { name: "", path: "", folders: [], files: [] };
   for (const file of files) {
