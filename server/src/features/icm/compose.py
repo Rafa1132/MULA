@@ -22,6 +22,9 @@ NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,63}$"
 # Reference and output files: lowercase-with-hyphens, plain text formats only (uploads allow the same).
 REFERENCE_FILE = r"^[a-z0-9][a-z0-9-]{0,62}\.md$"
 OUTPUT_FILE = r"^[a-z0-9][a-z0-9-]{0,62}\.(md|csv|json|txt)$"
+# Any other file in the agent's folder a stage can read (`resources/platforms.md`): lowercase folders and
+# names, one extension. No segment may start with a dot, so `..` and hidden files can't be named.
+AGENT_FILE = r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*\.[a-z0-9]+$"
 
 LINE = 300          # one-line fields: titles, table cells, steps
 PARAGRAPH = 1000    # short prose: purpose, overview, summaries
@@ -41,13 +44,15 @@ class StageInput(Strict):
     """One row of a stage's Inputs table.
 
     layer "user": something the owner gives in the chat (`what`).
-    layer "3": a shared file (`source` "shared") or one of this stage's references (`source` "stage").
+    layer "3": a shared file (`source` "shared"), one of this stage's references (`source` "stage"), or
+      another file already in the agent's folder, by its path (`source` "agent", such as
+      `resources/platforms.md`; only when editing a saved agent stage by stage, where the file exists).
     layer "4": output number `output` of the earlier stage number `stage` (both counted from 0)."""
     layer: str = Field(pattern=r"^(user|3|4)$")
     what: str = Field(default="", max_length=LINE)
     why: str = Field(default="", max_length=LINE)
-    source: str = Field(default="", pattern=r"^(|shared|stage)$")
-    file: str = Field(default="", max_length=80)
+    source: str = Field(default="", pattern=r"^(|shared|stage|agent)$")
+    file: str = Field(default="", max_length=160)
     stage: int = Field(default=-1, ge=-1, le=49)
     output: int = Field(default=-1, ge=-1, le=19)
 
@@ -108,8 +113,9 @@ def output_path(folder: str, output: StageOutput) -> str:
     return f"{folder}/output/[run-slug]-{output.file}"
 
 
-def input_location(spec: AgentSpec, folders: list[str], index: int, item: StageInput) -> str:
-    """The Inputs table's location cell for one input, checked against what the builder sent."""
+def input_location(spec: AgentSpec, folders: list[str], index: int, item: StageInput, others: frozenset[str]) -> str:
+    """The Inputs table's location cell for one input, checked against what the builder sent. `others` are
+    the agent's other files a stage may read by path (see `other_files`); empty for a new agent."""
     stage = spec.stages[index]
     if item.layer == "user":
         return "`(conversation)`"
@@ -122,6 +128,10 @@ def input_location(spec: AgentSpec, folders: list[str], index: int, item: StageI
             if item.file not in {reference.file for reference in stage.references}:
                 raise ComposeError(f"Stage “{stage.title}” reads the reference {item.file}, which this stage doesn't have.")
             return f"`stages/{folders[index]}/references/{item.file}`"
+        if item.source == "agent":
+            if item.file not in others or not re.fullmatch(AGENT_FILE, item.file):
+                raise ComposeError(f"Stage “{stage.title}” reads {item.file}, which isn't a file in this agent.")
+            return f"`{item.file}`"
         raise ComposeError(f"Stage “{stage.title}” has a Layer 3 input without a file.")
     # Layer 4: an earlier stage's output. A later stage, or itself, would break the run's order.
     if item.stage < 0 or item.stage >= index:
@@ -132,8 +142,8 @@ def input_location(spec: AgentSpec, folders: list[str], index: int, item: StageI
     return f"`{output_path(folders[item.stage], source.outputs[item.output])}`"
 
 
-def input_row(spec: AgentSpec, folders: list[str], index: int, item: StageInput) -> str:
-    location = input_location(spec, folders, index, item)
+def input_row(spec: AgentSpec, folders: list[str], index: int, item: StageInput, others: frozenset[str]) -> str:
+    location = input_location(spec, folders, index, item, others)
     sources = {"user": "Owner", "3": "Reference", "4": "Previous stage"}
     what = cell(item.what)
     if item.layer != "user" and not what:
@@ -141,7 +151,7 @@ def input_row(spec: AgentSpec, folders: list[str], index: int, item: StageInput)
     return f"| {item.layer} | {sources[item.layer]} | {location} | {what} | {cell(item.why)} |"
 
 
-def stage_context(spec: AgentSpec, folders: list[str], index: int) -> str:
+def stage_context(spec: AgentSpec, folders: list[str], index: int, others: frozenset[str] = frozenset()) -> str:
     stage = spec.stages[index]
     lines = [f"# Stage {index + 1:02d}: {one_line(stage.title)}", ""]
     if stage.summary.strip():
@@ -149,7 +159,7 @@ def stage_context(spec: AgentSpec, folders: list[str], index: int) -> str:
     lines += ["## Inputs", "",
               "| Layer | Source | File/Location | Section/Scope | Why |",
               "|-------|--------|---------------|---------------|-----|"]
-    lines += [input_row(spec, folders, index, item) for item in stage.inputs]
+    lines += [input_row(spec, folders, index, item, others) for item in stage.inputs]
     lines += ["", "## Process", ""]
     steps = [one_line(step) for step in stage.process if step.strip()]
     if not steps:
@@ -268,9 +278,10 @@ def unquote(location: str) -> str:
     return match.group(1)
 
 
-def read_stage(text: str, folder: str, folders: list[str], stages_outputs: list[list[str]]) -> tuple[dict, list[str]]:
+def read_stage(text: str, folder: str, folders: list[str], stages_outputs: list[list[str]],
+               others: frozenset[str] = frozenset()) -> tuple[dict, list[str]]:
     """One stage's builder fields. Layer 4 inputs are turned back into positions using the earlier
-    stages' output file names (`stages_outputs`)."""
+    stages' output file names (`stages_outputs`); a Layer 3 path among `others` is read by its path."""
     lines = text.split("\n")
     heading = STAGE_HEADING.match(lines[0])
     if not heading:
@@ -293,6 +304,8 @@ def read_stage(text: str, folder: str, folders: list[str], stages_outputs: list[
             item.update(source="shared", file=path.removeprefix("shared/"))
         elif layer == "3" and path.startswith(f"stages/{folder}/references/"):
             item.update(source="stage", file=path.removeprefix(f"stages/{folder}/references/"))
+        elif layer == "3" and path in others:
+            item.update(source="agent", file=path)
         elif layer == "4":
             source_folder, _, rest = path.partition("/output/[run-slug]-")
             if source_folder not in folders or not rest:
@@ -401,6 +414,17 @@ def shared_files(files: dict[str, str]) -> list[ReferenceFile]:
     return found
 
 
+def other_files(files: dict[str, str]) -> list[str]:
+    """The agent's other files a stage can read by path (`resources/platforms.md`, `setup/questionnaire.md`):
+    everything outside the stage folders and the four ICM files, except the shared files `shared_files`
+    already offers. Lets the stage editor keep agents that keep their references in folders of their own."""
+    offered = {f"shared/{item.file}" for item in shared_files(files)}
+    top = {"AGENTS.md", "CLAUDE.md", "CONTEXT.md", "SKILL.md"}
+    return sorted(path for path in files
+                  if path not in top and path not in offered and not path.startswith("stages/")
+                  and re.fullmatch(AGENT_FILE, path))
+
+
 def stage_folders_in(files: dict[str, str]) -> list[str]:
     return sorted({path.split("/")[1] for path in files if path.startswith("stages/") and path.count("/") >= 2})
 
@@ -410,8 +434,9 @@ def frame(stages: list[Stage], shared: list[ReferenceFile]) -> AgentSpec:
     return AgentSpec.model_construct(stages=stages, shared=shared)
 
 
-def render_stage(stages: list[Stage], shared: list[ReferenceFile], folders: list[str], index: int) -> str:
-    return stage_context(frame(stages, shared), folders, index)
+def render_stage(stages: list[Stage], shared: list[ReferenceFile], folders: list[str], index: int,
+                 others: frozenset[str]) -> str:
+    return stage_context(frame(stages, shared), folders, index, others)
 
 
 def read_stages(files: dict[str, str]) -> list[tuple[str, Stage | None]]:
@@ -419,6 +444,7 @@ def read_stages(files: dict[str, str]) -> list[tuple[str, Stage | None]]:
     stage that reads an unreadable one is unreadable too, since its Layer 4 input can't be resolved."""
     folders = stage_folders_in(files)
     shared = shared_files(files)
+    others = frozenset(other_files(files))
     found: list[tuple[str, Stage | None]] = []
     stages: list[Stage] = []
     outputs_by_stage: list[list[str]] = []
@@ -429,13 +455,13 @@ def read_stages(files: dict[str, str]) -> list[tuple[str, Stage | None]]:
         try:
             if contract is None:
                 raise NotBuilderShaped(folder)
-            data, outputs = read_stage(contract, folder, folders, outputs_by_stage)
+            data, outputs = read_stage(contract, folder, folders, outputs_by_stage, others)
             prefix = f"stages/{folder}/references/"
             data["references"] = [{"file": path.removeprefix(prefix), "text": text.rstrip("\n")}
                                   for path, text in sorted(files.items()) if path.startswith(prefix)]
             stage = Stage.model_validate(data)
             # Exact apart from the output folder's spelling; anything else (an extra section) would be lost.
-            rendered = render_stage([*stages, stage], shared, folders, index)
+            rendered = render_stage([*stages, stage], shared, folders, index, others)
             if rendered != contract.replace(f"`{folder}/output/", "`output/"):
                 stage = None
         except (NotBuilderShaped, ComposeError, ValueError):
@@ -466,7 +492,8 @@ def stage_files(files: dict[str, str], folder: str, stage: Stage) -> dict[str, s
         raise ComposeError(f"Stage “{stage.title}” has two outputs with the same file name.")
     if len({item.file for item in stage.references}) != len(stage.references):
         raise ComposeError(f"Stage “{stage.title}” has two references with the same name.")
-    written = {f"stages/{folder}/CONTEXT.md": render_stage(stages, shared_files(files), folders, index)}
+    others = frozenset(other_files(files))
+    written = {f"stages/{folder}/CONTEXT.md": render_stage(stages, shared_files(files), folders, index, others)}
     for reference in stage.references:
         written[f"stages/{folder}/references/{reference.file}"] = reference.text.rstrip() + "\n"
     return written

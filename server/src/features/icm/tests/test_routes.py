@@ -424,6 +424,32 @@ class InventoryTests(WorkspaceRouteCase):
             self.assertEqual(self.client.put("/api/inventory/agents/sales/file", json={"path": path, "text": "x"}).status_code, 404, path)
         self.assertEqual(self.client.get("/api/inventory/agents/sales").json()["version"], 2)
 
+    def test_stages_can_read_the_agents_own_folders(self):
+        # The Video Editor keeps its references in resources/, not shared/: its stages are still cards. Its
+        # build stage writes a whole folder, which a card can't show, so that one stays a file.
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        cards = {item["folder"]: item["stage"] for item in detail["stages"]}
+        self.assertEqual([folder for folder, stage in cards.items() if stage is None], ["04-build"])
+        self.assertIn("resources/platforms.md", detail["other_files"])
+        self.assertNotIn("shared/video.md", detail["other_files"])
+        intake = cards["01-intake"]
+        self.assertIn({"layer": "3", "what": "Section for the platform", "why": "Limits to warn about",
+                       "source": "agent", "file": "resources/platforms.md", "stage": -1, "output": -1}, intake["inputs"])
+        before = detail_texts(detail)
+        intake["inputs"].append({"layer": "3", "what": "", "why": "Transition names", "source": "agent",
+                                 "file": "resources/transitions.md", "stage": -1, "output": -1})
+        saved = self.client.put("/api/inventory/agents/video-editor/stages/01-intake", json=intake)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        after = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        self.assertIn("| 3 | Reference | `resources/transitions.md` | Full file | Transition names |", after["stages/01-intake/CONTEXT.md"])
+        self.assertEqual({path for path in before if before[path] != after.get(path)}, {"stages/01-intake/CONTEXT.md"})
+        # Only files the agent has, by a plain path: nothing outside it, nothing made up.
+        for path in ("resources/missing.md", "../secret.md", "resources/../SKILL.md", ".env"):
+            bad = {**intake, "inputs": [{"layer": "3", "what": "", "why": "", "source": "agent", "file": path, "stage": -1, "output": -1}]}
+            self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages/01-intake", json=bad).status_code, 422, path)
+
     def test_a_catalogue_agents_stages_are_configured_one_at_a_time(self):
         self.client.headers.pop("X-Mula-Project", None)
         self.client.post("/api/inventory/catalogue/sales")

@@ -70,8 +70,9 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       if (loaded.spec) editable = fromSpec(loaded.spec);
       if (editable) next = "agent";
       const cards = loaded.stages.map((item) => item.stage);
-      if (!editable && cards.length > 0 && cards.every((stage) => stage !== null)) {
-        editable = fromStages(cards.filter((stage) => stage !== null), loaded.shared);
+      // Stage by stage when at least one stage reads back as a card; the rest open as files.
+      if (!editable && cards.some((stage) => stage !== null)) {
+        editable = fromStages(loaded.stages, loaded.shared, loaded.other_files ?? []);
         if (editable) next = "stages";
       }
       setMode(next);
@@ -368,7 +369,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             {mode === "files" && <ul className="builder-list">{(detail?.stages ?? []).map((item) => <li key={item.folder}>
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
             </li>)}</ul>}
-            {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} problems={visibleProblems(showProblems, wiring)}
+            {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
+              problems={visibleProblems(showProblems, wiring)} onOpenFile={openFile}
               onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })}
               locked={mode === "stages"} folders={lockedFolders(mode, detail)} />}
           </section>
@@ -474,7 +476,7 @@ function folderHint(folder: string, saved: string | null) {
 }
 
 function stagesIntro(mode: Mode) {
-  if (mode === "stages") return "Each card is a stage's contract: what it reads, its steps, and what it writes. Configure them in place; the order is set by this agent's files.";
+  if (mode === "stages") return "Each card is a stage's contract: what it reads, its steps, and what it writes. Configure them in place; the order is set by this agent's files. A stage the cards can't show exactly opens as a file.";
   if (mode === "files") return "Some of this agent's stages are written in a way the cards can't change without losing something, so they're edited as files.";
   return "Each card is a stage's contract: what it reads, its steps, and what it writes. Stages run left to right; drag a card by its grip to change the order.";
 }

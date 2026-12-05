@@ -71,6 +71,8 @@ export type AgentDetail = SavedAgent & {
   stages: { folder: string; stage: SavedSpec["stages"][number] | null }[];
   // The shared files a stage can read as Layer 3 inputs.
   shared: string[];
+  // The agent's other files a stage can read by path (`resources/platforms.md`). Older servers omit it.
+  other_files?: string[];
   issues: Finding[];
 };
 

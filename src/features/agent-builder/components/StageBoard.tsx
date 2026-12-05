@@ -9,8 +9,12 @@ import StageCard from "./StageCard";
 type Props = {
   stages: StageDraft[];
   shared: FileDraft[];
+  // A saved agent's other files a stage can read, by path.
+  others?: FileDraft[];
   problems: Problem[];
   onStages: (stages: StageDraft[]) => void;
+  // Opens a stage the cards can't show (`asFile`) in the editor area.
+  onOpenFile?: (path: string) => void;
   // Fixed order: the stages are configured in place but can't be moved, added or removed (an agent whose
   // other files name its stage folders). `folders` then gives each card's real folder.
   locked?: boolean;
@@ -22,7 +26,7 @@ type Props = {
  * ← → buttons) to change the order: the order of the cards is the order the agent runs them, and their
  * folder numbers follow.
  */
-export default function StageBoard({ stages, shared, problems, onStages, locked = false, folders }: Props) {
+export default function StageBoard({ stages, shared, others = [], problems, onStages, onOpenFile, locked = false, folders }: Props) {
   // The card whose grip is pressed: only it is draggable, so text in the other fields can be selected.
   const [armed, setArmed] = useState("");
   const [dragging, setDragging] = useState(-1);
@@ -95,11 +99,12 @@ export default function StageBoard({ stages, shared, problems, onStages, locked 
               event.dataTransfer.setData("text/plain", stage.id);
             }}
             onDragOver={(event) => dragOver(event, index)} onDrop={drop} onDragEnd={endDrag}>
-            <StageCard stage={stage} position={index} stages={stages} shared={shared} folder={folder} problems={own}
+            {stage.asFile && <FileStageCard path={stage.asFile} position={index} folder={folder} onOpen={onOpenFile} />}
+            {!stage.asFile && <StageCard stage={stage} position={index} stages={stages} shared={shared} others={others} folder={folder} problems={own}
               onChange={change}
               onRemove={whenUnlocked(locked, () => onStages(removeStage(stages, stage.id)))}
               onMove={whenUnlocked(locked, (to: number) => move(index, to))}
-              onGrip={whenUnlocked(locked, (pressed: boolean) => grip(stage.id, pressed))} />
+              onGrip={whenUnlocked(locked, (pressed: boolean) => grip(stage.id, pressed))} />}
           </li>
         </Fragment>;
       })}
@@ -113,6 +118,22 @@ export default function StageBoard({ stages, shared, problems, onStages, locked 
     </ol>
     <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
   </div>;
+}
+
+/**
+ * A stage written in a way the cards can't show exactly (it writes a whole folder, say): its place in
+ * the run, and a way to open its CONTEXT.md, where it is edited.
+ */
+function FileStageCard({ path, position, folder, onOpen }: { path: string; position: number; folder: string; onOpen?: (path: string) => void }) {
+  return <article className="stage-card stage-card-file" aria-label={`Stage ${position + 1}: ${folder}`}>
+    <div className="stage-card-head">
+      <span className="stage-card-number">{String(position + 1).padStart(2, "0")}</span>
+      <h3 className="stage-card-file-title">{folder}</h3>
+    </div>
+    <p className="builder-muted stage-card-file-note">This stage is written in a way the card can&apos;t show without losing something, so it&apos;s edited as a file.</p>
+    <p className="stage-card-folder">{path}</p>
+    {onOpen && <button type="button" className="account-toggle" onClick={() => onOpen(path)}>Open CONTEXT.md</button>}
+  </article>;
 }
 
 /** The handler, or none when the order is fixed. */

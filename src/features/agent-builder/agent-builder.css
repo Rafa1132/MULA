@@ -130,6 +130,11 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .stage-card-summary { display: block; flex: none; min-height: 0; max-height: none; resize: none; color: var(--muted); font-size: 13px; line-height: 1.5; field-sizing: content; }
 .stage-card-delete { flex: none; padding: 4px 8px; font-size: 16px; }
 .stage-card-folder { margin: 0 6px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+/* A stage edited as a file: same card, its note and a button to open it. */
+.stage-card-file { gap: 10px; padding-bottom: 14px; }
+.stage-card-file-title { margin: 0; padding: 4px 6px; font-family: var(--mono); font-size: 14px; font-weight: 600; }
+.stage-card-file-note { margin: 0 6px; font-size: 13px; line-height: 1.5; }
+.stage-card-file .account-toggle { align-self: flex-start; margin: 0 6px; padding: 7px 14px; font-size: 13px; }
 .stage-card-problems { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--raised); font-size: 12.5px; font-weight: 500; line-height: 1.5; }
 
 /* Each part of a stage (Reads, Steps, Writes, References) folds open and closed. */
