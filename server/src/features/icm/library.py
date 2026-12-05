@@ -273,7 +273,7 @@ def agent_detail(account_id: str, name: str) -> dict:
               for stage_folder, stage in compose.read_stages(texts)]
     shared = [item.file for item in compose.shared_files(texts)]
     return {**library_row(account_id, name), "files": files, "spec": spec_json, "stages": stages,
-            "shared": shared, "issues": issues}
+            "shared": shared, "other_files": compose.other_files(texts), "issues": issues}
 
 
 def text_files(files: list[dict]) -> dict[str, str]:

@@ -145,7 +145,7 @@ test("any agent's stages are drafted keeping their output names and format text"
       inputs: [{ layer: "4", what: "", why: "The orders", source: "", file: "", stage: 0, output: 0 }],
       outputs: [{ artifact: "Sales findings", file: "findings.md", format: "Short sections" }] },
   ];
-  const draft = fromStages(saved, ["shop.md"]);
+  const draft = fromStages(saved.map((stage, index) => ({ folder: `0${index + 1}-stage`, stage })), ["shop.md"]);
   assert.ok(draft);
   const stages = toSpec(draft).stages;
   assert.deepEqual(stages[0].outputs, saved[0].outputs);
@@ -155,4 +155,27 @@ test("any agent's stages are drafted keeping their output names and format text"
   // Changing the format renames only the extension, and the description gives way to the format's name.
   draft.stages[0].outputs[0].kind = "csv";
   assert.deepEqual(toSpec(draft).stages[0].outputs[0], { artifact: "Orders", file: "orders.csv", format: "CSV table" });
+});
+
+test("a stage the cards can't show keeps its place, and the agent's own files can be read by path", () => {
+  // Like the Catalogue's Video Editor: references under resources/, and a build stage edited as a file.
+  const saved = [
+    { folder: "01-intake", stage: { title: "Intake", summary: "", process: ["Ask"], references: [],
+      inputs: [{ layer: "3", what: "Section for the platform", why: "Limits", source: "agent", file: "resources/platforms.md", stage: -1, output: -1 }],
+      outputs: [{ artifact: "Brief", file: "brief.md", format: "Markdown" }] } },
+    { folder: "02-build", stage: null },
+    { folder: "03-check", stage: { title: "Check", summary: "", process: ["Check it"], references: [],
+      inputs: [{ layer: "4", what: "", why: "The brief", source: "", file: "", stage: 0, output: 0 }],
+      outputs: [{ artifact: "Notes", file: "notes.md", format: "Markdown" }] } },
+  ];
+  const draft = fromStages(saved, [], ["resources/platforms.md", "resources/transitions.md"]);
+  assert.ok(draft);
+  assert.equal(draft.stages[1].asFile, "stages/02-build/CONTEXT.md");
+  assert.deepEqual(wiringProblems(draft), []);
+  const stages = toSpec(draft).stages;
+  assert.deepEqual(stages[0].inputs[0], { layer: "3", what: "Section for the platform", why: "Limits", source: "agent", file: "resources/platforms.md" });
+  assert.deepEqual(stages[2].inputs[0], { layer: "4", what: "", why: "The brief", stage: 0, output: 0 });
+  // Choosing another of the agent's files reads it by its path.
+  draft.stages[0].inputs[0].file = draft.others[1].id;
+  assert.equal(toSpec(draft).stages[0].inputs[0].file, "resources/transitions.md");
 });

@@ -49,8 +49,11 @@ How a saved agent is edited depends on how its files read back (`mode` in `Agent
   `read_stages`), such as the Catalogue's Sales with its questionnaire: the order is fixed, each changed stage
   is saved on its own (`PUT /api/inventory/agents/<name>/stages/<folder>`) and every other file stays as it
   is. Outputs keep their saved file names and format text (`fromStages`). The name, folder name and
-  description are saved with `PUT /api/inventory/agents/<name>/identity`.
-- **Files**, when a stage is written in a way the cards can't reproduce: the stages are edited as files.
+  description are saved with `PUT /api/inventory/agents/<name>/identity`. A stage can also read the agent's
+  other files by path (`other_files` in the detail, such as the Video Editor's `resources/platforms.md`),
+  listed under "Elsewhere in this agent". A stage the cards can't show exactly (the Video Editor's build
+  stage writes a whole folder) keeps its place as a card that opens its `CONTEXT.md` (`asFile`).
+- **Files**, when no stage reads back as a card: the stages are edited as files.
 
 The folder name `new` is reserved, since `/agents/new` is this page.
 

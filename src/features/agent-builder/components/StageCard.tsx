@@ -12,6 +12,8 @@ type Props = {
   // Every stage, in order: the earlier ones are what a Layer 4 input can read.
   stages: StageDraft[];
   shared: FileDraft[];
+  // A saved agent's other files, by path (`resources/platforms.md`), also readable as references.
+  others?: FileDraft[];
   folder: string;
   problems: string[];
   onChange: (stage: StageDraft) => void;
@@ -28,7 +30,7 @@ const LAYER_LABELS: Record<InputLayer, string> = { user: "From you", "3": "Refer
  * One stage as a card: its contract (Layer 2) edited in place. What it reads, the steps it takes, what it
  * writes and its own reference files are sections of the card that fold away.
  */
-export default function StageCard({ stage, position, stages, shared, folder, problems, onChange, onRemove, onMove, onGrip }: Props) {
+export default function StageCard({ stage, position, stages, shared, others = [], folder, problems, onChange, onRemove, onMove, onGrip }: Props) {
   const earlier = stages.slice(0, position);
   const stepInputs = useRef<(HTMLInputElement | null)[]>([]);
   // The step Enter just added; focused once it is on the page, so typing carries on there.
@@ -113,6 +115,9 @@ export default function StageCard({ stage, position, stages, shared, folder, pro
           </optgroup>}
           {stage.references.length > 0 && <optgroup label="This stage's references">
             {stage.references.map((file, index) => <option key={file.id} value={file.id}>{referenceFile(file, index)}</option>)}
+          </optgroup>}
+          {others.length > 0 && <optgroup label="Elsewhere in this agent">
+            {others.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
           </optgroup>}
         </select>}
         {input.layer === "4" && <select className="stage-field" value={`${input.fromStage}:${input.fromOutput}`} aria-label="Earlier output"

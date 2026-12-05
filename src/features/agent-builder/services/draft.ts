@@ -26,7 +26,8 @@ export type InputDraft = {
   layer: InputLayer;
   what: string;
   why: string;
-  // Layer 3: the id of a shared file, or of one of this stage's references.
+  // Layer 3: the id of a shared file, of one of this stage's references, or of one of the agent's other
+  // files (`others`).
   file: string;
   // Layer 4: the ids of the earlier stage and of its output.
   fromStage: string;
@@ -46,6 +47,9 @@ export type StageDraft = {
   process: string[];
   outputs: OutputDraft[];
   references: FileDraft[];
+  // A saved agent's stage the cards can't show exactly (it writes a folder, say): the path of its
+  // CONTEXT.md, which is edited as a file instead. Such a stage is shown, never changed or saved here.
+  asFile?: string;
 };
 
 export type AgentDraft = {
@@ -57,6 +61,8 @@ export type AgentDraft = {
   overview: string;
   shared: FileDraft[];
   stages: StageDraft[];
+  // A saved agent's other files a stage can read, by path (`resources/platforms.md`): `name` is the path.
+  others?: FileDraft[];
 };
 
 let lastId = 0;
@@ -161,6 +167,8 @@ export function wiringProblems(draft: AgentDraft): Problem[] {
   const problems: Problem[] = [];
   const position = new Map(draft.stages.map((stage, index) => [stage.id, index]));
   draft.stages.forEach((stage, index) => {
+    // Edited as a file, so there is nothing on its card to check.
+    if (stage.asFile) return;
     const add = (message: string) => problems.push({ stage: stage.id, message });
     if (!stage.title.trim()) add("Give this stage a name.");
     if (!stage.process.some((step) => step.trim())) add("Write at least one step in the process.");
@@ -171,7 +179,7 @@ export function wiringProblems(draft: AgentDraft): Problem[] {
     for (const input of stage.inputs) {
       if (input.layer === "user" && !input.what.trim()) add("Say what the owner gives for each “from you” input.");
       if (input.layer === "3") {
-        const known = [...draft.shared, ...stage.references].some((file) => file.id === input.file);
+        const known = [...draft.shared, ...stage.references, ...(draft.others ?? [])].some((file) => file.id === input.file);
         if (!known) add("A reference input has no file chosen.");
       }
       if (input.layer === "4") {
@@ -230,6 +238,7 @@ type SpecFile = { file: string; text: string };
 export function toSpec(draft: AgentDraft) {
   const position = new Map(draft.stages.map((stage, index) => [stage.id, index]));
   const sharedFiles = new Map(draft.shared.map((file, index) => [file.id, referenceFile(file, index)]));
+  const otherFiles = new Map((draft.others ?? []).map((file) => [file.id, file.name]));
   const shared: SpecFile[] = draft.shared.map((file, index) => ({ file: referenceFile(file, index), text: file.text }));
   const stages = draft.stages.map((stage) => {
     const ownFiles = new Map(stage.references.map((file, index) => [file.id, referenceFile(file, index)]));
@@ -238,6 +247,7 @@ export function toSpec(draft: AgentDraft) {
       const base = { layer: input.layer, what: input.what, why: input.why };
       if (input.layer === "3") {
         if (sharedFiles.has(input.file)) return { ...base, source: "shared", file: sharedFiles.get(input.file) ?? "" };
+        if (otherFiles.has(input.file)) return { ...base, source: "agent", file: otherFiles.get(input.file) ?? "" };
         return { ...base, source: "stage", file: ownFiles.get(input.file) ?? "" };
       }
       if (input.layer === "4") {
@@ -326,14 +336,30 @@ function fileDraft(file: { file: string; text: string }): FileDraft {
 
 type SavedStage = SavedSpec["stages"][number];
 
+/** One of the agent's other files, offered by its path; `name` keeps the whole path. */
+function otherDraft(path: string): FileDraft {
+  return { id: newId("a"), name: path, text: "" };
+}
+
+/** A stage the cards can't show: a card that opens its CONTEXT.md. Kept so positions stay aligned. */
+function fileStage(folder: string): StageDraft {
+  return { id: newId("s"), title: folder, summary: "", inputs: [], process: [], outputs: [], references: [], asFile: `stages/${folder}/CONTEXT.md` };
+}
+
 /**
  * Saved stages as drafts with new ids, in order. With `keepNames` each output keeps its saved file name
  * and format text (one stage at a time, any agent); without, names must come out of the artifact as the
  * builder makes them, else null.
  */
-function draftStages(saved: SavedStage[], shared: FileDraft[], savedShared: { file: string }[], keepNames: boolean): StageDraft[] | null {
+function draftStages(saved: (SavedStage | null)[], shared: FileDraft[], savedShared: { file: string }[], keepNames: boolean,
+  others: FileDraft[] = [], folders: string[] = []): StageDraft[] | null {
   const stages: StageDraft[] = [];
-  for (const stage of saved) {
+  for (const [position, stage] of saved.entries()) {
+    // A stage the cards can't show still takes its place, so later stages' Layer 4 positions line up.
+    if (stage === null) {
+      stages.push(fileStage(folders[position] ?? ""));
+      continue;
+    }
     const outputs: OutputDraft[] = [];
     for (const [index, output] of stage.outputs.entries()) {
       const kind = OUTPUT_KINDS.find((item) => output.file.endsWith(`.${item.kind}`));
@@ -357,6 +383,10 @@ function draftStages(saved: SavedStage[], shared: FileDraft[], savedShared: { fi
           pool = shared;
           files = savedShared;
         }
+        if (input.source === "agent") {
+          pool = others;
+          files = others.map((file) => ({ file: file.name }));
+        }
         draft.file = pool[files.findIndex((file) => file.file === input.file)]?.id ?? "";
       }
       if (input.layer === "4") {
@@ -371,7 +401,8 @@ function draftStages(saved: SavedStage[], shared: FileDraft[], savedShared: { fi
   }
   const names = (files: FileDraft[]) => files.map(referenceFile).join("/");
   for (const [index, stage] of stages.entries()) {
-    if (names(stage.references) !== saved[index].references.map((file) => file.file).join("/")) return null;
+    const before = saved[index];
+    if (before !== null && names(stage.references) !== before.references.map((file) => file.file).join("/")) return null;
   }
   return stages;
 }
@@ -390,14 +421,16 @@ export function fromSpec(spec: SavedSpec): AgentDraft | null {
 }
 
 /**
- * Any agent's stages, to configure one at a time: outputs keep their saved names. `sharedNames` are the
- * agent's shared files (shared/<name>), offered as Layer 3 inputs. Null if a reference name wouldn't survive.
- * Only the stages and shared files are filled in; the rest of the draft is unused.
+ * Any agent's stages, to configure one at a time: outputs keep their saved names. A stage the server
+ * couldn't read as a card (`stage` null) becomes a card that opens its file. `sharedNames` (shared/<name>)
+ * and `otherPaths` (the agent's other files) are offered as Layer 3 inputs. Null if a reference name
+ * wouldn't survive. Only the stages and the files are filled in; the rest of the draft is unused.
  */
-export function fromStages(saved: SavedStage[], sharedNames: string[]): AgentDraft | null {
+export function fromStages(saved: { folder: string; stage: SavedStage | null }[], sharedNames: string[], otherPaths: string[] = []): AgentDraft | null {
   const savedShared = sharedNames.map((file) => ({ file, text: "" }));
   const shared = savedShared.map(fileDraft);
-  const stages = draftStages(saved, shared, savedShared, true);
+  const others = otherPaths.map(otherDraft);
+  const stages = draftStages(saved.map((item) => item.stage), shared, savedShared, true, others, saved.map((item) => item.folder));
   if (!stages) return null;
-  return { title: "", name: "", description: "", purpose: "", overview: "", shared, stages };
+  return { title: "", name: "", description: "", purpose: "", overview: "", shared, stages, others };
 }
