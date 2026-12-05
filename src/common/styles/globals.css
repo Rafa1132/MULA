@@ -51,7 +51,8 @@ button, a, textarea { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 a { color: inherit; }
 button:disabled { cursor: default; opacity: .35; }
-:is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Keyboard focus: a grey ring. The accent is near white in dark mode, which read as a stray white border. */
+:is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
 ::selection { background: var(--accent-soft); color: var(--ink); }
 h1, h2, h3 { font-weight: 500; letter-spacing: -.02em; margin: 0; }
 h1 { font-size: clamp(22px, 2vw, 30px); line-height: 1.25; }

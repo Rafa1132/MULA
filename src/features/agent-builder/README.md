@@ -1,51 +1,58 @@
-# Agent builder
+# Agent configuration
 
-`/agents/new`: create an agent by writing each layer of the ICM architecture, without a project. The agent
-is saved to the signed-in account's own agents (the inventory) and can then be added to any project.
+One page configures an agent, new or saved (`AgentConfigPage`). Agents belong to the signed-in account's own
+agents (the inventory), need no project, and can then be added to any project.
 
-## Steps
+- `/agents/new` (**Create new** in the Add an agent window) opens the page blank. **Create agent** saves it
+  (`POST /api/inventory/agents`) and opens it at `/agents/<name>`.
+- `/agents/<name>` (an agent's card under Your agents) opens a saved agent. **Save changes** saves it as the
+  next version; **Discard** drops the changes. Every save is validated by Mula first.
 
-One step per layer, and any step can be opened from the row at the top:
+## Layout
 
-- **Name and description**: the title, the folder name (made from the title unless edited) and the
-  description. Becomes `SKILL.md`.
-- **Layer 0, Identity**: the purpose. Becomes `AGENTS.md` (with the folder map and routing Mula adds) and
-  `CLAUDE.md`.
-- **Layer 1, Routing**: an optional overview. The routing table is made from the stages and shown here.
-- **Layer 2, Stages**: the stages as cards, left to right in run order (`StageBoard`). Drag a card, or use
-  its ← → buttons, to change the order; folder numbers follow. Choosing a card opens its editor below
-  (`StageEditor`): inputs (from you, a reference file, or an earlier stage's output), process steps,
-  outputs, and the stage's own reference files.
-- **Layer 3, Reference**: shared files for every stage (`FileList`); each stage's own references are
-  listed with a link to their card.
-- **Layer 4, Working artifacts**: nothing to write. It shows which stage reads which earlier output.
-- **Review and save** (`ReviewStep`): what is left to fix, the server's validator findings
-  (`POST /api/inventory/agents/check`), the files Mula will write, and **Save agent**
-  (`POST /api/inventory/agents`). Saving goes to `/workspace?added=<name>#agents`.
+Laid out like a code editor:
 
-## Dashboard
+- **Top bar**: the explorer toggle, the breadcrumb, the version and Ready or Needs fixing, and the save
+  buttons.
+- **Explorer** (`Explorer`), on the left: the agent's folder as a tree. Folders fold open and closed, and the
+  top-level entries are labelled with their ICM layer. Hide it with « or the panel button, or ⌘B / Ctrl+B. The
+  choice is remembered (`mula.agent-explorer` in `localStorage`). Files not saved yet are in italics: a new
+  agent's files are previewed from `POST /api/inventory/agents/check`, which returns the files Mula would
+  write as well as the validator's findings.
+- **Editor area**: tabs. **Configuration** is always open. A file opens in its own tab (`FileView`), where a
+  saved text file can be edited and saved (`PUT /api/inventory/agents/<name>/file`). Editing files is off
+  while configuration changes are unsaved.
 
-`/agents/<name>` (`AgentDashboard`), opened from an agent's card under Your agents. The header shows the
-version, Ready or Needs fixing, and the validator's findings. On the left, the agent's folder as a tree
-(`FileTree`, top-level entries labelled with their layer); a file opens in `FileView`, where a text file can
-be edited and saved (`PUT /api/inventory/agents/<name>/file`). On the right, the stages as the builder's
-cards and editor; changes collect in a bar at the bottom until **Save changes**
-(`PUT /api/inventory/agents/<name>`) or **Discard**. Every save is validated by Mula and becomes the next
-version.
+## Configuration
 
-Stages are edited as cards in one of two ways (`Mode` in `AgentDashboard`):
+One section per layer:
 
-- **Whole agent**, for agents in the builder's shape (`spec` in the detail, read back exactly by
-  `editable_spec` in `server/src/features/icm/compose.py`, and `fromSpec` on the page): cards can also be
-  reordered, added and deleted, and the whole agent is saved at once (`PUT /api/inventory/agents/<name>`).
+- **Agent**: the agent's name (its title), the folder name (made from the name unless edited), the
+  description (`SKILL.md`), the purpose (Layer 0, `AGENTS.md` and `CLAUDE.md`) and an optional routing
+  overview (Layer 1, `CONTEXT.md`). Changing the folder name renames the agent: the address changes and
+  the version carries on.
+- **Stages** (Layer 2, `StageBoard`): one card per stage (`StageCard`), left to right in run order. A card is
+  edited in place: its name and summary, then folding sections for what it reads (from you, a reference
+  file, or an earlier stage's output), its steps, what it writes, and its own reference files. Drag a card
+  by its grip, or use its ← → buttons, to change the order; folder numbers follow.
+- **Shared files** (Layer 3, `FileList`): files every stage can read. Layer 4 (run outputs) has nothing to
+  configure.
+- **Mula's check**: the validator's findings.
+
+How a saved agent is edited depends on how its files read back (`mode` in `AgentConfigPage`):
+
+- **Whole agent**, for agents in this page's shape (`spec` in the detail, read back exactly by
+  `editable_spec` in `server/src/features/icm/compose.py`, and `fromSpec` here): every field, and stages can
+  be reordered, added and deleted. Saved at once (`PUT /api/inventory/agents/<name>`), renaming if the folder
+  name changed.
 - **Stage by stage**, for any other agent whose stage contracts read back exactly (`stages` in the detail,
   `read_stages`), such as the Catalogue's Sales with its questionnaire: the order is fixed, each changed stage
-  is saved on its own (`PUT /api/inventory/agents/<name>/stages/<folder>`), and every other file stays as it
-  is. Outputs keep their saved file names and format text (`fromStages`).
+  is saved on its own (`PUT /api/inventory/agents/<name>/stages/<folder>`) and every other file stays as it
+  is. Outputs keep their saved file names and format text (`fromStages`). The name, folder name and
+  description are saved with `PUT /api/inventory/agents/<name>/identity`.
+- **Files**, when a stage is written in a way the cards can't reproduce: the stages are edited as files.
 
-Otherwise (a stage written in a way the cards can't reproduce) stages are edited as files. File editing is
-off while stage changes are unsaved. The builder reserves the folder name `new`, since `/agents/new` is the
-builder.
+The folder name `new` is reserved, since `/agents/new` is this page.
 
 ## Draft
 
@@ -55,8 +62,8 @@ input left reading a stage that now comes later is reported on its card (`wiring
 fixed. `toSpec` turns ids into the positions and file names the server takes
 (`server/src/features/icm/compose.py`, which writes the files).
 
-The draft is kept in `localStorage` (`mula.agent-builder.draft`) while signed in, restored only if it has
-the shape this page writes, and cleared on save or **Start over**.
+A new agent's draft is kept in `localStorage` (`mula.agent-builder.draft`) while signed in, restored only if
+it has the shape this page writes, and cleared on save or **Discard draft**.
 
 ## Tests
 
