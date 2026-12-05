@@ -1,4 +1,8 @@
-fastapi>=0.115,<1.0
+# Pinned to the versions the native venv runs. With FastAPI 0.162.7 and OpenTelemetry 1.46 (the
+# newest, pulled in unpinned) every request fails with a get_logger() signature mismatch, so the
+# api container stays unhealthy. Keep these two in step; bump them together after a test run.
+fastapi==0.162.7
+opentelemetry-api==1.45.2
 uvicorn[standard]>=0.30,<1.0
 httpx>=0.27,<1.0
 pyyaml>=6,<7
