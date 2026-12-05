@@ -497,3 +497,108 @@ def stage_files(files: dict[str, str], folder: str, stage: Stage) -> dict[str, s
     for reference in stage.references:
         written[f"stages/{folder}/references/{reference.file}"] = reference.text.rstrip() + "\n"
     return written
+
+
+# --- reordering, adding and removing any agent's stages -------------------------------------------
+#
+# Stage folders are numbered in run order (01-intake, 02-plan), and an agent's own files mention them by
+# name: Layer 4 paths (`01-intake/output/...`), routing tables, folder maps. Changing the order renumbers
+# the folders, keeping their names, and rewrites every mention, so nothing the owner wrote is lost.
+
+
+class StagePlan(Strict):
+    """One stage in its new place: an existing stage folder, a new stage (`folder` empty), or both (an
+    existing stage with new card fields). `stage` None keeps the stage's files as they are."""
+    folder: str = Field(default="", pattern=r"^(|\d{2}[-_][a-z0-9][a-z0-9_-]*)$")
+    stage: Stage | None = None
+
+
+def renumbered(folder: str, number: int) -> str:
+    """The folder at its new place, keeping its name: 03-spec moved first is 01-spec."""
+    return f"{number:02d}-{re.sub(r'^[0-9]{2}[-_]', '', folder)}"
+
+
+def folder_mention(folder: str) -> str:
+    """A stage folder's name where it stands alone, as in `stages/01-intake/` or `01-intake/output/`, and not
+    inside a longer name such as 101-intake or 01-intake-notes."""
+    return rf"(?<![A-Za-z0-9_-]){re.escape(folder)}(?![A-Za-z0-9_-])"
+
+
+def restructure(files: dict[str, str], plan: list[StagePlan]) -> tuple[dict[str, str], dict[str, str]]:
+    """The agent's text files after putting its stages in `plan`'s order, and which folder each kept stage
+    moves to ({old: new}; a stage folder not in it is removed). Stages without new fields keep their text,
+    with only their folder mentions updated; ones with fields are rendered like the cards. Raises
+    ComposeError for a plan that can't be saved."""
+    if not plan:
+        raise ComposeError("An agent needs at least one stage.")
+    if len(plan) > 20:
+        raise ComposeError("An agent can have at most 20 stages.")
+    readable = dict(read_stages(files))
+    kept = [item.folder for item in plan if item.folder]
+    if len(set(kept)) != len(kept):
+        raise ComposeError("A stage is in the list twice.")
+    for item in plan:
+        if item.folder and item.folder not in readable:
+            raise ComposeError(f"This agent has no stage folder {item.folder}.")
+        if not item.folder and item.stage is None:
+            raise ComposeError("A new stage needs a name, steps and an output.")
+        if item.folder and item.stage is not None and readable[item.folder] is None:
+            raise ComposeError(f"Stage {item.folder} can't be changed as a card. Edit its CONTEXT.md instead.")
+    new_folders = []
+    for number, item in enumerate(plan, start=1):
+        if item.folder:
+            new_folders.append(renumbered(item.folder, number))
+        else:
+            new_folders.append(f"{number:02d}-{stage_slug(item.stage.title)}")
+    moves = {item.folder: new for item, new in zip(plan, new_folders) if item.folder}
+    old_folders = list(readable)
+
+    def renamed(text: str) -> str:
+        # Through placeholders, so 01-a becoming 02-a and 02-b becoming 01-b don't overwrite each other. A
+        # removed stage's mentions keep its old name.
+        for index, old in enumerate(old_folders):
+            text = re.sub(folder_mention(old), f"\x00{index}\x00", text)
+        for index, old in enumerate(old_folders):
+            text = text.replace(f"\x00{index}\x00", moves.get(old, old))
+        return text
+
+    with_fields = {moves[item.folder] for item in plan if item.folder and item.stage is not None}
+    texts: dict[str, str] = {}
+    for path, text in files.items():
+        if path.startswith("stages/") and path.count("/") >= 2:
+            old = path.split("/")[1]
+            if old not in moves:
+                continue
+            new_path = f"stages/{moves[old]}/" + path.split("/", 2)[2]
+            # An edited stage's references are replaced as a set: ones the owner removed go.
+            if moves[old] in with_fields and new_path.startswith(f"stages/{moves[old]}/references/"):
+                continue
+            text = renamed(text)
+            if new_path == f"stages/{moves[old]}/CONTEXT.md":
+                # The contract's heading carries the stage's number: "# Stage 03: Spec" moved second is 02.
+                text = re.sub(r"\A# Stage [0-9]{2}:", f"# Stage {moves[old][:2]}:", text)
+            texts[new_path] = text
+        else:
+            texts[path] = renamed(text)
+
+    shared = shared_files(texts)
+    others = frozenset(other_files(texts))
+    stages = [item.stage or Stage.model_construct(title=folder, summary="", inputs=[], process=["-"], outputs=[], references=[])
+              for item, folder in zip(plan, new_folders)]
+    for index, (item, folder) in enumerate(zip(plan, new_folders)):
+        stage = item.stage
+        if stage is None:
+            continue
+        if len({output.file for output in stage.outputs}) != len(stage.outputs):
+            raise ComposeError(f"Stage “{stage.title}” has two outputs with the same file name.")
+        if len({reference.file for reference in stage.references}) != len(stage.references):
+            raise ComposeError(f"Stage “{stage.title}” has two references with the same name.")
+        rendered = render_stage(stages, shared, new_folders, index, others)
+        path = f"stages/{folder}/CONTEXT.md"
+        before = texts.get(path)
+        # Unchanged apart from where it now sits: keep the owner's text (and its output folder's spelling).
+        if before is None or before.replace(f"`{folder}/output/", "`output/") != rendered:
+            texts[path] = rendered
+        for reference in stage.references:
+            texts[f"stages/{folder}/references/{reference.file}"] = reference.text.rstrip() + "\n"
+    return texts, moves

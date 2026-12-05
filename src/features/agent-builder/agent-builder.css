@@ -86,7 +86,7 @@
 textarea.builder-textarea { flex: none; resize: vertical; min-height: 64px; max-height: none; line-height: 1.55; field-sizing: content; }
 textarea.builder-textarea-tall { min-height: 120px; }
 /* Focus: a grey edge and a soft grey ring, not a bright outline. */
-:is(.builder-field input, .builder-field select, .builder-textarea, .stage-field, .stage-card-title, .stage-card-summary):focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
+:is(.builder-field input, .builder-field select, .builder-textarea, .stage-field, .stage-detail-title, .stage-detail-summary):focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
 .builder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .builder-grow { flex: 1; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -106,8 +106,8 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .builder-files-compact .builder-field input, .builder-files-compact .builder-textarea { padding: 8px 10px; font-size: 13px; }
 .builder-files-compact .builder-textarea-tall { min-height: 80px; }
 
-/* The stages: a row of cards in run order, joined by arrows, scrolling sideways when there are many. */
-.stage-board-wrap { margin: 0 calc(-1 * clamp(16px, 3vw, 36px)); padding: 4px clamp(16px, 3vw, 36px) 16px; overflow-x: auto; }
+/* The stages: a row of small cards in run order, joined by arrows, scrolling sideways when there are many. */
+.stage-board-wrap { margin: 0 calc(-1 * clamp(16px, 3vw, 36px)); padding: 4px clamp(16px, 3vw, 36px) 16px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .stage-board { display: flex; align-items: flex-start; width: max-content; margin: 0; padding: 0; list-style: none; }
 .stage-slot { position: relative; flex: none; }
 .stage-slot-dragging { opacity: .35; }
@@ -115,27 +115,43 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .stage-slot-drop-before::before, .stage-slot-drop-after::before { content: ""; position: absolute; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--muted); }
 .stage-slot-drop-before::before { left: -21px; }
 .stage-slot-drop-after::before { right: -21px; }
-.stage-arrow { flex: none; width: 40px; padding-top: 20px; text-align: center; color: var(--muted); font-size: 18px; }
+.stage-arrow { flex: none; align-self: center; width: 40px; text-align: center; color: var(--muted); font-size: 18px; }
 
-.stage-card { display: flex; flex-direction: column; gap: 8px; width: 330px; padding: 14px 14px 10px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
-.stage-card-head { display: flex; align-items: center; gap: 6px; }
-.stage-card-grip { flex: none; padding: 2px; border: 0; background: transparent; color: var(--muted); letter-spacing: -2px; cursor: grab; user-select: none; touch-action: none; }
-.stage-card-grip:hover { color: var(--ink); }
-.stage-card-grip:active { cursor: grabbing; }
+/* A stage on the board: small, draggable, clicked to open its details below the row. */
+.stage-tile { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 220px; min-height: 132px; padding: 12px 14px; border: 1px solid transparent; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: grab; transition: background .12s var(--ease), translate .12s var(--ease); }
+.stage-tile:hover { translate: 0 -1px; box-shadow: var(--shadow-hover); }
+.stage-tile:active { cursor: grabbing; }
+/* The open stage: a grey fill and edge, joined to its details by the same fill. */
+.stage-tile-selected { background: var(--raised); border-color: var(--line); }
+.stage-tile:focus-visible { outline: none; border-color: var(--muted); }
+.stage-tile-head { display: flex; align-items: center; gap: 6px; }
+.stage-tile-grip { color: var(--muted); letter-spacing: -2px; user-select: none; }
+.stage-tile-flag { margin-left: auto; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font-size: 11px; font-weight: 600; }
+.stage-tile-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-tile-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.stage-tile-meta { margin-top: auto; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
 .stage-card-number { flex: none; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--raised); font-family: var(--mono); font-size: 12px; }
-/* The card's name and summary are edited in place: they read as plain text until hovered or focused. */
-.stage-card-title, .stage-card-summary { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
-.stage-card-title { font-size: 16px; font-weight: 600; }
-.stage-card-title:hover, .stage-card-summary:hover { background: var(--raised); }
-.stage-card-summary { display: block; flex: none; min-height: 0; max-height: none; resize: none; color: var(--muted); font-size: 13px; line-height: 1.5; field-sizing: content; }
-.stage-card-delete { flex: none; padding: 4px 8px; font-size: 16px; }
-.stage-card-folder { margin: 0 6px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-/* A stage edited as a file: same card, its note and a button to open it. */
-.stage-card-file { gap: 10px; padding-bottom: 14px; }
-.stage-card-file-title { margin: 0; padding: 4px 6px; font-family: var(--mono); font-size: 14px; font-weight: 600; }
-.stage-card-file-note { margin: 0 6px; font-size: 13px; line-height: 1.5; }
-.stage-card-file .account-toggle { align-self: flex-start; margin: 0 6px; padding: 7px 14px; font-size: 13px; }
+.stage-tile-selected .stage-card-number { background: var(--surface); }
+.stage-card-folder { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .stage-card-problems { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--raised); font-size: 12.5px; font-weight: 500; line-height: 1.5; }
+
+/* The open stage's details, under the row. */
+.stage-board-area { display: flex; flex-direction: column; gap: 4px; }
+.stage-detail { display: flex; flex-direction: column; gap: 10px; max-width: 1040px; padding: 18px 20px 14px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.stage-detail-head { display: flex; align-items: center; gap: 10px; }
+.stage-detail-title, .stage-detail-summary { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
+.stage-detail-title { font-size: 18px; font-weight: 600; }
+.stage-detail-title:hover, .stage-detail-summary:hover { background: var(--raised); }
+.stage-detail-summary { display: block; flex: none; min-height: 0; max-height: none; resize: none; color: var(--muted); font-size: 13.5px; line-height: 1.5; field-sizing: content; }
+.stage-detail-file-title { flex: 1; margin: 0; font-family: var(--mono); font-size: 15px; font-weight: 600; }
+.stage-detail-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+.stage-detail-actions .icon-button { padding: 4px 9px; font-size: 14px; }
+.stage-detail-delete { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+.stage-detail-delete:hover:not(:disabled) { color: var(--ink); }
+.stage-detail-open { align-self: flex-start; padding: 7px 14px; font-size: 13px; }
+.stage-detail p { margin: 0; }
+/* Reads, Steps, Writes and References side by side when there's room. */
+.stage-detail-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 18px; align-items: start; }
 
 /* Each part of a stage (Reads, Steps, Writes, References) folds open and closed. */
 .stage-section summary { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; list-style: none; }
@@ -162,12 +178,10 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .stage-add-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .stage-add { padding: 5px 10px; border: 1px dashed var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: inherit; font-size: 12px; }
 .stage-add:hover { border-style: solid; background: var(--raised); color: var(--ink); }
-.stage-card-foot { display: flex; justify-content: flex-end; gap: 2px; }
-.stage-card-foot .icon-button { padding: 4px 9px; font-size: 14px; }
-.stage-card-foot .icon-button:disabled, .stage-card-delete:disabled, .stage-row .icon-button:disabled, .stage-steps .icon-button:disabled { opacity: .3; }
+.stage-detail-actions .icon-button:disabled, .stage-detail-delete:disabled, .stage-row .icon-button:disabled, .stage-steps .icon-button:disabled { opacity: .3; }
 
 .stage-slot-add { flex: none; margin-left: 40px; }
-.stage-card-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 200px; min-height: 180px; border: 1.5px dashed var(--line); border-radius: 16px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.stage-card-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 160px; min-height: 132px; border: 1.5px dashed var(--line); border-radius: 16px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
 .stage-card-add:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
 .stage-card-add-plus { font-size: 26px; font-weight: 300; line-height: 1; }
 
@@ -184,8 +198,9 @@ textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-siz
   .agent-body { position: relative; }
   .agent-explorer { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; width: min(280px, 85vw); box-shadow: var(--shadow-hover); }
   .agent-crumbs a, .agent-crumbs > span[aria-hidden], .agent-status { display: none; }
-  .stage-card { width: min(330px, 82vw); }
+  .stage-tile { width: min(220px, 70vw); }
+  .stage-detail-sections { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .explorer-chevron .icon, .stage-section summary::before { transition: none; }
+  .explorer-chevron .icon, .stage-section summary::before, .stage-tile { transition: none; }
 }

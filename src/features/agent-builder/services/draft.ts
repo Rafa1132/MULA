@@ -48,8 +48,11 @@ export type StageDraft = {
   outputs: OutputDraft[];
   references: FileDraft[];
   // A saved agent's stage the cards can't show exactly (it writes a folder, say): the path of its
-  // CONTEXT.md, which is edited as a file instead. Such a stage is shown, never changed or saved here.
+  // CONTEXT.md, which is edited as a file instead. Such a stage can be moved, but its fields aren't edited.
   asFile?: string;
+  // A saved agent's stage: its folder as saved (01-intake). Moving the stage renumbers it, keeping the
+  // name; a new stage has none and gets one from its title.
+  folder?: string;
 };
 
 export type AgentDraft = {
@@ -145,9 +148,12 @@ export function referenceFile(file: FileDraft, position: number) {
 
 /** The folder each stage gets, in order: 01-collect, 02-analyse ... (the server makes the same). */
 export function stageFolder(stage: StageDraft, position: number) {
+  const number = String(position + 1).padStart(2, "0");
+  // A saved stage keeps its folder's name in a new place, as the server renumbers it (01-spec).
+  if (stage.folder) return `${number}-${stage.folder.replace(/^\d{2}[-_]/, "")}`;
   let slug = slugify(stage.title, 40);
   if (!slug) slug = "stage";
-  return `${String(position + 1).padStart(2, "0")}-${slug}`;
+  return `${number}-${slug}`;
 }
 
 function hasDuplicates(names: string[]) {
@@ -343,7 +349,20 @@ function otherDraft(path: string): FileDraft {
 
 /** A stage the cards can't show: a card that opens its CONTEXT.md. Kept so positions stay aligned. */
 function fileStage(folder: string): StageDraft {
-  return { id: newId("s"), title: folder, summary: "", inputs: [], process: [], outputs: [], references: [], asFile: `stages/${folder}/CONTEXT.md` };
+  return { id: newId("s"), title: folder, summary: "", inputs: [], process: [], outputs: [], references: [], asFile: `stages/${folder}/CONTEXT.md`, folder };
+}
+
+/**
+ * The stages in their new order as the server's plan (PUT /agents/<name>/stages): each saved stage by its
+ * folder, a new one without; a stage kept as a file goes without fields, so its text stays as it is.
+ */
+export function stagePlan(draft: AgentDraft) {
+  const specs = toSpec(draft).stages;
+  return draft.stages.map((stage, index) => {
+    let fields: (typeof specs)[number] | null = specs[index];
+    if (stage.asFile) fields = null;
+    return { folder: stage.folder ?? "", stage: fields };
+  });
 }
 
 /**
@@ -397,7 +416,9 @@ function draftStages(saved: (SavedStage | null)[], shared: FileDraft[], savedSha
       }
       return draft;
     });
-    stages.push({ id: newId("s"), title: stage.title, summary: stage.summary, inputs, process: stage.process, outputs, references });
+    const drafted: StageDraft = { id: newId("s"), title: stage.title, summary: stage.summary, inputs, process: stage.process, outputs, references };
+    if (folders[position]) drafted.folder = folders[position];
+    stages.push(drafted);
   }
   const names = (files: FileDraft[]) => files.map(referenceFile).join("/");
   for (const [index, stage] of stages.entries()) {

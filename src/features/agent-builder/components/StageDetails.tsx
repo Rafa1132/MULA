@@ -17,20 +17,18 @@ type Props = {
   folder: string;
   problems: string[];
   onChange: (stage: StageDraft) => void;
-  // Absent when stages can't be removed or moved (an agent whose other files name its stage folders).
-  onRemove?: () => void;
-  onMove?: (to: number) => void;
-  // The drag handle: pressing it lets the card be dragged (elsewhere, text can be selected as usual).
-  onGrip?: (armed: boolean) => void;
+  onRemove: () => void;
+  onMove: (to: number) => void;
+  onClose: () => void;
 };
 
 const LAYER_LABELS: Record<InputLayer, string> = { user: "From you", "3": "Reference", "4": "Earlier output" };
 
 /**
- * One stage as a card: its contract (Layer 2) edited in place. What it reads, the steps it takes, what it
- * writes and its own reference files are sections of the card that fold away.
+ * The stage chosen on the board, opened below it: its contract (Layer 2) in full. What it reads, the
+ * steps it takes, what it writes and its own reference files are sections that fold away.
  */
-export default function StageCard({ stage, position, stages, shared, others = [], folder, problems, onChange, onRemove, onMove, onGrip }: Props) {
+export default function StageDetails({ stage, position, stages, shared, others = [], folder, problems, onChange, onRemove, onMove, onClose }: Props) {
   const earlier = stages.slice(0, position);
   const stepInputs = useRef<(HTMLInputElement | null)[]>([]);
   // The step Enter just added; focused once it is on the page, so typing carries on there.
@@ -81,22 +79,27 @@ export default function StageCard({ stage, position, stages, shared, others = []
   const steps = stage.process.filter((step) => step.trim()).length;
   const label = stage.title || "Untitled stage";
 
-  return <article className="stage-card" aria-label={`Stage ${position + 1}: ${label}`}>
-    <header className="stage-card-head">
-      {onGrip && <span className="stage-card-grip" aria-hidden="true" title="Drag to reorder"
-        onPointerDown={() => onGrip(true)} onPointerUp={() => onGrip(false)}>⠿</span>}
+  return <section className="stage-detail" aria-label={`Stage ${position + 1}: ${label}`}>
+    <header className="stage-detail-head">
       <span className="stage-card-number">{String(position + 1).padStart(2, "0")}</span>
-      <input className="stage-card-title" value={stage.title} maxLength={80} placeholder="Name this stage"
-        aria-label={`Stage ${position + 1} name`} onChange={(event) => change({ title: event.target.value })} />
-      {onRemove && <button type="button" className="icon-button stage-card-delete" aria-label={`Delete ${label}`}
-        disabled={stages.length === 1} onClick={onRemove}><span aria-hidden="true">×</span></button>}
+      <input className="stage-detail-title" value={stage.title} maxLength={80} placeholder="Name this stage"
+        aria-label={`Stage ${position + 1} name`} onChange={(event) => change({ title: event.target.value })} autoFocus={!stage.title} />
+      <span className="stage-detail-actions">
+        <button type="button" className="icon-button" aria-label={`Move ${label} earlier`} title="Move earlier" disabled={position === 0}
+          onClick={() => onMove(position - 1)}><span aria-hidden="true">←</span></button>
+        <button type="button" className="icon-button" aria-label={`Move ${label} later`} title="Move later" disabled={position === stages.length - 1}
+          onClick={() => onMove(position + 1)}><span aria-hidden="true">→</span></button>
+        <button type="button" className="text-button stage-detail-delete" disabled={stages.length === 1} onClick={onRemove}>Delete stage</button>
+        <button type="button" className="icon-button" aria-label="Close the stage" title="Close" onClick={onClose}><span aria-hidden="true">×</span></button>
+      </span>
     </header>
-    <textarea className="stage-card-summary" value={stage.summary} maxLength={1000} rows={2} placeholder="What it does, in a sentence"
+    <textarea className="stage-detail-summary" value={stage.summary} maxLength={1000} rows={2} placeholder="What it does, in a sentence"
       aria-label={`What ${label} does`} onChange={(event) => change({ summary: event.target.value })} />
     <p className="stage-card-folder">stages/{folder}/</p>
     {problems.length > 0 && <ul className="stage-card-problems" aria-label={`To fix in ${label}`}>
       {problems.map((problem) => <li key={problem}>{problem}</li>)}
     </ul>}
+    <div className="stage-detail-sections">
 
     <Section title="Reads" count={stage.inputs.length}>
       {stage.inputs.map((input) => <div key={input.id} className={`stage-row stage-row-${layerClass(input.layer)}`}>
@@ -194,14 +197,8 @@ export default function StageCard({ stage, position, stages, shared, others = []
       <FileList files={stage.references} onChange={(references) => change({ references })} folder="references/"
         addLabel="+ Reference file" empty="Rules, examples or checklists only this stage uses." compact />
     </Section>
-
-    {onMove && <footer className="stage-card-foot">
-      <button type="button" className="icon-button" aria-label={`Move ${label} earlier`} disabled={position === 0}
-        onClick={() => onMove(position - 1)}><span aria-hidden="true">←</span></button>
-      <button type="button" className="icon-button" aria-label={`Move ${label} later`} disabled={position === stages.length - 1}
-        onClick={() => onMove(position + 1)}><span aria-hidden="true">→</span></button>
-    </footer>}
-  </article>;
+    </div>
+  </section>;
 }
 
 /** A part of the card that folds away; open unless `closed`. */

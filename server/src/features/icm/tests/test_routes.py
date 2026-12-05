@@ -450,6 +450,64 @@ class InventoryTests(WorkspaceRouteCase):
             bad = {**intake, "inputs": [{"layer": "3", "what": "", "why": "", "source": "agent", "file": path, "stage": -1, "output": -1}]}
             self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages/01-intake", json=bad).status_code, 422, path)
 
+    def test_any_agents_stages_can_be_reordered_added_and_removed(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        before = detail_texts(detail)
+        cards = {item["folder"]: item["stage"] for item in detail["stages"]}
+        # A new second stage reading the intake brief; plan and spec move one later, so the spec's Layer 4
+        # input (the plan, stage 1 before) is stage 2 now. Build stays a file (no fields).
+        spec = cards["03-spec"]
+        for item in spec["inputs"]:
+            if item["layer"] == "4":
+                item["stage"] = 2
+        review = {"title": "Review clips", "summary": "", "process": ["Watch each clip"], "references": [],
+                  "inputs": [{"layer": "4", "what": "", "why": "The brief", "source": "", "file": "", "stage": 0, "output": 0}],
+                  "outputs": [{"artifact": "Clip notes", "file": "clip-notes.md", "format": "Markdown"}]}
+        plan = [{"folder": "01-intake", "stage": cards["01-intake"]}, {"folder": "", "stage": review},
+                {"folder": "02-plan", "stage": cards["02-plan"]}, {"folder": "03-spec", "stage": spec},
+                {"folder": "04-build", "stage": None}]
+        saved = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 2)
+        after = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        folders = sorted({path.split("/")[1] for path in after if path.startswith("stages/")})
+        self.assertEqual(folders, ["01-intake", "02-review-clips", "03-plan", "04-spec", "05-build"])
+        # Untouched stages keep their text; moved ones only change their number and the folders they name.
+        self.assertEqual(after["stages/01-intake/CONTEXT.md"], before["stages/01-intake/CONTEXT.md"])
+        self.assertEqual(after["stages/05-build/CONTEXT.md"],
+                         before["stages/04-build/CONTEXT.md"].replace("# Stage 04:", "# Stage 05:").replace("`03-spec/", "`04-spec/"))
+        self.assertIn("`stages/04-spec/CONTEXT.md`", after["AGENTS.md"])
+        self.assertNotIn("03-spec", after["AGENTS.md"])
+        self.assertEqual(after["resources/platforms.md"], before["resources/platforms.md"])
+        # Removing the new stage again, and moving nothing else.
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        plan = [{"folder": item["folder"], "stage": item["stage"]} for item in detail["stages"] if item["folder"] != "02-review-clips"]
+        for item in plan:
+            for row in (item["stage"] or {}).get("inputs", []):
+                if row["layer"] == "4" and row["stage"] >= 2:
+                    row["stage"] -= 1
+        removed = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
+        self.assertEqual(removed.status_code, 200, removed.text)
+        again = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        self.assertEqual(again["stages/04-build/CONTEXT.md"], before["stages/04-build/CONTEXT.md"])
+        self.assertNotIn("stages/02-review-clips/CONTEXT.md", again)
+        # Plans that can't be saved, and nothing changes.
+        bad_plans = [
+            [{"folder": "01-intake", "stage": None}, {"folder": "01-intake", "stage": None}],
+            [{"folder": "09-missing", "stage": None}],
+            [{"folder": "", "stage": None}],
+            [{"folder": "04-build", "stage": review}],
+            # The build stage first would read a later stage.
+            [{"folder": "04-build", "stage": None}, {"folder": "01-intake", "stage": None}, {"folder": "02-plan", "stage": None}, {"folder": "03-spec", "stage": None}],
+        ]
+        for bad in bad_plans:
+            response = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": bad})
+            self.assertEqual(response.status_code, 422, bad)
+        self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": []}).status_code, 422)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["version"], 3)
+
     def test_a_catalogue_agents_stages_are_configured_one_at_a_time(self):
         self.client.headers.pop("X-Mula-Project", None)
         self.client.post("/api/inventory/catalogue/sales")
