@@ -96,9 +96,15 @@ export async function editAgentFile(name: string, path: string, text: string): P
   return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/file`, { path, text });
 }
 
-/** Saves one stage's contract and references as the agent's next version; other files stay as they are. */
-export async function updateStage(name: string, folder: string, stage: AgentSpec["stages"][number]): Promise<SavedAgent> {
-  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/stages/${encodeURIComponent(folder)}`, stage);
+/** One stage in its new place: its saved folder (empty for a new one), and its fields (null keeps its files). */
+export type StagePlanItem = { folder: string; stage: AgentSpec["stages"][number] | null };
+
+/**
+ * Saves any agent's stages in a new order, with stages added, removed or changed, as its next version.
+ * The server renumbers the folders and rewrites every mention of them in the agent's files.
+ */
+export async function saveStages(name: string, stages: StagePlanItem[]): Promise<SavedAgent> {
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/stages`, { stages });
 }
 
 /** Renames any agent (folder name and display name) and changes its description; other files stay. */

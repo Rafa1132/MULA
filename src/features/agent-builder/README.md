@@ -31,10 +31,12 @@ One section per layer:
   description (`SKILL.md`), the purpose (Layer 0, `AGENTS.md` and `CLAUDE.md`) and an optional routing
   overview (Layer 1, `CONTEXT.md`). Changing the folder name renames the agent: the address changes and
   the version carries on.
-- **Stages** (Layer 2, `StageBoard`): one card per stage (`StageCard`), left to right in run order. A card is
-  edited in place: its name and summary, then folding sections for what it reads (from you, a reference
-  file, or an earlier stage's output), its steps, what it writes, and its own reference files. Drag a card
-  by its grip, or use its ← → buttons, to change the order; folder numbers follow.
+- **Stages** (Layer 2, `StageBoard`): one small card per stage, left to right in run order: its number,
+  name, a one-line summary and what it reads, does and writes, in counts. Drag a card to change the order;
+  folder numbers follow. Click a card to open its details below the row (`StageDetails`): name and
+  summary, then folding sections for what it reads (from you, a reference file, or an earlier stage's
+  output), its steps, what it writes, and its own reference files, with ← → and **Delete stage**. The
+  last card, **Add stage**, adds one and opens it.
 - **Shared files** (Layer 3, `FileList`): files every stage can read. Layer 4 (run outputs) has nothing to
   configure.
 - **Mula's check**: the validator's findings.
@@ -45,15 +47,18 @@ How a saved agent is edited depends on how its files read back (`mode` in `Agent
   `editable_spec` in `server/src/features/icm/compose.py`, and `fromSpec` here): every field, and stages can
   be reordered, added and deleted. Saved at once (`PUT /api/inventory/agents/<name>`), renaming if the folder
   name changed.
-- **Stage by stage**, for any other agent whose stage contracts read back exactly (`stages` in the detail,
-  `read_stages`), such as the Catalogue's Sales with its questionnaire: the order is fixed, each changed stage
-  is saved on its own (`PUT /api/inventory/agents/<name>/stages/<folder>`) and every other file stays as it
-  is. Outputs keep their saved file names and format text (`fromStages`). The name, folder name and
-  description are saved with `PUT /api/inventory/agents/<name>/identity`. A stage can also read the agent's
-  other files by path (`other_files` in the detail, such as the Video Editor's `resources/platforms.md`),
-  listed under "Elsewhere in this agent". A stage the cards can't show exactly (the Video Editor's build
-  stage writes a whole folder) keeps its place as a card that opens its `CONTEXT.md` (`asFile`).
-- **Files**, when no stage reads back as a card: the stages are edited as files.
+- **Stage by stage**, for any other agent with stages, such as the Catalogue's agents with their
+  questionnaires and `resources/` folders. Stages can be reordered, added, deleted and changed; one save
+  sends them all (`PUT /api/inventory/agents/<name>/stages`, `stagePlan`): each saved stage by its folder,
+  new ones without. The server renumbers kept folders, keeping their names (`03-spec` moved first is
+  `01-spec`), rewrites every mention of them in the agent's files, leaves stages that didn't change as they
+  were, and validates the result before saving it as one new version. Outputs keep their saved file names
+  and format text (`fromStages`). A stage can also read the agent's other files by path (`other_files` in
+  the detail, such as `resources/platforms.md`), listed under "Elsewhere in this agent". A stage the cards
+  can't show exactly (the Video Editor's build stage writes a whole folder) is a card that can be moved and
+  deleted, and opens its `CONTEXT.md` (`asFile`). The name, folder name and description are saved with
+  `PUT /api/inventory/agents/<name>/identity`.
+- **Files**, for an agent whose stages can't be drafted at all: the stages are edited as files.
 
 The folder name `new` is reserved, since `/agents/new` is this page.
 

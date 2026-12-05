@@ -5,12 +5,12 @@ import { MulaLogo } from "@/common/components";
 import { accountHref } from "@/features/landing/services/return-path";
 import { displayName } from "@/features/workspaces/services/workspaces";
 import {
-  BuilderError, NotFound, checkAgent, createAgent, fetchAgent, updateAgent, updateIdentity, updateStage,
+  BuilderError, NotFound, checkAgent, createAgent, fetchAgent, saveStages, updateAgent, updateIdentity,
 } from "../services/api";
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
   DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
-  slugify, toSpec, wiringProblems,
+  slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
@@ -70,8 +70,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       if (loaded.spec) editable = fromSpec(loaded.spec);
       if (editable) next = "agent";
       const cards = loaded.stages.map((item) => item.stage);
-      // Stage by stage when at least one stage reads back as a card; the rest open as files.
-      if (!editable && cards.some((stage) => stage !== null)) {
+      // Stage by stage for any other agent with stages: cards where a stage reads back, files where not.
+      if (!editable && cards.length > 0) {
         editable = fromStages(loaded.stages, loaded.shared, loaded.other_files ?? []);
         if (editable) next = "stages";
       }
@@ -240,13 +240,9 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     if (mode === "agent") return updateAgent(current, toSpec({ ...draft, name: agentName(draft) }));
     let result: SavedAgent = { name: current, version: detail?.version ?? 0, description: "" };
     if (mode === "stages" && saved) {
-      const before = toSpec(saved).stages;
-      const after = toSpec(draft).stages;
-      const folders = detail?.stages.map((item) => item.folder) ?? [];
-      for (const [index, stage] of after.entries()) {
-        if (JSON.stringify(stage) === JSON.stringify(before[index])) continue;
-        result = await updateStage(current, folders[index], stage);
-      }
+      // One save for every stage change (order, new, deleted, edited), so it's one new version.
+      const after = stagePlan(draft);
+      if (JSON.stringify(after) !== JSON.stringify(stagePlan(saved))) result = await saveStages(current, after);
     }
     if (identityChanged) {
       result = await updateIdentity(current, { ...identity, name: identity.name.trim() || slugify(identity.title) });
@@ -371,8 +367,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             </li>)}</ul>}
             {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
               problems={visibleProblems(showProblems, wiring)} onOpenFile={openFile}
-              onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })}
-              locked={mode === "stages"} folders={lockedFolders(mode, detail)} />}
+              onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })} />}
           </section>
 
           <section className="config-section" aria-labelledby="config-shared">
@@ -476,9 +471,9 @@ function folderHint(folder: string, saved: string | null) {
 }
 
 function stagesIntro(mode: Mode) {
-  if (mode === "stages") return "Each card is a stage's contract: what it reads, its steps, and what it writes. Configure them in place; the order is set by this agent's files. A stage the cards can't show exactly opens as a file.";
-  if (mode === "files") return "Some of this agent's stages are written in a way the cards can't change without losing something, so they're edited as files.";
-  return "Each card is a stage's contract: what it reads, its steps, and what it writes. Stages run left to right; drag a card by its grip to change the order.";
+  if (mode === "stages") return "Each card is a stage: drag it to change the order, click it to configure it. Moving a stage renumbers its folder and updates every file that names it. A stage the cards can't show exactly opens as a file.";
+  if (mode === "files") return "This agent's stages can't be shown as cards, so they're edited as files.";
+  return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right; drag a card to change the order, click it to configure it.";
 }
 
 /** Card problems show once the agent has been saved, or after a first try at saving a new one. */
@@ -487,8 +482,3 @@ function visibleProblems<T>(show: boolean, problems: T[]): T[] {
   return [];
 }
 
-/** The real stage folders when the order is fixed (titles don't rename them); else none. */
-function lockedFolders(mode: Mode, detail: AgentDetail | null) {
-  if (mode !== "stages") return undefined;
-  return detail?.stages.map((item) => item.folder);
-}

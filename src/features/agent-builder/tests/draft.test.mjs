@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentName, basicsProblems, emptyDraft, fromSpec, fromStages, emptyInput, emptyStage, moveStage, outputFile, referenceFile, removeStage,
-  restoreDraft, slugify, stageFolder, toSpec, wiringProblems,
+  restoreDraft, slugify, stageFolder, stagePlan, toSpec, wiringProblems,
 } from "../services/draft.ts";
 
 /** Two stages: Collect writes notes.md, Write reads it (Layer 4) and a shared voice file (Layer 3). */
@@ -178,4 +178,28 @@ test("a stage the cards can't show keeps its place, and the agent's own files ca
   // Choosing another of the agent's files reads it by its path.
   draft.stages[0].inputs[0].file = draft.others[1].id;
   assert.equal(toSpec(draft).stages[0].inputs[0].file, "resources/transitions.md");
+});
+
+test("a saved agent's stages save as a plan: kept folders move, new stages have none", () => {
+  const saved = [
+    { folder: "01-intake", stage: { title: "Intake", summary: "", process: ["Ask"], references: [], inputs: [],
+      outputs: [{ artifact: "Brief", file: "brief.md", format: "Markdown" }] } },
+    { folder: "02-build", stage: null },
+  ];
+  const draft = fromStages(saved, []);
+  assert.ok(draft);
+  // Moving the build stage first: it keeps its name in its new place, and stays a file (no fields).
+  draft.stages = moveStage(draft.stages, 1, 0);
+  assert.equal(stageFolder(draft.stages[0], 0), "01-build");
+  assert.equal(stageFolder(draft.stages[1], 1), "02-intake");
+  const added = emptyStage("Review clips");
+  added.process = ["Watch"];
+  added.outputs[0].artifact = "Notes";
+  draft.stages.push(added);
+  assert.equal(stageFolder(added, 2), "03-review-clips");
+  const plan = stagePlan(draft);
+  assert.deepEqual(plan.map((item) => item.folder), ["02-build", "01-intake", ""]);
+  assert.equal(plan[0].stage, null);
+  assert.equal(plan[1].stage.title, "Intake");
+  assert.equal(plan[2].stage.outputs[0].file, "notes.md");
 });

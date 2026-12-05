@@ -312,6 +312,45 @@ def update_stage(account_id: str, name: str, folder: str, stage: compose.Stage) 
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def restructure_stages(account_id: str, name: str, plan: list[compose.StagePlan]) -> dict:
+    """Saves any agent's stages in a new order, with stages added, removed or changed, as its next version.
+    Kept folders are renumbered (keeping their names) and every mention of them rewritten; see
+    compose.restructure."""
+    current = stored(account_id, name)
+    texts = text_files(read_files(current))
+    try:
+        written, moves = compose.restructure(texts, plan)
+    except compose.ComposeError as error:
+        raise HTTPException(422, {"message": str(error), "issues": []}) from error
+    scratch = Path(tempfile.mkdtemp(prefix=".stages-", dir=library_root(account_id)))
+    try:
+        try:
+            copy = copy_folder(current, scratch, Path(name))
+        except CopyError as error:
+            raise HTTPException(error.status, error.message) from error
+        stages = copy / "stages"
+        # Every kept stage moves aside first, so 01-a becoming 02-a can't land on a folder still in use.
+        for folder in compose.stage_folders_in(texts):
+            if folder in moves:
+                (stages / folder).rename(stages / f".move-{folder}")
+            else:
+                shutil.rmtree(stages / folder)
+        for old, new in moves.items():
+            (stages / f".move-{old}").rename(stages / new)
+        changed = {moves[item.folder] for item in plan if item.folder and item.stage is not None}
+        for folder in changed:
+            shutil.rmtree(stages / folder / "references", ignore_errors=True)
+        for relative, text in written.items():
+            # Paths come from the agent's own files or from validated stage and file names.
+            path = copy / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        require_valid(copy, name, "These stage changes have problems to fix before they can be saved.")
+        return put(account_id, copy, name, skill_info(copy)["description"])
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def update_agent(account_id: str, name: str, spec: compose.AgentSpec) -> dict:
     """Saves the configuration page's changes as the agent's next version; a different `spec.name` renames
     it. Only for an agent the stage editor can read back whole (see `editable`), so nothing is dropped."""
