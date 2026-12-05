@@ -455,3 +455,14 @@ export function fromStages(saved: { folder: string; stage: SavedStage | null }[]
   if (!stages) return null;
   return { title: "", name: "", description: "", purpose: "", overview: "", shared, stages, others };
 }
+
+/**
+ * Whether to show the routing overview box. CONTEXT.md's task table already lists the stages in folder
+ * order, so new agents don't need one; the box stays only for an agent that already has an overview
+ * (saved, or in a restored draft), so that text can still be edited or cleared and the agent's files
+ * still round-trip exactly.
+ */
+export function showsOverview(saved: AgentDraft | null, draft: AgentDraft) {
+  if (saved && saved.overview.trim()) return true;
+  return draft.overview.trim() !== "";
+}
