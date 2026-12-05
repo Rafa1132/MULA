@@ -27,6 +27,25 @@
 
 /* The explorer: dense rows, chevrons and indent guides, like a code editor's file tree. */
 .agent-explorer { flex: none; width: 260px; overflow: auto; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+/* A slim scrollbar, the way a code editor's side bar has: 6px, no track, darker only while hovered.
+   Chrome and Safari read the ::-webkit-scrollbar rules (Chrome ignores them once scrollbar-width is set,
+   so the standard properties are only given where those rules don't exist, i.e. Firefox). */
+.agent-explorer::-webkit-scrollbar { width: 6px; height: 6px; }
+.agent-explorer::-webkit-scrollbar-track { background: transparent; }
+.agent-explorer::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.agent-explorer::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.agent-explorer::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  .agent-explorer { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+}
+/* The explorer's right edge: a wide, invisible grab area over the 1px line, which turns grey while hovered or
+   dragged. The page width is set by ExplorerResizer. */
+.explorer-resizer { position: relative; z-index: 3; flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; touch-action: none; }
+.explorer-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 3px; background: transparent; transition: background .12s var(--ease); }
+.explorer-resizer:hover::after, .explorer-resizer:focus-visible::after, .explorer-resizing .explorer-resizer::after { background: var(--muted); }
+.explorer-resizer:focus-visible { outline: none; }
+/* While dragging, the whole page shows the resize cursor and text isn't selected by accident. */
+.explorer-resizing { cursor: col-resize; user-select: none; }
 .explorer { padding-bottom: 16px; font-size: 13px; }
 .explorer-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 16px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .explorer-head-actions { display: flex; gap: 2px; }
@@ -196,7 +215,9 @@ textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-siz
 /* On a phone the explorer slides over the editor instead of beside it. */
 @media (max-width: 760px) {
   .agent-body { position: relative; }
-  .agent-explorer { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; width: min(280px, 85vw); box-shadow: var(--shadow-hover); }
+  .agent-explorer { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; width: min(280px, 85vw) !important; box-shadow: var(--shadow-hover); }
+  /* On a phone the explorer slides over the editor, so there's no edge to drag. */
+  .explorer-resizer { display: none; }
   .agent-crumbs a, .agent-crumbs > span[aria-hidden], .agent-status { display: none; }
   .stage-tile { width: min(220px, 70vw); }
   .stage-detail-sections { grid-template-columns: 1fr; }

@@ -13,8 +13,10 @@ import {
   slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
+import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
 import Explorer from "./Explorer";
+import ExplorerResizer from "./ExplorerResizer";
 import FileList from "./FileList";
 import FileView from "./FileView";
 import StageBoard from "./StageBoard";
@@ -51,6 +53,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const [tabs, setTabs] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState(CONFIGURATION);
   const [explorerOpen, setExplorerOpen] = useState(true);
+  const [explorerWidth, setExplorerWidth] = useState<number>(EXPLORER_WIDTH.initial);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -93,6 +96,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
 
   useEffect(() => {
     if (window.localStorage.getItem(EXPLORER_KEY) === "hidden") setExplorerOpen(false);
+    setExplorerWidth(restoreExplorerWidth(window.localStorage.getItem(EXPLORER_WIDTH_KEY), window.innerWidth));
     if (name) {
       void refresh(name);
       return;
@@ -297,9 +301,11 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       {mode === "new" && <button type="button" className="text-button" onClick={discard} disabled={busy}>Discard draft</button>}
       <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>{saveLabel}</button>
     </>}>
-    {explorerOpen && <aside className="agent-explorer">
+    {explorerOpen && <aside className="agent-explorer" style={{ width: explorerWidth }}>
       <Explorer name={folderName} files={files} active={activeTab} onOpen={openFile} onHide={() => setExplorer(() => false)} />
     </aside>}
+    {explorerOpen && <ExplorerResizer width={explorerWidth} onWidth={setExplorerWidth}
+      onDone={(width) => window.localStorage.setItem(EXPLORER_WIDTH_KEY, String(width))} />}
     <main className="agent-editor">
       <div className="agent-tabs" role="tablist" aria-label="Open">
         <Tab label="Configuration" active={activeTab === CONFIGURATION} onSelect={() => setActiveTab(CONFIGURATION)} />

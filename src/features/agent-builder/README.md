@@ -15,7 +15,10 @@ Laid out like a code editor:
 - **Top bar**: the explorer toggle, the breadcrumb, the version and Ready or Needs fixing, and the save
   buttons.
 - **Explorer** (`Explorer`), on the left: the agent's folder as a tree. Folders fold open and closed, and the
-  top-level entries are labelled with their ICM layer. Hide it with « or the panel button, or ⌘B / Ctrl+B. The
+  top-level entries are labelled with their ICM layer. In each folder, files are listed before subfolders.
+  Drag its right edge (`ExplorerResizer`) to change its width, or focus the edge and use ← →; a double click
+  resets it. The width is remembered (`mula.agent-explorer-width`) and kept between 180px and 560px, always
+  leaving the editor at least 320px (`services/layout.ts`). Hide it with « or the panel button, or ⌘B / Ctrl+B. The
   choice is remembered (`mula.agent-explorer` in `localStorage`). Files not saved yet are in italics: a new
   agent's files are previewed from `POST /api/inventory/agents/check`, which returns the files Mula would
   write as well as the validator's findings.
