@@ -59,8 +59,8 @@ export type AgentDraft = {
   title: string;
   // Empty until the owner edits it: the name then follows the title.
   name: string;
+  // Also the opening line of AGENTS.md and SKILL.md: the agent is described once.
   description: string;
-  purpose: string;
   overview: string;
   shared: FileDraft[];
   stages: StageDraft[];
@@ -104,7 +104,7 @@ export function emptyStage(title = ""): StageDraft {
 }
 
 export function emptyDraft(): AgentDraft {
-  return { title: "", name: "", description: "", purpose: "", overview: "", shared: [], stages: [emptyStage()] };
+  return { title: "", name: "", description: "", overview: "", shared: [], stages: [emptyStage()] };
 }
 
 /** The stages with the one at `from` moved to position `to` (both counted from 0). */
@@ -217,10 +217,9 @@ export function identityProblems(identity: Identity): string[] {
   return problems;
 }
 
-/** Problems with the agent as a whole (identity, layers 0 and 3), in words for the owner. */
+/** Problems with the agent as a whole (identity, stages, shared files), in words for the owner. */
 export function basicsProblems(draft: AgentDraft): string[] {
   const problems = identityProblems(draft);
-  if (!draft.purpose.trim()) problems.push("Write the agent's purpose (Layer 0).");
   if (draft.stages.length === 0) problems.push("Add at least one stage.");
   if (hasDuplicates(draft.shared.map(referenceFile))) problems.push("Two shared files have the same name. Rename one.");
   return problems;
@@ -278,7 +277,8 @@ export function toSpec(draft: AgentDraft) {
   });
   return {
     name: agentName(draft), title: draft.title.trim(), description: draft.description.trim(),
-    purpose: draft.purpose.trim(), overview: draft.overview, shared, stages,
+    // No purpose: the server opens AGENTS.md and SKILL.md with the description (compose.intro).
+    overview: draft.overview, shared, stages,
   };
 }
 
@@ -316,7 +316,7 @@ export function restoreDraft(raw: string | null): AgentDraft | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const draft = value as Record<string, unknown>;
-  const fields = ["title", "name", "description", "purpose", "overview"].every((key) => text(draft[key]));
+  const fields = ["title", "name", "description", "overview"].every((key) => text(draft[key]));
   if (!fields || !list(draft.shared, isFile) || !list(draft.stages, isStage)) return null;
   return draft as AgentDraft;
 }
@@ -325,7 +325,7 @@ export function restoreDraft(raw: string | null): AgentDraft | null {
 
 /** A saved agent's fields as the server sends them (compose.AgentSpec, every field filled in). */
 export type SavedSpec = {
-  name: string; title: string; description: string; purpose: string; overview: string;
+  name: string; title: string; description: string; overview: string;
   shared: { file: string; text: string }[];
   stages: {
     title: string; summary: string;
@@ -438,22 +438,21 @@ export function fromSpec(spec: SavedSpec): AgentDraft | null {
   if (shared.map(referenceFile).join("/") !== spec.shared.map((file) => file.file).join("/")) return null;
   const stages = draftStages(spec.stages, shared, spec.shared, false);
   if (!stages) return null;
-  return { title: spec.title, name: spec.name, description: spec.description, purpose: spec.purpose, overview: spec.overview, shared, stages };
+  return { title: spec.title, name: spec.name, description: spec.description, overview: spec.overview, shared, stages };
 }
 
 /**
  * Any agent's stages, to configure one at a time: outputs keep their saved names. A stage the server
- * couldn't read as a card (`stage` null) becomes a card that opens its file. `sharedNames` (shared/<name>)
- * and `otherPaths` (the agent's other files) are offered as Layer 3 inputs. Null if a reference name
+ * couldn't read as a card (`stage` null) becomes a card that opens its file. `savedShared` (shared/<file>,
+ * edited in the Shared files list) and `otherPaths` (the agent's other files) are offered as Layer 3 inputs. Null if a reference name
  * wouldn't survive. Only the stages and the files are filled in; the rest of the draft is unused.
  */
-export function fromStages(saved: { folder: string; stage: SavedStage | null }[], sharedNames: string[], otherPaths: string[] = []): AgentDraft | null {
-  const savedShared = sharedNames.map((file) => ({ file, text: "" }));
+export function fromStages(saved: { folder: string; stage: SavedStage | null }[], savedShared: { file: string; text: string }[], otherPaths: string[] = []): AgentDraft | null {
   const shared = savedShared.map(fileDraft);
   const others = otherPaths.map(otherDraft);
   const stages = draftStages(saved.map((item) => item.stage), shared, savedShared, true, others, saved.map((item) => item.folder));
   if (!stages) return null;
-  return { title: "", name: "", description: "", purpose: "", overview: "", shared, stages, others };
+  return { title: "", name: "", description: "", overview: "", shared, stages, others };
 }
 
 /**

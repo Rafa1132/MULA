@@ -75,7 +75,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       const cards = loaded.stages.map((item) => item.stage);
       // Stage by stage for any other agent with stages: cards where a stage reads back, files where not.
       if (!editable && cards.length > 0) {
-        editable = fromStages(loaded.stages, loaded.shared, loaded.other_files ?? []);
+        editable = fromStages(loaded.stages, sharedTexts(loaded), loaded.other_files ?? []);
         if (editable) next = "stages";
       }
       setMode(next);
@@ -244,9 +244,13 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     if (mode === "agent") return updateAgent(current, toSpec({ ...draft, name: agentName(draft) }));
     let result: SavedAgent = { name: current, version: detail?.version ?? 0, description: "" };
     if (mode === "stages" && saved) {
-      // One save for every stage change (order, new, deleted, edited), so it's one new version.
+      // One save for every stage and shared file change (order, new, deleted, edited), so it's one new version.
       const after = stagePlan(draft);
-      if (JSON.stringify(after) !== JSON.stringify(stagePlan(saved))) result = await saveStages(current, after);
+      const shared = toSpec(draft).shared;
+      const sharedChanged = JSON.stringify(shared) !== JSON.stringify(toSpec(saved).shared);
+      const stagesMoved = JSON.stringify(after) !== JSON.stringify(stagePlan(saved));
+      if (sharedChanged) result = await saveStages(current, after, shared);
+      else if (stagesMoved) result = await saveStages(current, after);
     }
     if (identityChanged) {
       result = await updateIdentity(current, { ...identity, name: identity.name.trim() || slugify(identity.title) });
@@ -348,21 +352,13 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <textarea className="builder-textarea" value={fields.description} maxLength={1024} rows={2}
                 placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
             </label>
-            {(mode === "new" || mode === "agent") && <div className="config-grid">
+            {(mode === "new" || mode === "agent") && showsOverview(saved, draft) && <div className="config-grid">
               <label className="builder-field">
-                <span>Purpose <span className="config-layer">Layer 0</span></span>
-                <textarea className="builder-textarea" value={draft.purpose} maxLength={1000} rows={3}
-                  placeholder="What the agent is for, in a few sentences." onChange={(event) => setDraft({ ...draft, purpose: event.target.value })} />
-              </label>
-              {showsOverview(saved, draft) && <label className="builder-field">
                 <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
                 <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
                   placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
-              </label>}
+              </label>
             </div>}
-            {(mode === "stages" || mode === "files") && <p className="builder-muted">
-              This agent&apos;s purpose and routing are written in its own words: open AGENTS.md (Layer 0) and CONTEXT.md (Layer 1) in the explorer to change them.
-            </p>}
           </section>
 
           <section className="config-section" aria-labelledby="config-stages">
@@ -378,9 +374,9 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
 
           <section className="config-section" aria-labelledby="config-shared">
             <h2 id="config-shared" className="config-heading">Shared files <span className="config-layer">Layer 3</span></h2>
-            {(mode === "new" || mode === "agent") && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
+            {mode !== "files" && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
               folder="shared/" addLabel="+ Shared file" empty="Facts every stage can read: your voice, prices, rules. A stage reads one by adding it under Reads." />}
-            {(mode === "stages" || mode === "files") && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
+            {mode === "files" && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
             <p className="builder-muted config-intro">
               Layer 4 is written while the agent runs: each stage&apos;s outputs, in a folder per run, which later stages read.
             </p>
@@ -477,13 +473,22 @@ function folderHint(folder: string, saved: string | null) {
 }
 
 function stagesIntro(mode: Mode) {
-  if (mode === "stages") return "Each card is a stage: drag it to change the order, click it to configure it. Moving a stage renumbers its folder and updates every file that names it. A stage the cards can't show exactly opens as a file.";
   if (mode === "files") return "This agent's stages can't be shown as cards, so they're edited as files.";
-  return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right; drag a card to change the order, click it to configure it.";
+  return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right, in the order of their folder numbers; drag a card to change the order, click it to configure it.";
 }
 
 /** Card problems show once the agent has been saved, or after a first try at saving a new one. */
 function visibleProblems<T>(show: boolean, problems: T[]): T[] {
   if (show) return problems;
   return [];
+}
+
+/** The agent's shared files the cards offer (`detail.shared`), with their text, for the Shared files list. */
+function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
+  return detail.shared.map((file) => {
+    const found = detail.files.find((item) => item.path === `shared/${file}`);
+    let text = "";
+    if (found && found.text !== null) text = found.text.replace(/\n+$/, "");
+    return { file, text };
+  });
 }

@@ -10,7 +10,6 @@ function sample() {
   const draft = emptyDraft();
   draft.title = "Weekly Digest";
   draft.description = "Turns notes into a digest.";
-  draft.purpose = "Writes the weekly digest.";
   draft.shared = [{ id: "voice", name: "Brand voice", text: "Plain words." }];
   const collect = emptyStage("Collect");
   collect.process = ["Ask for the notes"];
@@ -145,13 +144,15 @@ test("any agent's stages are drafted keeping their output names and format text"
       inputs: [{ layer: "4", what: "", why: "The orders", source: "", file: "", stage: 0, output: 0 }],
       outputs: [{ artifact: "Sales findings", file: "findings.md", format: "Short sections" }] },
   ];
-  const draft = fromStages(saved.map((stage, index) => ({ folder: `0${index + 1}-stage`, stage })), ["shop.md"]);
+  const draft = fromStages(saved.map((stage, index) => ({ folder: `0${index + 1}-stage`, stage })), [{ file: "shop.md", text: "# Shop" }]);
   assert.ok(draft);
   const stages = toSpec(draft).stages;
   assert.deepEqual(stages[0].outputs, saved[0].outputs);
   assert.deepEqual(stages[1].outputs, saved[1].outputs);
   assert.deepEqual(stages[0].inputs[0], { layer: "3", what: "", why: "Currency", source: "shared", file: "shop.md" });
   assert.deepEqual(stages[1].inputs[0], { layer: "4", what: "", why: "The orders", stage: 0, output: 0 });
+  // The shared files keep their text, so the Shared files list edits them as for a new agent.
+  assert.deepEqual(toSpec(draft).shared, [{ file: "shop.md", text: "# Shop" }]);
   // Changing the format renames only the extension, and the description gives way to the format's name.
   draft.stages[0].outputs[0].kind = "csv";
   assert.deepEqual(toSpec(draft).stages[0].outputs[0], { artifact: "Orders", file: "orders.csv", format: "CSV table" });
@@ -212,4 +213,16 @@ test("the routing overview box shows only for an agent that already has an overv
   assert.equal(showsOverview(withOverview, empty), true, "clearing it keeps the box until saved");
   assert.equal(showsOverview(null, withOverview), true, "a restored draft that had one");
   assert.equal(showsOverview({ ...emptyDraft(), overview: "  " }, empty), false);
+});
+
+test("the description is the agent's only description: no separate purpose", () => {
+  const draft = emptyDraft();
+  assert.equal("purpose" in draft, false);
+  draft.title = "Weekly Digest";
+  draft.description = "Turns notes into a digest.";
+  assert.equal("purpose" in toSpec(draft), false, "the server opens AGENTS.md with the description");
+  assert.equal(basicsProblems(draft).some((problem) => problem.includes("purpose")), false);
+  // A draft kept in this browser before the change still comes back.
+  const older = { ...draft, purpose: "Writes the weekly digest." };
+  assert.ok(restoreDraft(JSON.stringify(older)));
 });

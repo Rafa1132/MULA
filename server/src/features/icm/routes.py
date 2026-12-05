@@ -3,7 +3,7 @@ ICM template in a chosen folder (/api/icm). Every route is project-scoped throug
 except `GET /api/inventory/mine` (the account's own inventory, for the Workspace page) and
 `POST /api/inventory/catalogue/{name}` (adding a Catalogue agent to that inventory) and
 `/api/inventory/agents` (the agent builder's save and `/check`, and each saved agent's dashboard:
-`GET`/`PUT /agents/{name}`, `PUT /agents/{name}/identity`, `PUT /agents/{name}/stages`, `PUT /agents/{name}/stages/{folder}` and `PUT /agents/{name}/file`); every project write is owner only.
+`GET`/`PUT /agents/{name}`, `PUT /agents/{name}/identity`, `PUT /agents/{name}/stages` (stages and shared files), `PUT /agents/{name}/stages/{folder}` and `PUT /agents/{name}/file`); every project write is owner only.
 
 Note: elsewhere in Mula's code "workspace" can also mean a project (`features/workspaces`,
 `.runtime/workspaces/<project>`). Here it always means an ICM workspace inside a project."""
@@ -182,13 +182,15 @@ def update_agent_identity(name: str, identity: Identity, account: dict = Depends
 class StageOrder(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     stages: list[compose.StagePlan] = Field(min_length=1, max_length=20)
+    # The agent's shared files as the configuration page lists them; left out, they stay as they are.
+    shared: list[compose.ReferenceFile] | None = Field(default=None, max_length=20)
 
 
 @inventory_router.put("/agents/{name}/stages")
 def restructure_agent_stages(name: str, order: StageOrder, account: dict = Depends(current_account)):
-    """Saves any agent's stages in a new order, with stages added, removed or changed, as its next version.
-    Folders are renumbered and every mention of them in the agent's files rewritten."""
-    return library.restructure_stages(account["id"], name, order.stages)
+    """Saves any agent's stages in a new order, with stages added, removed or changed, and its shared files
+    when they are sent, as its next version. Folders are renumbered and every mention of them rewritten."""
+    return library.restructure_stages(account["id"], name, order.stages, order.shared)
 
 
 @inventory_router.put("/agents/{name}/stages/{folder}")

@@ -28,21 +28,24 @@ Laid out like a code editor:
 
 ## Configuration
 
-One section per layer:
+One section per layer, the same for a new agent (an empty canvas) and a saved one:
 
-- **Agent**: the agent's name (its title), the folder name (made from the name unless edited), the
-  description (`SKILL.md`) and the purpose (Layer 0, `AGENTS.md` and `CLAUDE.md`). Layer 1 (`CONTEXT.md`)
-  is written from the stages: its task table lists them in folder order. An agent that already has a
-  routing overview sentence in `CONTEXT.md` keeps a box to edit it; new agents don't get one. Changing the folder name renames the agent: the address changes and
-  the version carries on.
+- **Agent**: the agent's name (its title), the folder name (made from the name unless edited) and the
+  description, what it does and when to use it. The description is written once: it is `SKILL.md`'s
+  `description`, and for an agent this page writes it also opens `AGENTS.md` (Layer 0) and `SKILL.md`'s
+  body (`compose.intro`; an older agent with a separate purpose has it replaced by the description on its
+  next save here). Layer 1 (`CONTEXT.md`) is written from the stages: its task table lists them in folder
+  order. An agent that already has a routing overview sentence in `CONTEXT.md` keeps a box to edit it; new
+  agents don't get one. Changing the folder name renames the agent: the address changes and the version
+  carries on.
 - **Stages** (Layer 2, `StageBoard`): one small card per stage, left to right in run order: its number,
   name, a one-line summary and what it reads, does and writes, in counts. Drag a card to change the order;
   folder numbers follow. Click a card to open its details below the row (`StageDetails`): name and
   summary, then folding sections for what it reads (from you, a reference file, or an earlier stage's
   output), its steps, what it writes, and its own reference files, with ← → and **Delete stage**. The
   last card, **Add stage**, adds one and opens it.
-- **Shared files** (Layer 3, `FileList`): files every stage can read. Layer 4 (run outputs) has nothing to
-  configure.
+- **Shared files** (Layer 3, `FileList`): files every stage can read, added, renamed, edited and deleted
+  here for any agent with stage cards. Layer 4 (run outputs) has nothing to configure.
 - **Mula's check**: the validator's findings.
 
 How a saved agent is edited depends on how its files read back (`mode` in `AgentConfigPage`):
@@ -54,7 +57,8 @@ How a saved agent is edited depends on how its files read back (`mode` in `Agent
 - **Stage by stage**, for any other agent with stages, such as the Catalogue's agents with their
   questionnaires and `resources/` folders. Stages can be reordered, added, deleted and changed; one save
   sends them all (`PUT /api/inventory/agents/<name>/stages`, `stagePlan`): each saved stage by its folder,
-  new ones without. The server renumbers kept folders, keeping their names (`03-spec` moved first is
+  new ones without, and the shared files as a set when they changed (`with_shared` in `compose.py`; other
+  files under `shared/` stay). The server renumbers kept folders, keeping their names (`03-spec` moved first is
   `01-spec`), rewrites every mention of them in the agent's files, leaves stages that didn't change as they
   were, and validates the result before saving it as one new version. Outputs keep their saved file names
   and format text (`fromStages`). A stage can also read the agent's other files by path (`other_files` in

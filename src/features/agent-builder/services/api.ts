@@ -101,10 +101,13 @@ export type StagePlanItem = { folder: string; stage: AgentSpec["stages"][number]
 
 /**
  * Saves any agent's stages in a new order, with stages added, removed or changed, as its next version.
- * The server renumbers the folders and rewrites every mention of them in the agent's files.
+ * The server renumbers the folders and rewrites every mention of them in the agent's files. `shared`, when
+ * given, replaces the agent's shared files as a set; left out, they stay as they are.
  */
-export async function saveStages(name: string, stages: StagePlanItem[]): Promise<SavedAgent> {
-  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/stages`, { stages });
+export async function saveStages(name: string, stages: StagePlanItem[], shared?: AgentSpec["shared"]): Promise<SavedAgent> {
+  let body: { stages: StagePlanItem[]; shared?: AgentSpec["shared"] } = { stages };
+  if (shared) body = { stages, shared };
+  return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/stages`, body);
 }
 
 /** Renames any agent (folder name and display name) and changes its description; other files stay. */
