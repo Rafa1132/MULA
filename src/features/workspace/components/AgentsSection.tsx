@@ -2,10 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/common/components";
+import { CATALOGUE_ENTRIES, CatalogueImage } from "@/features/catalogue";
+// The cards reuse the Catalogue's card styles (all prefixed catalogue-), so an agent looks the same in both places.
+import "@/features/catalogue/catalogue.css";
 import { addedAgentFrom } from "@/features/landing/services/catalogue-add";
 import { agentHref } from "@/features/agent-builder/services/links";
 import { displayName } from "@/features/workspaces/services/workspaces";
 import { SavedAgent, fetchAgents } from "../services/projects";
+import { artworkFor } from "../services/agent-art";
 import AddAgentDialog from "./AddAgentDialog";
 
 /**
@@ -74,19 +78,40 @@ export default function AgentsSection() {
       <button type="button" className="account-toggle" onClick={() => void load()}>Try again</button>
     </div>}
     {!loading && !error && agents.length === 0 && <p className="workspace-empty">No agents yet. Choose Add an agent to create one or pull one from the Catalogue.</p>}
-    {!loading && !error && agents.length > 0 && <ul className="project-grid" aria-label="Saved agents">
-      {agents.map((agent) => <li key={agent.name} className={cardClass(agent.name === justAdded)}>
-        <span className="project-card-icon" aria-hidden="true"><Icon name="agent" /></span>
-        <h3><a href={agentHref(agent.name)}>{displayName(agent.name)}</a></h3>
-        {agent.description && <p className="project-card-description">{agent.description}</p>}
-        <p className="project-card-meta">V{agent.version}{agent.status === "draft" && " · Draft"} · Saved {new Date(agent.updated_at).toLocaleDateString()}</p>
-      </li>)}
+    {!loading && !error && agents.length > 0 && <ul className="catalogue-grid catalogue-grid-agent" aria-label="Saved agents">
+      {agents.map((agent) => <AgentCard key={agent.name} agent={agent} isNew={agent.name === justAdded} />)}
     </ul>}
   </section>;
 }
 
-/** A saved agent's card, which opens its dashboard; the one just added is outlined. */
-function cardClass(isNew: boolean) {
-  if (isNew) return "project-card agent-card project-card-new";
-  return "project-card agent-card";
+/**
+ * A saved agent's card, in the Catalogue card's design: the picture first, then the name, the version and
+ * the description cut to two lines. The name's link covers the whole card and opens the agent; Open does
+ * the same for those who look for a button. The one just added is outlined.
+ */
+function AgentCard({ agent, isNew }: { agent: SavedAgent; isNew: boolean }) {
+  const name = displayName(agent.name);
+  const headingId = `agent-card-${agent.name}`;
+  const art = artworkFor(agent.name, CATALOGUE_ENTRIES);
+  let cardClass = "catalogue-card catalogue-card-agent agent-card";
+  if (isNew) cardClass += " agent-card-new";
+  return <li className={cardClass}>
+    <article aria-labelledby={headingId}>
+      <div className="catalogue-media">
+        <CatalogueImage src={art.src} alt={art.alt} name={name} type="agent" />
+        {agent.status === "draft" && <span className="catalogue-status" data-status="draft">Draft</span>}
+      </div>
+      <div className="catalogue-caption">
+        <div className="catalogue-text">
+          <div className="catalogue-title">
+            <h3 id={headingId}><a className="catalogue-card-link" href={agentHref(agent.name)}>{name}</a></h3>
+            <span className="catalogue-type catalogue-type-agent"><Icon name="agent" />Agent</span>
+          </div>
+          <p className="catalogue-publisher">V{agent.version} · Saved {new Date(agent.updated_at).toLocaleDateString()}</p>
+          {agent.description && <p className="catalogue-description" title={agent.description}>{agent.description}</p>}
+        </div>
+        <a className="catalogue-action" href={agentHref(agent.name)} aria-label={`Open ${name}`}>Open</a>
+      </div>
+    </article>
+  </li>;
 }
