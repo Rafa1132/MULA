@@ -12,8 +12,8 @@
     "test": "node --experimental-strip-types --test src/common/tests/*.test.mjs src/features/*/tests/*.test.mjs src/features/*/*/tests/*.test.mjs"
   },
   "dependencies": {
-    "d3-force": "3.0.0",
-    "next": "16.4.2",
+    "d3-force": "3.0.1",
+    "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0"
