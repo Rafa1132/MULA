@@ -168,6 +168,13 @@ def agent_dashboard(name: str, account: dict = Depends(current_account)):
     return library.agent_detail(account["id"], name)
 
 
+@inventory_router.get("/agents/{name}/download")
+def download_agent(name: str, account: dict = Depends(current_account)):
+    """A saved agent's folder as a .zip, for the agent's page, which has no project. The same zip as the
+    project-scoped inventory download: what upload takes back, without tools installed on someone's computer."""
+    return zip_response(library.download(account["id"], name), name)
+
+
 @inventory_router.put("/agents/{name}")
 def update_agent(name: str, spec: compose.AgentSpec, account: dict = Depends(current_account)):
     """Saves the dashboard's stage changes as the agent's next version."""

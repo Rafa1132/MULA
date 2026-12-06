@@ -7,6 +7,8 @@ import type { FileDraft, Problem, StageDraft } from "../services/draft";
 import StageDetails from "./StageDetails";
 
 type Props = {
+  // The stage to open below the row when the board appears (the page header opens a stage this way).
+  initialSelected?: string;
   stages: StageDraft[];
   shared: FileDraft[];
   // A saved agent's other files a stage can read, by path.
@@ -22,9 +24,9 @@ type Props = {
  * order: the order of the cards is the order the agent runs them, and their folder numbers follow. Click a
  * card to open its details below the row; the last card adds a stage.
  */
-export default function StageBoard({ stages, shared, others = [], problems, onStages, onOpenFile }: Props) {
+export default function StageBoard({ stages, shared, others = [], problems, onStages, onOpenFile, initialSelected = "" }: Props) {
   // The stage whose details are open below the row ("" for none).
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialSelected);
   const [dragging, setDragging] = useState(-1);
   // Where the dragged card would land: before the card at this position (stages.length is the end).
   const [dropAt, setDropAt] = useState(-1);

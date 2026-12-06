@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MulaLogo } from "@/common/components";
 import { accountHref } from "@/features/landing/services/return-path";
 import { displayName } from "@/features/workspaces/services/workspaces";
 import {
-  BuilderError, NotFound, checkAgent, createAgent, fetchAgent, saveStages, updateAgent, updateIdentity,
+  BuilderError, NotFound, checkAgent, createAgent, downloadHref, fetchAgent, saveStages, updateAgent, updateIdentity,
 } from "../services/api";
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
@@ -17,6 +16,9 @@ import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../ser
 import { SECTORS, sectorFromHash } from "../services/sectors";
 import type { Sector } from "../services/sectors";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
+import { agentState, savedLine, stageChips, titleFromFolder } from "../services/overview";
+import type { StageChip } from "../services/overview";
+import AgentHeader from "./AgentHeader";
 import Explorer from "./Explorer";
 import ConfigNav, { panelId, tabId } from "./ConfigNav";
 import ExplorerResizer from "./ExplorerResizer";
@@ -65,6 +67,9 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const [saveError, setSaveError] = useState("");
   const [saveFindings, setSaveFindings] = useState<Finding[]>([]);
   const [notice, setNotice] = useState("");
+  // A stage the header opened: the Stages tab shows its board with that stage's details open. The key
+  // remounts the board, so opening another stage from the header works the same way each time.
+  const [openStage, setOpenStage] = useState({ id: "", key: 0 });
   const checkRun = useRef(0);
 
   async function refresh(agent: string) {
@@ -205,6 +210,19 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     window.history.replaceState(null, "", `#${next}`);
   }
 
+  /** From the header's stage row: the Stages tab, with that stage open (-1 for none). */
+  function openStages(index: number) {
+    showSector("stages");
+    if (index < 0) return;
+    if (mode === "files") {
+      const folder = detail?.stages[index]?.folder;
+      if (folder) openFile(`stages/${folder}/CONTEXT.md`);
+      return;
+    }
+    const stage = draft.stages[index];
+    if (stage) setOpenStage((current) => ({ id: stage.id, key: current.key + 1 }));
+  }
+
   function openFile(path: string) {
     setTabs((current) => {
       if (current.includes(path)) return current;
@@ -311,7 +329,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   if (mode === "new") {
     // A new agent is made on its own centered page, one step per screen; the agent's page opens once it's
     // saved, with the full structure for editing.
-    return <Frame crumb="New agent" status="Not saved yet">
+    return <Frame status="Not saved yet">
       <NewAgentWizard draft={draft} onDraft={setDraft}
         onCreated={(created) => {
           window.localStorage.removeItem(DRAFT_KEY);
@@ -329,10 +347,19 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const issues = issuesShown(mode, detail, preview, stagesChanged);
   let lockedReason = "";
   if (dirty) lockedReason = "Save or discard your configuration changes before editing a file.";
+  const state = agentState(detail?.status, (detail?.issues ?? []).some((issue) => issue.level === "error"));
+  let savedOn = "";
+  if (detail) savedOn = new Date(detail.updated_at).toLocaleDateString();
+  let downloadTitle = "Download the agent's folder as a .zip";
+  if (dirty) downloadTitle = "Downloads the saved version, without your unsaved changes";
+  // The Stages tab is wide for its cards; the other tabs read best in a narrower column.
+  let columnClass = "agent-column";
+  if (sector === "stages") columnClass = "agent-column agent-column-wide";
 
-  return <Frame explorerToggle={() => setExplorer((open) => !open)} explorerOpen={explorerOpen} crumb={title}
-    status={statusText(mode, detail, dirty)}
+  return <Frame explorerToggle={() => setExplorer((open) => !open)} explorerOpen={explorerOpen}
+    status={dirtyText(dirty)}
     actions={<>
+      {name && <a className="account-toggle" href={downloadHref(name)} download title={downloadTitle}>Download</a>}
       {dirty && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
       <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button>
     </>}>
@@ -352,8 +379,11 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
         {activeTab !== CONFIGURATION && !activeFile && <p className="muted">This file isn&apos;t part of the agent any more.</p>}
-        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(true, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
-        {activeTab === CONFIGURATION && <div className="config">
+        {activeTab === CONFIGURATION && <div className={columnClass}>
+        <AgentHeader agent={name ?? folderName} title={title} line={savedLine(state, savedOn)} canAdd={state === "Ready"}
+          stages={headerStages(mode, draft, detail)} onOpenStages={openStages} />
+        <ConfigNav active={sector} flags={sectorFlags(true, fields, draft, wiring, mode, issues)} onSelect={showSector} />
+        <div className="config">
           {notice && <p className="notice" role="status">{notice}</p>}
           {saveError && <div className="notice notice-strong" role="alert">
             <p>{saveError}</p>
@@ -397,7 +427,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             {mode === "files" && <ul className="builder-list">{(detail?.stages ?? []).map((item) => <li key={item.folder}>
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
             </li>)}</ul>}
-            {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
+            {mode !== "files" && <StageBoard key={openStage.key} initialSelected={openStage.id}
+              stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
               problems={wiring} onOpenFile={openFile}
               onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })} />}
           </section>}
@@ -417,6 +448,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             {issues.length === 0 && <p className="muted">{checkSummary(mode, preview)}</p>}
             {issues.length > 0 && <ul className="notice notice-quiet">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>}
           </section>}
+        </div>
         </div>}
       </div>
     </main>
@@ -427,24 +459,17 @@ type FrameProps = {
   children: React.ReactNode;
   explorerToggle?: () => void;
   explorerOpen?: boolean;
-  crumb?: string;
   status?: string;
   actions?: React.ReactNode;
 };
 
-/** The page around the configuration: the top bar (explorer toggle, the way back, status, Save). */
-function Frame({ children, explorerToggle, explorerOpen = false, crumb, status, actions }: FrameProps) {
+/** The page around the configuration: the top bar (the way back, the Files toggle, status, Download, Save). */
+function Frame({ children, explorerToggle, explorerOpen = false, status, actions }: FrameProps) {
   return <div className="agent-page">
     <header className="agent-topbar">
-      {explorerToggle && <button type="button" className="explorer-toggle" onClick={explorerToggle} aria-pressed={explorerOpen}
-        aria-label="Explorer" title="Show or hide the explorer (⌘B)">
-        <span className="explorer-toggle-glyph" aria-hidden="true" />
-      </button>}
-      <a className="agent-brand" href="/workspace" aria-label="Mula workspace"><MulaLogo /></a>
-      <nav className="agent-crumbs" aria-label="Breadcrumb">
-        <a href="/workspace#agents">Your agents</a>
-        {crumb && <><span aria-hidden="true">/</span><span className="agent-crumb-current">{crumb}</span></>}
-      </nav>
+      <a className="agent-back" href="/workspace#agents"><span aria-hidden="true">←</span> Your agents</a>
+      {explorerToggle && <button type="button" className="agent-files" onClick={explorerToggle} aria-pressed={explorerOpen}
+        title="Show or hide the agent's files (⌘B)">Files</button>}
       <div className="agent-topbar-actions">
         {status && <span className="agent-status">{status}</span>}
         {actions}
@@ -488,14 +513,16 @@ function issuesShown(mode: Mode, detail: AgentDetail | null, preview: Check | nu
   return detail?.issues ?? [];
 }
 
-function statusText(mode: Mode, detail: AgentDetail | null, dirty: boolean) {
-  if (mode === "new") return "Not saved yet";
-  let text = `V${detail?.version ?? 1}`;
-  if (detail?.status === "draft") text += " · Draft";
-  else if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
-  else text += " · Ready";
-  if (dirty) text += " · Unsaved changes";
-  return text;
+/** The top bar says only what isn't saved; the header says whether the agent is Ready and when it was saved. */
+function dirtyText(dirty: boolean) {
+  if (dirty) return "Unsaved changes";
+  return "";
+}
+
+/** The header's stage row: the stage cards' names, or for an agent without cards, names from its folders. */
+function headerStages(mode: Mode, draft: AgentDraft, detail: AgentDetail | null): StageChip[] {
+  if (mode === "files") return stageChips((detail?.stages ?? []).map((item) => titleFromFolder(item.folder)));
+  return stageChips(draft.stages.map((stage) => stage.title));
 }
 
 /**
