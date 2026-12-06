@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "id": "node",
+      "kind": "runtime",
+      "name": "Node.js",
+      "runtime": "node",
+      "minimum": 20,
+      "install": "22.12.0"
+    },
+    {
+      "id": "remotion",
+      "kind": "npm-project",
+      "name": "Remotion renderer",
+      "path": "tools/remotion",
+      "needs": ["node"],
+      "prepare": ["remotion-browser"],
+      "size_mb": 210
+    }
+  ]
+}

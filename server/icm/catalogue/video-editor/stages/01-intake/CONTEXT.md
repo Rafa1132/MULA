@@ -12,7 +12,7 @@ List the owner's raw clips by exact file name and pin down what the video is for
 
 ## Process
 
-1. Ask for the clips if the owner has not given them: the exact file name (with extension), the length in seconds and one line on what happens.
+1. Ask for the clips if the owner has not given them: the folder they are in, each exact file name (with extension), the length in seconds and one line on what happens.
 2. Ask what the video is for (sell a product, show behind the scenes, announce something) and who watches it.
 3. Mark clips that are unusable (shaky, too dark, no clear subject) and say why.
 4. Warn if the size or target length does not suit the platform.
@@ -22,4 +22,4 @@ List the owner's raw clips by exact file name and pin down what the video is for
 
 | Artifact | Location | Format |
 |----------|----------|--------|
-| Brief | `output/[run-slug]-brief.md` | Goal and audience in two lines, then a table of clips: file, length, what happens, keep or drop |
+| Brief | `output/[run-slug]-brief.md` | Goal and audience in two lines, a 'Footage folder:' line with its full path, then a table of clips: file, length, what happens, keep or drop |

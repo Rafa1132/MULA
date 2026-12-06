@@ -1,19 +1,12 @@
-# Template: Edit.tsx
-
-Plays the clips one after another. Each clip is trimmed with `trimBefore` and `trimAfter` (frames of the source file) and shows its caption.
-
-## remotion/src/Edit.tsx
-
-```tsx
 import type { FC, ReactNode } from "react";
 import { AbsoluteFill, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { Caption } from "./Caption";
-import { clipFrames, edit, toFrames } from "./spec";
-import type { Clip } from "./spec";
+import { clipFrames, toFrames } from "./spec";
+import type { Clip, Spec } from "./spec";
 
 const FADE_FRAMES = 8;
 
-const ClipView: FC<{ clip: Clip }> = ({ clip }) => {
+const ClipView: FC<{ clip: Clip; edit: Spec }> = ({ clip, edit }) => {
   // Inside a Sequence the frame counts from the start of this clip.
   const frame = useCurrentFrame();
   let opacity = 1;
@@ -33,18 +26,18 @@ const ClipView: FC<{ clip: Clip }> = ({ clip }) => {
   );
 };
 
-export const Edit: FC = () => {
+/** Plays the spec's clips one after another, each trimmed to its seconds and showing its caption. */
+export const Edit: FC<Spec> = (edit) => {
   const sequences: ReactNode[] = [];
   let from = 0;
   for (const clip of edit.clips) {
     const durationInFrames = clipFrames(clip, edit.fps);
     sequences.push(
       <Sequence key={from} from={from} durationInFrames={durationInFrames}>
-        <ClipView clip={clip} />
+        <ClipView clip={clip} edit={edit} />
       </Sequence>,
     );
     from += durationInFrames;
   }
   return <AbsoluteFill style={{ backgroundColor: "black" }}>{sequences}</AbsoluteFill>;
 };
-```
