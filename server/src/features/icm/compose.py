@@ -75,13 +75,15 @@ class Stage(Strict):
 class AgentSpec(Strict):
     name: str = Field(pattern=NAME_PATTERN)
     title: str = Field(min_length=1, max_length=80)
-    description: str = Field(min_length=1, max_length=1024)
+    # Empty, or with no stages, the agent is saved as a Draft: the validator flags what's missing, and a
+    # Draft can't be added to a project until it's filled in (library.create_agent).
+    description: str = Field(max_length=1024)
     # The opening line of AGENTS.md and SKILL.md. Empty (the configuration page's default) means the
     # description, so an agent is described once; older agents may still carry a purpose of their own.
     purpose: str = Field(default="", max_length=PARAGRAPH)
     overview: str = Field(default="", max_length=PARAGRAPH)
     shared: list[ReferenceFile] = Field(default_factory=list, max_length=20)
-    stages: list[Stage] = Field(min_length=1, max_length=20)
+    stages: list[Stage] = Field(max_length=20)
 
 
 class ComposeError(ValueError):
@@ -194,7 +196,10 @@ def agents(spec: AgentSpec, folders: list[str], today: str) -> str:
             "├── SKILL.md                 (makes the folder a skill)"]
     if spec.shared:
         tree.append("├── shared/                  (Layer 3: facts every stage uses)")
-    tree.append(f"└── stages/                  ({', '.join(folders)})")
+    listed = "none yet"
+    if folders:
+        listed = ", ".join(folders)
+    tree.append(f"└── stages/                  ({listed})")
     lines = [f"# {one_line(spec.title)}", "", f"{intro(spec)} Last updated: {today}", "",
              "## Folder Map", "", "```", *tree, "```", "",
              "## Runs", "",

@@ -9,22 +9,20 @@ import {
 } from "../services/api";
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
-  DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
-  sharedProblems, showsOverview, slugify, stagePlan, toSpec, wiringProblems,
+  DRAFT_KEY, agentName, basicsProblems, draftProblems, emptyDraft, fromSpec, fromStages, identityProblems, missingParts,
+  plannedPaths, restoreDraft, sharedProblems, showsOverview, slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
 import { SECTORS, sectorFromHash } from "../services/sectors";
 import type { Sector } from "../services/sectors";
-import { VIEW_KEY, initialView, progressOf } from "../services/guide";
-import type { View } from "../services/guide";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
 import Explorer from "./Explorer";
 import ConfigNav, { panelId, tabId } from "./ConfigNav";
-import GuideBar from "./GuideBar";
 import ExplorerResizer from "./ExplorerResizer";
 import FileList from "./FileList";
 import FileView from "./FileView";
+import NewAgentWizard from "./NewAgentWizard";
 import StageBoard from "./StageBoard";
 import "../agent-builder.css";
 
@@ -60,8 +58,6 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const [activeTab, setActiveTab] = useState(CONFIGURATION);
   // The configuration sector shown (Agent, Stages, Shared files, Deployment), kept in the URL's hash.
   const [sector, setSector] = useState<Sector>("agent");
-  // Guided steps through the sectors, or the structure with every sector in its tabs. Same draft either way.
-  const [view, setView] = useState<View>("structure");
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState<number>(EXPLORER_WIDTH.initial);
   const [busy, setBusy] = useState(false);
@@ -146,11 +142,15 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   }, [draft, mode, load]);
 
   const wiring = useMemo(() => wiringProblems(draft), [draft]);
+  const isDraft = detail?.status === "draft";
   const blocking = useMemo(() => {
+    // A Draft can be saved a piece at a time, so only what can never be saved stops it; the parts still
+    // missing show as flags until it's Ready.
+    if (mode === "agent" && isDraft) return [...draftProblems(draft), ...wiring.map((problem) => problem.message)];
     if (mode === "new" || mode === "agent") return [...basicsProblems(draft), ...wiring.map((problem) => problem.message)];
     if (mode === "stages") return [...identityProblems(identity), ...wiring.map((problem) => problem.message)];
     return identityProblems(identity);
-  }, [mode, draft, identity, wiring]);
+  }, [mode, draft, identity, wiring, isDraft]);
 
   const stagesChanged = useMemo(() => {
     if (!saved) return false;
@@ -196,17 +196,6 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       else window.localStorage.setItem(EXPLORER_KEY, "hidden");
       return next;
     });
-  }
-
-  // The view opens from the person's last choice, else guided for a new agent. `mode` settles once the
-  // agent has loaded, so a saved agent that started as "new" is corrected here.
-  useEffect(() => {
-    setView(initialView(readStoredView(), mode === "new"));
-  }, [mode]);
-
-  function showView(next: View) {
-    setView(next);
-    writeStoredView(next);
   }
 
   function showSector(next: Sector) {
@@ -319,25 +308,33 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     </div></Frame>;
   }
 
+  if (mode === "new") {
+    // A new agent is made on its own centered page, one step per screen; the agent's page opens once it's
+    // saved, with the full structure for editing.
+    return <Frame crumb="New agent" status="Not saved yet">
+      <NewAgentWizard draft={draft} onDraft={setDraft}
+        onCreated={(created) => {
+          window.localStorage.removeItem(DRAFT_KEY);
+          window.location.assign(agentHref(created));
+        }}
+        onCancel={() => window.location.assign("/workspace#agents")} />
+    </Frame>;
+  }
+
   const fields: Identity = identityFields(mode, draft, identity);
   const title = fields.title || "Untitled agent";
   const folderName = fields.name.trim() || slugify(fields.title);
   const files = explorerFiles(mode, draft, detail, preview, stagesChanged);
   const activeFile = files.find((file) => file.path === activeTab);
   const issues = issuesShown(mode, detail, preview, stagesChanged);
-  const progress = progressOf(stepsFinished(mode, fields, draft, wiring, issues, preview));
-  const showProblems = attempted || mode !== "new";
-  let saveLabel = "Save changes";
-  if (mode === "new") saveLabel = "Create agent";
   let lockedReason = "";
-  if (dirty && mode !== "new") lockedReason = "Save or discard your configuration changes before editing a file.";
+  if (dirty) lockedReason = "Save or discard your configuration changes before editing a file.";
 
   return <Frame explorerToggle={() => setExplorer((open) => !open)} explorerOpen={explorerOpen} crumb={title}
     status={statusText(mode, detail, dirty)}
     actions={<>
-      {(dirty && mode !== "new") && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
-      {mode === "new" && <button type="button" className="text-button" onClick={discard} disabled={busy}>Discard draft</button>}
-      <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>{saveLabel}</button>
+      {dirty && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
+      <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button>
     </>}>
     {explorerOpen && <aside className="agent-explorer" style={{ width: explorerWidth }}>
       <Explorer name={folderName} files={files} active={activeTab} onOpen={openFile} onHide={() => setExplorer(() => false)} />
@@ -355,26 +352,25 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
         {activeTab !== CONFIGURATION && !activeFile && <p className="muted">This file isn&apos;t part of the agent any more.</p>}
-        {activeTab === CONFIGURATION && view === "structure" && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
-        {activeTab === CONFIGURATION && view === "guided" && <GuideBar active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)}
-          progress={progress} onStep={showSector} onStructure={() => showView("structure")} />}
+        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(true, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
         {activeTab === CONFIGURATION && <div className="config">
-          {view === "structure" && <div className="config-view"><button type="button" className="text-button" onClick={() => showView("guided")}>Guided steps</button></div>}
           {notice && <p className="notice" role="status">{notice}</p>}
           {saveError && <div className="notice notice-strong" role="alert">
             <p>{saveError}</p>
             {saveFindings.length > 0 && <ul>{saveFindings.map((finding, index) => <li key={index}><code>{finding.path || folderName}</code> {finding.message}</li>)}</ul>}
           </div>}
-          {showProblems && attempted && blocking.length > 0 && <div className="notice notice-strong" role="alert">
+          {attempted && blocking.length > 0 && <div className="notice notice-strong" role="alert">
             <p>Before saving:</p>
             <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
           </div>}
+
+          {isDraft && <DraftNote missing={draftNote(mode, draft)} />}
 
           {sector === "agent" && <section className="config-section config-agent" role="tabpanel" id={panelId("agent")} aria-labelledby={tabId("agent")}>
             <div className="config-grid">
               <label className="builder-field">
                 <span>Agent name</span>
-                <input className="field" value={fields.title} maxLength={80} placeholder="Weekly Digest" autoFocus={mode === "new"}
+                <input className="field" value={fields.title} maxLength={80} placeholder="Weekly Digest"
                   onChange={(event) => changeIdentity({ title: event.target.value })} />
               </label>
               <label className="builder-field">
@@ -389,7 +385,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <textarea className="field" value={fields.description} maxLength={1024} rows={2}
                 placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
             </label>
-            {(mode === "new" || mode === "agent") && showsOverview(saved, draft) && <label className="builder-field">
+            {mode === "agent" && showsOverview(saved, draft) && <label className="builder-field">
               <span>How the stages fit together <span className="pill">Layer 1</span></span>
               <textarea className="field" value={draft.overview} maxLength={1000} rows={3}
                 placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
@@ -402,7 +398,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
             </li>)}</ul>}
             {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
-              problems={visibleProblems(showProblems, wiring)} onOpenFile={openFile}
+              problems={wiring} onOpenFile={openFile}
               onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })} />}
           </section>}
 
@@ -495,10 +491,29 @@ function issuesShown(mode: Mode, detail: AgentDetail | null, preview: Check | nu
 function statusText(mode: Mode, detail: AgentDetail | null, dirty: boolean) {
   if (mode === "new") return "Not saved yet";
   let text = `V${detail?.version ?? 1}`;
-  if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
+  if (detail?.status === "draft") text += " · Draft";
+  else if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
   else text += " · Ready";
   if (dirty) text += " · Unsaved changes";
   return text;
+}
+
+/**
+ * What a Draft is still missing, from the page's own fields, so it follows what the owner types. Only a
+ * builder agent's parts are known here; for any other agent, Mula's check lists what to fix.
+ */
+function draftNote(mode: Mode, draft: AgentDraft): string[] {
+  if (mode === "agent") return missingParts(draft);
+  return [];
+}
+
+/** The note above the sectors on a Draft: why it can't be added to a project yet, and what's left. */
+function DraftNote({ missing }: { missing: string[] }) {
+  return <div className="config-draft" role="note">
+    <p><strong>Draft.</strong> It can&apos;t be added to a project until it&apos;s complete.</p>
+    {missing.length > 0 && <ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul>}
+    {missing.length === 0 && <p className="muted">Save it to check again; Mula&apos;s check under Deployment lists anything else.</p>}
+  </div>;
 }
 
 function folderHint(folder: string, saved: string | null) {
@@ -512,12 +527,6 @@ function stagesIntro(mode: Mode) {
   return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right, in the order of their folder numbers; drag a card to change the order, click it to configure it.";
 }
 
-/** Card problems show once the agent has been saved, or after a first try at saving a new one. */
-function visibleProblems<T>(show: boolean, problems: T[]): T[] {
-  if (show) return problems;
-  return [];
-}
-
 /** The agent's shared files the cards offer (`detail.shared`), with their text, for the Shared files list. */
 function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
   return detail.shared.map((file) => {
@@ -526,38 +535,6 @@ function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
     if (found && found.text !== null) text = found.text.replace(/\n+$/, "");
     return { file, text };
   });
-}
-
-/**
- * Which required steps are finished: the agent's name and description, the stages wired up, and Mula's
- * check with no errors. Shared files are optional. A new agent's check hasn't run until `preview` arrives,
- * so its Check step isn't finished before then; a saved agent's findings come from its files.
- */
-function stepsFinished(mode: Mode, fields: Identity, draft: AgentDraft, wiring: unknown[], issues: Finding[], preview: Check | null): Partial<Record<Sector, boolean>> {
-  const described = identityProblems(fields).length === 0;
-  // Stages edited as files have nothing to fill in here, so they count as finished.
-  const staged = mode === "files" || (draft.stages.length > 0 && wiring.length === 0);
-  const checkRan = mode !== "new" || preview !== null;
-  const checked = checkRan && issues.every((issue) => issue.level !== "error");
-  return { agent: described, stages: staged, deployment: described && staged && checked };
-}
-
-/** The view the person last chose. Storage can be blocked, so a failure reads as no saved choice. */
-function readStoredView(): string | null {
-  try {
-    return window.localStorage.getItem(VIEW_KEY);
-  } catch {
-    return null;
-  }
-}
-
-/** Remembers the view for next time. If storage is blocked the choice simply isn't kept. */
-function writeStoredView(view: View) {
-  try {
-    window.localStorage.setItem(VIEW_KEY, view);
-  } catch {
-    // Blocked storage (private windows, cleared site data): the view still changes for this visit.
-  }
 }
 
 /**

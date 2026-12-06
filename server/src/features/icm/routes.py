@@ -123,7 +123,7 @@ def save_workspace(name: str, project: dict = Depends(current_project)):
 def my_inventory(account: dict = Depends(current_account)):
     """The signed-in account's own inventory, for the Workspace page's Agents section, which has no
     project. Read only; adding, uploading and downloading stay on the project-scoped routes below."""
-    return {"workspaces": library.list_library(account["id"])}
+    return {"workspaces": library.with_status(account["id"], library.list_library(account["id"]))}
 
 
 @inventory_router.post("/catalogue/{name}", status_code=201)
@@ -143,7 +143,7 @@ def check_new_agent(spec: compose.AgentSpec, account: dict = Depends(current_acc
 @inventory_router.post("/agents", status_code=201)
 def create_new_agent(spec: compose.AgentSpec, account: dict = Depends(current_account)):
     """Saves a new agent from the agent builder into the signed-in account's inventory. No project: an
-    agent belongs to the account and is added to projects later."""
+    agent belongs to the account and is added to projects later. Parts left for later make it a Draft."""
     return library.create_agent(account["id"], spec)
 
 
@@ -151,7 +151,8 @@ class Identity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=compose.NAME_PATTERN)
     title: str = Field(min_length=1, max_length=80)
-    description: str = Field(min_length=1, max_length=1024)
+    # Empty only for a Draft: saving it keeps it a Draft (library.require_savable).
+    description: str = Field(max_length=1024)
 
 
 class FileEdit(BaseModel):
@@ -207,7 +208,8 @@ def edit_agent_file(name: str, edit: FileEdit, account: dict = Depends(current_a
 
 @inventory_router.get("/workspaces")
 def inventory(project: dict = Depends(current_project)):
-    return {"workspaces": library.list_library(project["account_id"]), "role": project["role"]}
+    rows = library.with_status(project["account_id"], library.list_library(project["account_id"]))
+    return {"workspaces": rows, "role": project["role"]}
 
 
 @inventory_router.post("/workspaces", status_code=201)
