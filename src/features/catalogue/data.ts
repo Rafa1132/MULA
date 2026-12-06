@@ -142,7 +142,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     price: FREE,
     tags: ["sales", "revenue", "customers", "orders", "follow-up", "bundles"],
     image: "/catalogue/sales.png",
-    imageAlt: "Portrait of the Sales agent",
+    imageAlt: "The Sales agent: a yellow dome with a bucket hat, googly eyes and a handlebar mustache",
     screenshots: previews("sales", "Sales", ["this week's sales at a glance", "customers to follow up", "products that sell well together"]),
     publisher: "mula",
     // A real agent now (server/icm/catalogue/sales/); its price and preview images are still placeholders.
@@ -159,7 +159,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     price: FREE,
     tags: ["customer service", "support", "questions", "replies", "chat", "help"],
     image: "/catalogue/customer-service.png",
-    imageAlt: "Portrait of the Customer service agent",
+    imageAlt: "The Customer service agent: a blue cloud wearing a headset, with shiny eyes and rosy cheeks",
     screenshots: previews("customer-service", "Customer service", ["questions waiting for an answer", "a reply drafted for you", "the questions asked most"]),
     publisher: "mula",
     // A prototype agent (server/icm/catalogue/customer-service/); its preview images are still placeholders.
@@ -176,7 +176,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     price: FREE,
     tags: ["video", "editing", "clips", "captions", "reels", "tiktok", "footage", "remotion", "mp4"],
     image: "/catalogue/video-editor.png",
-    imageAlt: "Portrait of the Video editor agent",
+    imageAlt: "The Video editor agent: a pink paint splat with black paint drips and dreamy closed eyes",
     screenshots: previews("video-editor", "Video editor", ["the clips sorted into a story", "an edit plan with timings", "the Remotion project ready to render"]),
     publisher: "mula",
     // A prototype agent (server/icm/catalogue/video-editor/); its preview images are still placeholders.
