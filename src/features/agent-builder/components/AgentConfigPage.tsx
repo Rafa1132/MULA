@@ -308,24 +308,33 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     </div></Frame>;
   }
 
+  if (mode === "new") {
+    // A new agent is made in its own window, step by step; the agent's page opens once it's saved.
+    return <Frame crumb="New agent" status="Not saved yet">
+      <div className="agent-new-backdrop" />
+      <NewAgentWizard draft={draft} onDraft={setDraft}
+        onCreated={(created) => {
+          window.localStorage.removeItem(DRAFT_KEY);
+          window.location.assign(agentHref(created));
+        }}
+        onCancel={() => window.location.assign("/workspace#agents")} />
+    </Frame>;
+  }
+
   const fields: Identity = identityFields(mode, draft, identity);
   const title = fields.title || "Untitled agent";
   const folderName = fields.name.trim() || slugify(fields.title);
   const files = explorerFiles(mode, draft, detail, preview, stagesChanged);
   const activeFile = files.find((file) => file.path === activeTab);
   const issues = issuesShown(mode, detail, preview, stagesChanged);
-  const showProblems = attempted || mode !== "new";
-  let saveLabel = "Save changes";
-  if (mode === "new") saveLabel = "Create agent";
   let lockedReason = "";
-  if (dirty && mode !== "new") lockedReason = "Save or discard your configuration changes before editing a file.";
+  if (dirty) lockedReason = "Save or discard your configuration changes before editing a file.";
 
   return <Frame explorerToggle={() => setExplorer((open) => !open)} explorerOpen={explorerOpen} crumb={title}
     status={statusText(mode, detail, dirty)}
     actions={<>
-      {(dirty && mode !== "new") && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
-      {mode === "new" && <button type="button" className="text-button" onClick={discard} disabled={busy}>Discard draft</button>}
-      <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>{saveLabel}</button>
+      {dirty && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
+      <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button>
     </>}>
     {explorerOpen && <aside className="agent-explorer" style={{ width: explorerWidth }}>
       <Explorer name={folderName} files={files} active={activeTab} onOpen={openFile} onHide={() => setExplorer(() => false)} />
@@ -343,14 +352,14 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
         {activeTab !== CONFIGURATION && !activeFile && <p className="builder-muted">This file isn&apos;t part of the agent any more.</p>}
-        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
+        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(true, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
         {activeTab === CONFIGURATION && <div className="config">
           {notice && <p className="config-notice" role="status">{notice}</p>}
           {saveError && <div className="builder-problems" role="alert">
             <p>{saveError}</p>
             {saveFindings.length > 0 && <ul>{saveFindings.map((finding, index) => <li key={index}><code>{finding.path || folderName}</code> {finding.message}</li>)}</ul>}
           </div>}
-          {showProblems && attempted && blocking.length > 0 && <div className="builder-problems" role="alert">
+          {attempted && blocking.length > 0 && <div className="builder-problems" role="alert">
             <p>Before saving:</p>
             <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
           </div>}
@@ -361,7 +370,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             <div className="config-grid">
               <label className="builder-field">
                 <span>Agent name</span>
-                <input value={fields.title} maxLength={80} placeholder="Weekly Digest" autoFocus={mode === "new"}
+                <input value={fields.title} maxLength={80} placeholder="Weekly Digest"
                   onChange={(event) => changeIdentity({ title: event.target.value })} />
               </label>
               <label className="builder-field">
@@ -376,7 +385,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <textarea className="builder-textarea" value={fields.description} maxLength={1024} rows={2}
                 placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
             </label>
-            {(mode === "new" || mode === "agent") && showsOverview(saved, draft) && <label className="builder-field">
+            {mode === "agent" && showsOverview(saved, draft) && <label className="builder-field">
               <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
               <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
                 placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
@@ -389,7 +398,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
             </li>)}</ul>}
             {mode !== "files" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
-              problems={visibleProblems(showProblems, wiring)} onOpenFile={openFile}
+              problems={wiring} onOpenFile={openFile}
               onStages={(stages: StageDraft[]) => setDraft({ ...draft, stages })} />}
           </section>}
 
@@ -411,12 +420,6 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
         </div>}
       </div>
     </main>
-    {mode === "new" && <NewAgentWizard draft={draft} onDraft={setDraft}
-      onCreated={(created) => {
-        window.localStorage.removeItem(DRAFT_KEY);
-        window.location.assign(agentHref(created));
-      }}
-      onCancel={() => window.location.assign("/workspace#agents")} />}
   </Frame>;
 }
 
@@ -522,12 +525,6 @@ function folderHint(folder: string, saved: string | null) {
 function stagesIntro(mode: Mode) {
   if (mode === "files") return "This agent's stages can't be shown as cards, so they're edited as files.";
   return "Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right, in the order of their folder numbers; drag a card to change the order, click it to configure it.";
-}
-
-/** Card problems show once the agent has been saved, or after a first try at saving a new one. */
-function visibleProblems<T>(show: boolean, problems: T[]): T[] {
-  if (show) return problems;
-  return [];
 }
 
 /** The agent's shared files the cards offer (`detail.shared`), with their text, for the Shared files list. */

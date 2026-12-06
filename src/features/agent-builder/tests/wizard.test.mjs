@@ -67,3 +67,17 @@ test("Skip for now warns only when it leaves out something written", () => {
   assert.equal(skipDropsWork("stages", { ...named(), stages: [emptyStage("Collect")] }), true);
   assert.equal(skipDropsWork("shared", named()), false);
 });
+
+test("the progress shows each step as current, done, skipped or still ahead", async () => {
+  const { progress, stepNumber, stepState } = await import("../services/wizard.ts");
+  const outcomes = { agent: "done", stages: "skipped" };
+  assert.equal(stepState("agent", "shared", outcomes), "done");
+  assert.equal(stepState("stages", "shared", outcomes), "skipped");
+  assert.equal(stepState("shared", "shared", outcomes), "current");
+  assert.equal(stepState("shared", "agent", {}), "upcoming");
+  // Going Back keeps what a later step was left as.
+  assert.equal(stepState("stages", "agent", outcomes), "skipped");
+  assert.equal(stepNumber("stages"), 2);
+  assert.equal(progress({}), 0);
+  assert.equal(progress(outcomes), 2 / 3);
+});

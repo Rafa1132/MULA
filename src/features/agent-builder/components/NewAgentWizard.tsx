@@ -6,9 +6,9 @@ import type { Finding } from "../services/api";
 import { missingParts, slugify, toSpec, wiringProblems } from "../services/draft";
 import type { AgentDraft, StageDraft } from "../services/draft";
 import {
-  WIZARD_STEPS, nextProblems, skipDropsWork, skipProblems, skipStep, stepAfter, stepBefore,
+  WIZARD_STEPS, nextProblems, progress, skipDropsWork, skipProblems, skipStep, stepAfter, stepBefore, stepNumber, stepState,
 } from "../services/wizard";
-import type { WizardStep } from "../services/wizard";
+import type { Outcomes, StepState, WizardStep } from "../services/wizard";
 import FileList from "./FileList";
 import StageBoard from "./StageBoard";
 
@@ -33,9 +33,11 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [findings, setFindings] = useState<Finding[]>([]);
+  // How each step was left, for the progress at the top: filled in, or skipped for now.
+  const [outcomes, setOutcomes] = useState<Outcomes>({});
 
   useEffect(() => {
-    // A modal dialog traps focus and draws a backdrop over the empty page behind it.
+    // A modal dialog traps focus and keeps the rest of the page out of reach while it's open.
     dialog.current?.showModal();
   }, []);
 
@@ -65,6 +67,7 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
   function next() {
     setAttempted("next");
     if (nextProblems(step, draft).length > 0) return;
+    setOutcomes((current) => ({ ...current, [step]: "done" }));
     goOn(draft);
   }
 
@@ -73,6 +76,7 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
     if (skipProblems(step, draft).length > 0) return;
     const skipped = skipStep(step, draft);
     onDraft(skipped);
+    setOutcomes((current) => ({ ...current, [step]: "skipped" }));
     goOn(skipped);
   }
 
@@ -84,46 +88,71 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
   }
 
   const before = stepBefore(step);
-  const isLast = stepAfter(step) === null;
+  const after = stepAfter(step);
+  const current = WIZARD_STEPS[stepNumber(step) - 1];
   let problems: string[] = [];
   if (attempted === "next") problems = nextProblems(step, draft);
   if (attempted === "skip") problems = skipProblems(step, draft);
-  let nextLabel = "Next";
-  if (isLast) nextLabel = "Create agent";
+  let nextLabel = "Create agent";
+  if (after) nextLabel = `Next: ${WIZARD_STEPS[stepNumber(after) - 1].label}`;
   if (busy) nextLabel = "Creating…";
   let skipHint = "";
   if (skipDropsWork(step, draft)) skipHint = skipNote(step);
   const folderName = draft.name.trim() || slugify(draft.title);
+  const percent = Math.round(progress(outcomes) * 100);
 
   return <dialog ref={dialog} className="wizard" aria-labelledby="wizard-title"
     onCancel={(event) => { event.preventDefault(); }}>
-    <header className="wizard-head">
-      <h2 id="wizard-title">New agent</h2>
-      <ol className="wizard-steps" aria-label="Steps">
+    <header className="wizard-titlebar">
+      <h2 id="wizard-title">Create a new agent</h2>
+      <button type="button" className="icon-button" aria-label="Close" title="Close (what you typed is kept)" onClick={onCancel} disabled={busy}>
+        <span aria-hidden="true">×</span>
+      </button>
+    </header>
+
+    <nav className="wizard-progress" aria-label="Progress">
+      <ol className="wizard-stepper">
         {WIZARD_STEPS.map((item, index) => {
-          let className = "wizard-step";
-          if (item.id === step) className = "wizard-step wizard-step-current";
-          let current: "step" | undefined = undefined;
-          if (item.id === step) current = "step";
-          return <li key={item.id} className={className} aria-current={current}>
-            <span className="wizard-step-number" aria-hidden="true">{index + 1}</span>{item.label}
+          const state = stepState(item.id, step, outcomes);
+          // A step already left behind can be opened again; one still ahead is reached with Next or Skip.
+          const reachable = state === "done" || state === "skipped";
+          let ariaCurrent: "step" | undefined = undefined;
+          if (state === "current") ariaCurrent = "step";
+          const marker = <>
+            <span className="wizard-marker" aria-hidden="true">{markerText(state, index + 1)}</span>
+            <span className="wizard-step-text">
+              <span className="wizard-step-label">{item.label}</span>
+              <span className="wizard-step-state">{stateLabel(state)}</span>
+            </span>
+          </>;
+          return <li key={item.id} className={`wizard-step wizard-step-${state}`} aria-current={ariaCurrent}>
+            {reachable && <button type="button" className="wizard-step-button" onClick={() => show(item.id)} disabled={busy}
+              aria-label={`${item.label}, ${stateLabel(state)}. Open this step again.`}>{marker}</button>}
+            {!reachable && <span className="wizard-step-button">{marker}</span>}
           </li>;
         })}
       </ol>
-      <button type="button" className="icon-button" aria-label="Close" onClick={onCancel} disabled={busy}><span aria-hidden="true">×</span></button>
-    </header>
+      <div className="wizard-bar" role="progressbar" aria-label="Agent created" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <span style={{ width: `${percent}%` }} />
+      </div>
+    </nav>
 
     <div className="wizard-body">
+      <div className="wizard-step-head">
+        <p className="wizard-count">Step {stepNumber(step)} of {WIZARD_STEPS.length}</p>
+        <h3>{current.heading}</h3>
+        <p className="builder-muted">{current.intro}</p>
+      </div>
+
       {step === "agent" && <>
-        <p className="builder-muted">The agent name and folder name are needed now. The description can wait.</p>
         <div className="config-grid">
           <label className="builder-field">
-            <span>Agent name</span>
+            <span>Agent name <span className="wizard-required">Required</span></span>
             <input value={draft.title} maxLength={80} placeholder="Weekly Digest" autoFocus
               onChange={(event) => onDraft({ ...draft, title: event.target.value })} />
           </label>
           <label className="builder-field">
-            <span>Folder name</span>
+            <span>Folder name <span className="wizard-required">Required</span></span>
             <input value={draft.name} maxLength={64} placeholder={slugify(draft.title) || "weekly-digest"}
               onChange={(event) => onDraft({ ...draft, name: event.target.value.toLowerCase() })} aria-describedby="wizard-folder-hint" />
             <small id="wizard-folder-hint" className="builder-muted">{folderHint(folderName)}</small>
@@ -137,19 +166,16 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
         </label>
       </>}
 
-      {step === "stages" && <>
-        <p className="builder-muted">Each card is a stage: what it reads, its steps, and what it writes. Stages run left to right; click a card to fill it in.</p>
-        <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
-          problems={attemptedOnly(attempted === "next", wiringProblems(draft))}
-          onStages={(stages: StageDraft[]) => onDraft({ ...draft, stages })} />
-      </>}
+      {step === "stages" && <StageBoard stages={draft.stages} shared={draft.shared} others={draft.others ?? []}
+        problems={attemptedOnly(attempted === "next", wiringProblems(draft))}
+        onStages={(stages: StageDraft[]) => onDraft({ ...draft, stages })} />}
 
       {step === "shared" && <>
-        <p className="builder-muted">Facts every stage can read: your voice, prices, rules. Add them now or later.</p>
         <FileList files={draft.shared} onChange={(shared) => onDraft({ ...draft, shared })}
           folder="shared/" addLabel="+ Shared file" empty="No shared files yet." />
-        {missingParts(draft).length > 0 && <p className="builder-muted wizard-draft-note">
-          Some parts were skipped, so this agent is saved as a Draft. Finish it on its page before adding it to a project.
+        {missingParts(draft).length > 0 && <p className="wizard-draft-note">
+          Some parts were skipped, so this agent will be saved as a <strong>Draft</strong>. Finish it on its page before
+          adding it to a project.
         </p>}
       </>}
 
@@ -171,6 +197,20 @@ export default function NewAgentWizard({ draft, onDraft, onCreated, onCancel }: 
       <button type="button" className="account-submit" onClick={next} disabled={busy}>{nextLabel}</button>
     </footer>
   </dialog>;
+}
+
+/** The circle of a step in the progress: its number, a tick once filled in, a dash once skipped. */
+function markerText(state: StepState, number: number) {
+  if (state === "done") return "✓";
+  if (state === "skipped") return "–";
+  return String(number);
+}
+
+function stateLabel(state: StepState) {
+  if (state === "current") return "Now";
+  if (state === "done") return "Done";
+  if (state === "skipped") return "Skipped for now";
+  return "Next";
 }
 
 function folderHint(folder: string) {
