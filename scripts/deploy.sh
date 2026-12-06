@@ -24,6 +24,16 @@ for file in server/.env; do
   fi
 done
 
+# Refuse to deploy if this checkout has edits or untracked files. Docker builds from the files on
+# disk, so a hand edit on the server would ship without anyone seeing it. Gitignored files
+# (server/.env) are not listed, so they don't block the deploy.
+if [ -n "$(git status --porcelain)" ]; then
+  echo "deploy: the server checkout has changes. Nothing was deployed. Files:" >&2
+  git status --short >&2
+  echo "deploy: move or remove these files, then run the deploy again." >&2
+  exit 1
+fi
+
 echo "deploy: fetching $target"
 git fetch --quiet origin
 git checkout --quiet --detach "$target"
