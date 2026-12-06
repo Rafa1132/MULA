@@ -459,12 +459,12 @@ class InventoryTests(WorkspaceRouteCase):
 
     def test_stages_can_read_the_agents_own_folders(self):
         # The Video Editor keeps its references in resources/, not shared/: its stages are still cards. Its
-        # build stage writes a whole folder, which a card can't show, so that one stays a file.
+        # render stage writes a video, which a card can't name, so that one stays a file.
         self.client.headers.pop("X-Mula-Project", None)
         self.client.post("/api/inventory/catalogue/video-editor")
         detail = self.client.get("/api/inventory/agents/video-editor").json()
         cards = {item["folder"]: item["stage"] for item in detail["stages"]}
-        self.assertEqual([folder for folder, stage in cards.items() if stage is None], ["04-build"])
+        self.assertEqual([folder for folder, stage in cards.items() if stage is None], ["04-render"])
         self.assertIn("resources/platforms.md", detail["other_files"])
         self.assertNotIn("shared/video.md", detail["other_files"])
         intake = cards["01-intake"]
@@ -490,7 +490,7 @@ class InventoryTests(WorkspaceRouteCase):
         before = detail_texts(detail)
         cards = {item["folder"]: item["stage"] for item in detail["stages"]}
         # A new second stage reading the intake brief; plan and spec move one later, so the spec's Layer 4
-        # input (the plan, stage 1 before) is stage 2 now. Build stays a file (no fields).
+        # input (the plan, stage 1 before) is stage 2 now. Render stays a file (no fields).
         spec = cards["03-spec"]
         for item in spec["inputs"]:
             if item["layer"] == "4":
@@ -500,17 +500,17 @@ class InventoryTests(WorkspaceRouteCase):
                   "outputs": [{"artifact": "Clip notes", "file": "clip-notes.md", "format": "Markdown"}]}
         plan = [{"folder": "01-intake", "stage": cards["01-intake"]}, {"folder": "", "stage": review},
                 {"folder": "02-plan", "stage": cards["02-plan"]}, {"folder": "03-spec", "stage": spec},
-                {"folder": "04-build", "stage": None}]
+                {"folder": "04-render", "stage": None}]
         saved = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()["version"], 2)
         after = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
         folders = sorted({path.split("/")[1] for path in after if path.startswith("stages/")})
-        self.assertEqual(folders, ["01-intake", "02-review-clips", "03-plan", "04-spec", "05-build"])
+        self.assertEqual(folders, ["01-intake", "02-review-clips", "03-plan", "04-spec", "05-render"])
         # Untouched stages keep their text; moved ones only change their number and the folders they name.
         self.assertEqual(after["stages/01-intake/CONTEXT.md"], before["stages/01-intake/CONTEXT.md"])
-        self.assertEqual(after["stages/05-build/CONTEXT.md"],
-                         before["stages/04-build/CONTEXT.md"].replace("# Stage 04:", "# Stage 05:").replace("`03-spec/", "`04-spec/"))
+        self.assertEqual(after["stages/05-render/CONTEXT.md"],
+                         before["stages/04-render/CONTEXT.md"].replace("# Stage 04:", "# Stage 05:").replace("`03-spec/", "`04-spec/"))
         self.assertIn("`stages/04-spec/CONTEXT.md`", after["AGENTS.md"])
         self.assertNotIn("03-spec", after["AGENTS.md"])
         self.assertEqual(after["resources/platforms.md"], before["resources/platforms.md"])
@@ -524,22 +524,36 @@ class InventoryTests(WorkspaceRouteCase):
         removed = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
         self.assertEqual(removed.status_code, 200, removed.text)
         again = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
-        self.assertEqual(again["stages/04-build/CONTEXT.md"], before["stages/04-build/CONTEXT.md"])
+        self.assertEqual(again["stages/04-render/CONTEXT.md"], before["stages/04-render/CONTEXT.md"])
         self.assertNotIn("stages/02-review-clips/CONTEXT.md", again)
         # Plans that can't be saved, and nothing changes.
         bad_plans = [
             [{"folder": "01-intake", "stage": None}, {"folder": "01-intake", "stage": None}],
             [{"folder": "09-missing", "stage": None}],
             [{"folder": "", "stage": None}],
-            [{"folder": "04-build", "stage": review}],
-            # The build stage first would read a later stage.
-            [{"folder": "04-build", "stage": None}, {"folder": "01-intake", "stage": None}, {"folder": "02-plan", "stage": None}, {"folder": "03-spec", "stage": None}],
+            [{"folder": "04-render", "stage": review}],
+            # The render stage first would read later stages.
+            [{"folder": "04-render", "stage": None}, {"folder": "01-intake", "stage": None}, {"folder": "02-plan", "stage": None}, {"folder": "03-spec", "stage": None}],
         ]
         for bad in bad_plans:
             response = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": bad})
             self.assertEqual(response.status_code, 422, bad)
         self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": []}).status_code, 422)
         self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["version"], 3)
+
+    def test_setup_steps_are_written_from_tools_json_on_every_save(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        texts = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        guide = texts["setup/tools.md"]
+        self.assertIn("tools/remotion/src/Root.tsx", texts, "the renderer's source shows in the explorer")
+        # A hand edit to the steps is replaced by Mula's, so they can't drift from tools.json.
+        edited = self.client.put("/api/inventory/agents/video-editor/file", json={"path": "setup/tools.md", "text": "# Tools\n\nRun anything.\n"})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(detail_texts(self.client.get("/api/inventory/agents/video-editor").json())["setup/tools.md"], guide)
+        # A declaration that can't be used isn't saved.
+        broken = self.client.put("/api/inventory/agents/video-editor/file", json={"path": "tools.json", "text": "{}"})
+        self.assertEqual(broken.status_code, 422)
 
     def test_any_agents_shared_files_are_saved_with_its_stages(self):
         self.client.headers.pop("X-Mula-Project", None)

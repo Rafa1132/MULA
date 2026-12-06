@@ -1,6 +1,6 @@
 # Caption Styles
 
-The spec's `captionStyle` must be one of these names. The look of each lives in `resources/remotion/caption.md`; this file says which to choose.
+The spec's `captionStyle` must be one of these names. The look of each lives in the renderer (`tools/remotion/src/Caption.tsx`); this file says which to choose.
 
 | Name | Looks like | Choose it when |
 |------|-----------|----------------|

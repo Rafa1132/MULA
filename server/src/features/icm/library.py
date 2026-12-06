@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from ...common.database import database
 from ..cli_adapters import service as cli_service
-from . import archive, compose, validator
+from . import archive, compose, tools, validator
 from .workspaces import DRAFT, READY, skill_info
 from .files import CopyError, copy_folder, source_files
 from .install import ICM_SOURCE, SKILLS
@@ -107,6 +107,8 @@ def put(account_id: str, source: Path, name: str, description: str) -> dict:
     old = root / f".old-{uuid4().hex}"
     try:
         copy_folder(source, staging, Path(name))
+        # The setup steps are always Mula's, written from tools.json, so they can't drift from it.
+        tools.write_guide(staging / name)
         current = root / name
         if current.is_symlink():
             raise HTTPException(409, "The inventory copy is a symbolic link; nothing was changed.")
@@ -115,6 +117,8 @@ def put(account_id: str, source: Path, name: str, description: str) -> dict:
         (staging / name).rename(current)
     except CopyError as error:
         raise HTTPException(error.status, error.message) from error
+    except tools.ToolsError as error:
+        raise HTTPException(422, {"message": str(error), "issues": []}) from error
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         if old.exists():
@@ -256,7 +260,8 @@ def read_files(folder: Path) -> list[dict]:
         path = folder / relative
         size = path.stat().st_size
         text = None
-        if path.suffix.lower() in archive.TEXT_SUFFIXES and size <= validator.MAX_FILE_BYTES:
+        readable = path.suffix.lower() in archive.TEXT_SUFFIXES or path.suffix.lower() in tools.CODE_SUFFIXES
+        if readable and size <= validator.MAX_FILE_BYTES:
             try:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:

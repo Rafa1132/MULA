@@ -1,10 +1,3 @@
-# Template: Caption.tsx
-
-The three styles named in `resources/caption-styles.md`. Positions respect the safe zones in `resources/platforms.md`.
-
-## remotion/src/Caption.tsx
-
-```tsx
 import type { CSSProperties, FC } from "react";
 import { AbsoluteFill } from "remotion";
 import type { Spec } from "./spec";
@@ -31,4 +24,3 @@ export const Caption: FC<{ text: string; styleName: Spec["captionStyle"] }> = ({
     </AbsoluteFill>
   );
 };
-```

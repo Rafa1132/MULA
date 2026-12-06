@@ -1,11 +1,5 @@
-# Template: spec.ts
-
-The only file that reads `spec.json` and the only place seconds become frames.
-
-## remotion/src/spec.ts
-
-```ts
-import spec from "./spec.json";
+// The edit a run renders: the spec.json that stage 03 writes, passed in with --props.
+// This is the only file that knows its shape and the only place seconds become frames.
 
 export type Clip = {
   file: string;
@@ -24,7 +18,10 @@ export type Spec = {
   clips: Clip[];
 };
 
-export const edit = spec as Spec;
+/** Shown by `remotion studio` when no spec is passed: an empty vertical edit. */
+export const EMPTY_SPEC: Spec = {
+  fps: 30, width: 1080, height: 1920, title: "", captionStyle: "bold-bottom", clips: [],
+};
 
 /** The one place seconds become frames. */
 export function toFrames(seconds: number, fps: number): number {
@@ -42,4 +39,3 @@ export function totalFrames(value: Spec): number {
   }
   return total;
 }
-```
