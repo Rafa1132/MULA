@@ -147,6 +147,8 @@ Leave `MULA_SYSTEM_DATABASE_URL` empty locally: that work then uses `MULA_DATABA
 
 **Row-level rules (0019, personal tables).** `sessions`, `onboarding`, `library_workspaces`, `linked_agents`, `connect_keys`, `oauth_authorizations`, `workspaces`, `workspace_members`: an account sees and changes only its own rows. `accounts`: any signed-in account reads any row (id, username, settings), so names stay on cards and in chats after someone leaves a project; it changes only its own. Passwords are in `account_credentials`, which has row-level security and no rule, so only sign-in (the system login) reads it. Nobody known means no rows. The tests run the app as `mula_test_app`, a login with no special rights, so they exercise these rules (`tests/support/database_fixture.py`); the test URL's login needs CREATEROLE to make it once. A test that calls a service function outside a request uses `tests/support/acting.py`.
 
+**Closed connections.** Neon closes connections that sit idle, so the pool (`new_pool` in `src/common/database.py`) checks each connection before handing it out and replaces a dead one, rather than failing the request (`tests/database/test_stale_connections.py`).
+
 Neon's pooler refuses a `search_path` sent at connect time, so the backend sends one only for a schema other than `public` (tests, which connect directly).
 
 Two ways to run PostgreSQL locally:
