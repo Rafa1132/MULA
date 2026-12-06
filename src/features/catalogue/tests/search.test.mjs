@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import test from "node:test";
 import { CATALOGUE_ENTRIES } from "../data.ts";
 import { filterEntries, resultCount } from "../services/search.ts";
@@ -33,12 +34,23 @@ test("the mock data is complete and consistent", () => {
     assert.ok(entry.tags.length > 0, `${entry.id} needs tags`);
   }
   const agents = names(CATALOGUE_ENTRIES.filter((entry) => entry.type === "agent"));
-  assert.deepEqual(agents, ["Operator", "Store", "Marketing", "Sales", "Customer service"]);
-  // Everything but the Operator is a placeholder that is not out yet.
-  for (const id of ["store", "marketing", "sales", "customer-service"]) {
+  assert.deepEqual(agents, ["Operator", "Sales", "Customer service", "Video editor"]);
+  // Every listed agent is a real one except the built-in Operator, and each ships an agent folder to add.
+  for (const id of ["sales", "customer-service", "video-editor"]) {
     const entry = CATALOGUE_ENTRIES.find((candidate) => candidate.id === id);
-    assert.equal(entry.status, "coming_soon", id);
-    assert.equal(entry.placeholder, true, id);
+    assert.equal(entry.status, "available", id);
+    assert.equal(entry.placeholder, false, id);
+    assert.equal(entry.agentTemplate, id);
+  }
+});
+
+test("every agent that can be added has an agent folder Mula ships", () => {
+  // Add agent copies server/icm/catalogue/<agentTemplate>/; a missing folder would fail only when clicked.
+  const addable = CATALOGUE_ENTRIES.filter((entry) => entry.type === "agent" && entry.agentTemplate);
+  assert.ok(addable.length > 0);
+  for (const entry of addable) {
+    const skill = new URL(`../../../../server/icm/catalogue/${entry.agentTemplate}/SKILL.md`, import.meta.url);
+    assert.ok(existsSync(skill), `${entry.id}: no server/icm/catalogue/${entry.agentTemplate}/`);
   }
 });
 

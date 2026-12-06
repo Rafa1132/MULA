@@ -11,9 +11,14 @@ from pathlib import Path
 from src.features.claude_code.tests.test_routes import ClaudeRouteCase
 from src.features.icm import archive
 from src.features.icm.tests.support import make_workspace, replace_in
+from src.features.icm.tests.test_compose import builder_spec
 from tests.support.account_fixture import AccountFixture  # noqa: F401  (ClaudeRouteCase builds on it)
 
 SAMPLE = "weekly-sales-report"
+
+
+def detail_texts(detail: dict) -> dict[str, str]:
+    return {file["path"]: file["text"] for file in detail["files"]}
 HARNESS_STAGES = ["01-discovery", "02-mapping", "03-scaffolding", "04-questionnaire-design", "05-validation"]
 
 
@@ -259,6 +264,374 @@ class InventoryTests(WorkspaceRouteCase):
         self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
         self.client.cookies.clear()
         self.assertEqual(self.client.get("/api/inventory/mine").status_code, 401)
+
+    def test_a_catalogue_agent_goes_into_the_account_inventory(self):
+        # The public Catalogue's Add agent button has no project, only the signed-in account.
+        self.client.headers.pop("X-Mula-Project", None)
+        added = self.client.post("/api/inventory/catalogue/sales")
+        self.assertEqual(added.status_code, 201, added.text)
+        self.assertEqual((added.json()["name"], added.json()["version"]), ("sales", 1))
+        self.assertIn("sales review", added.json()["description"])
+        mine = self.client.get("/api/inventory/mine").json()["workspaces"]
+        self.assertEqual([(item["name"], item["version"]) for item in mine], [("sales", 1)])
+        # Adding it again stores Mula's current copy as the next version.
+        self.assertEqual(self.client.post("/api/inventory/catalogue/sales").json()["version"], 2)
+        self.assertTrue(any((self.data_dir / "library").glob("*/sales/AGENTS.md")))
+
+    def test_only_shipped_catalogue_agents_can_be_added(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        for name in ("nope", "Bad_Name", "..", "a" * 70):
+            self.assertEqual(self.client.post(f"/api/inventory/catalogue/{name}").status_code, 404, name)
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post("/api/inventory/catalogue/sales").status_code, 401)
+
+    def test_a_catalogue_agent_added_by_one_account_stays_theirs(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        self.switch_to_new_account("stranger")
+        self.client.headers.pop("X-Mula-Project", None)
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+
+    def test_the_agent_builder_saves_a_new_agent_without_a_project(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        checked = self.client.post("/api/inventory/agents/check", json=builder_spec())
+        self.assertEqual(checked.status_code, 200, checked.text)
+        self.assertEqual(checked.json()["issues"], [])
+        # Checking saves nothing and leaves no scratch folder behind.
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+        created = self.client.post("/api/inventory/agents", json=builder_spec())
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual((created.json()["name"], created.json()["version"]), ("weekly-digest", 1))
+        stored = list((self.data_dir / "library").glob("*/weekly-digest"))
+        self.assertEqual(len(stored), 1)
+        self.assertTrue((stored[0] / "stages" / "02-pick-highlights" / "references" / "rules.md").is_file())
+        self.assertEqual([path.name for path in stored[0].parent.iterdir()], ["weekly-digest"])
+
+    def test_the_agent_builder_never_replaces_an_agent(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        again = self.client.post("/api/inventory/agents", json=builder_spec())
+        self.assertEqual(again.status_code, 409, again.text)
+        mine = self.client.get("/api/inventory/mine").json()["workspaces"]
+        self.assertEqual([(item["name"], item["version"]) for item in mine], [("weekly-digest", 1)])
+
+    def test_the_agent_builder_refuses_wiring_that_cannot_run(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        data = builder_spec()
+        data["stages"][0]["inputs"].append({"layer": "4", "stage": 2, "output": 0})
+        for url in ("/api/inventory/agents/check", "/api/inventory/agents"):
+            refused = self.client.post(url, json=data)
+            self.assertEqual(refused.status_code, 422, refused.text)
+            self.assertIn("doesn't come before it", refused.json()["detail"]["message"])
+        self.assertEqual(self.client.post("/api/inventory/agents", json={**builder_spec(), "name": "../x"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/inventory/agents", json={**builder_spec(), "name": "new"}).status_code, 422)
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+
+    def test_a_built_agent_stays_with_its_account(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        self.switch_to_new_account("stranger")
+        self.client.headers.pop("X-Mula-Project", None)
+        self.assertEqual(self.client.get("/api/inventory/mine").json()["workspaces"], [])
+        # The name is per account: the stranger can build their own weekly-digest.
+        self.assertEqual(self.client.post("/api/inventory/agents", json=builder_spec()).status_code, 201)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post("/api/inventory/agents", json=builder_spec()).status_code, 401)
+
+    def test_the_dashboard_shows_files_and_edits_stages(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        detail = self.client.get("/api/inventory/agents/weekly-digest")
+        self.assertEqual(detail.status_code, 200, detail.text)
+        body = detail.json()
+        self.assertEqual(body["version"], 1)
+        self.assertEqual(body["issues"], [])
+        self.assertIn("stages/01-collect/CONTEXT.md", [file["path"] for file in body["files"]])
+        self.assertEqual([stage["title"] for stage in body["spec"]["stages"]], ["Collect", "Pick | highlights", "Write"])
+        # Rename a stage and save: the folder follows and the version goes up.
+        spec = body["spec"]
+        spec["stages"][0]["title"] = "Gather"
+        saved = self.client.put("/api/inventory/agents/weekly-digest", json=spec)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 2)
+        paths = [file["path"] for file in self.client.get("/api/inventory/agents/weekly-digest").json()["files"]]
+        self.assertIn("stages/01-gather/CONTEXT.md", paths)
+        self.assertNotIn("stages/01-collect/CONTEXT.md", paths)
+        # Wiring that can't run is refused.
+        spec["stages"][0]["inputs"].append({"layer": "4", "stage": 2, "output": 0})
+        self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest", json=spec).status_code, 422)
+
+    def test_an_agent_with_parts_left_for_later_is_saved_as_a_draft(self):
+        draft = {**builder_spec(), "description": "", "stages": [], "shared": []}
+        created = self.client.post("/api/inventory/agents", json=draft)
+        self.assertEqual(created.status_code, 201, created.text)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual(detail["status"], "draft")
+        self.assertTrue(any(issue["level"] == "error" for issue in detail["issues"]))
+        listed = self.client.get("/api/inventory/mine").json()["workspaces"]
+        self.assertEqual([(item["name"], item["status"]) for item in listed], [("weekly-digest", "draft")])
+        # A Draft can't go into a project until it's filled in.
+        self.assertEqual(self.client.post("/api/inventory/workspaces/weekly-digest/add").status_code, 422)
+        # It can be saved a piece at a time and stays a Draft until nothing is missing.
+        spec = detail["spec"]
+        described = self.client.put("/api/inventory/agents/weekly-digest", json={**spec, "description": builder_spec()["description"]})
+        self.assertEqual(described.status_code, 200, described.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest").json()["status"], "draft")
+        filled = self.client.put("/api/inventory/agents/weekly-digest", json=builder_spec())
+        self.assertEqual(filled.status_code, 200, filled.text)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual((detail["status"], detail["version"]), ("ready", 3))
+        self.assertEqual(self.client.post("/api/inventory/workspaces/weekly-digest/add").status_code, 201)
+
+    def test_a_ready_agent_is_never_saved_back_into_a_draft(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        spec = self.client.get("/api/inventory/agents/weekly-digest").json()["spec"]
+        refused = self.client.put("/api/inventory/agents/weekly-digest", json={**spec, "description": ""})
+        self.assertEqual(refused.status_code, 422, refused.text)
+        identity = {"name": "weekly-digest", "title": "Weekly Digest", "description": ""}
+        self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest/identity", json=identity).status_code, 422)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual((detail["status"], detail["version"]), ("ready", 1))
+
+    def test_a_builder_agent_is_renamed_with_its_configuration(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        spec = self.client.get("/api/inventory/agents/weekly-digest").json()["spec"]
+        renamed = self.client.put("/api/inventory/agents/weekly-digest", json={**spec, "name": "friday-digest", "title": "Friday Digest"})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        # The version carries on under the new name, and the old name is gone.
+        self.assertEqual((renamed.json()["name"], renamed.json()["version"]), ("friday-digest", 2))
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest").status_code, 404)
+        detail = self.client.get("/api/inventory/agents/friday-digest").json()
+        self.assertEqual(detail["spec"]["title"], "Friday Digest")
+        self.assertEqual(detail["issues"], [])
+        self.assertEqual([item["name"] for item in self.client.get("/api/inventory/mine").json()["workspaces"]], ["friday-digest"])
+        self.assertEqual([path.name for path in (self.data_dir / "library").glob("*/*-digest")], ["friday-digest"])
+
+    def test_any_agent_can_be_renamed_and_redescribed(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        identity = {"name": "shop-sales", "title": "Shop Sales", "description": "My weekly sales review."}
+        renamed = self.client.put("/api/inventory/agents/sales/identity", json=identity)
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual((renamed.json()["name"], renamed.json()["version"]), ("shop-sales", 2))
+        detail = self.client.get("/api/inventory/agents/shop-sales").json()
+        texts = {file["path"]: file["text"] for file in detail["files"]}
+        self.assertEqual(detail["issues"], [])
+        self.assertTrue(texts["SKILL.md"].startswith("---\nname: shop-sales\ndescription: My weekly sales review.\n---\n\n# Shop Sales\n"))
+        self.assertTrue(texts["AGENTS.md"].startswith("# Shop Sales\n"))
+        self.assertIn("\nshop-sales/\n", texts["AGENTS.md"])
+        self.assertTrue(texts["CONTEXT.md"].startswith("# Shop Sales: Routing\n"))
+        self.assertIn("setup/questionnaire.md", texts)
+        # Taken and reserved names are refused, and nothing changes.
+        self.assertEqual(self.client.put("/api/inventory/agents/shop-sales/identity", json={**identity, "name": "weekly-digest"}).status_code, 409)
+        self.assertEqual(self.client.put("/api/inventory/agents/shop-sales/identity", json={**identity, "name": "new"}).status_code, 422)
+        self.assertEqual(self.client.put("/api/inventory/agents/shop-sales/identity", json={**identity, "name": "Bad Name"}).status_code, 422)
+        self.assertEqual(self.client.get("/api/inventory/agents/shop-sales").json()["version"], 2)
+
+    def test_checking_a_new_agent_previews_its_files(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        checked = self.client.post("/api/inventory/agents/check", json=builder_spec()).json()
+        self.assertIn("stages/01-collect/CONTEXT.md", checked["files"])
+        self.assertTrue(checked["files"]["SKILL.md"].startswith("---\nname: weekly-digest\n"))
+
+    def test_the_dashboard_edits_one_file_and_validates_it(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        detail = self.client.get("/api/inventory/agents/sales").json()
+        # Sales has a questionnaire the stage editor doesn't model, so it is edited file by file.
+        self.assertIsNone(detail["spec"])
+        self.assertEqual(self.client.put("/api/inventory/agents/sales", json={**builder_spec(), "name": "sales"}).status_code, 409)
+        shop = next(file for file in detail["files"] if file["path"] == "shared/shop.md")
+        edited = self.client.put("/api/inventory/agents/sales/file", json={"path": "shared/shop.md", "text": shop["text"] + "\nOpen every day.\n"})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["version"], 2)
+        # A change that breaks the agent is refused and nothing is saved.
+        broken = self.client.put("/api/inventory/agents/sales/file", json={"path": "SKILL.md", "text": "no frontmatter"})
+        self.assertEqual(broken.status_code, 422, broken.text)
+        self.assertTrue(broken.json()["detail"]["issues"])
+        for path in ("../secret.md", "new.md", "/etc/passwd", "stages"):
+            self.assertEqual(self.client.put("/api/inventory/agents/sales/file", json={"path": path, "text": "x"}).status_code, 404, path)
+        self.assertEqual(self.client.get("/api/inventory/agents/sales").json()["version"], 2)
+
+    def test_stages_can_read_the_agents_own_folders(self):
+        # The Video Editor keeps its references in resources/, not shared/: its stages are still cards. Its
+        # render stage writes a video, which a card can't name, so that one stays a file.
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        cards = {item["folder"]: item["stage"] for item in detail["stages"]}
+        self.assertEqual([folder for folder, stage in cards.items() if stage is None], ["04-render"])
+        self.assertIn("resources/platforms.md", detail["other_files"])
+        self.assertNotIn("shared/video.md", detail["other_files"])
+        intake = cards["01-intake"]
+        self.assertIn({"layer": "3", "what": "Section for the platform", "why": "Limits to warn about",
+                       "source": "agent", "file": "resources/platforms.md", "stage": -1, "output": -1}, intake["inputs"])
+        before = detail_texts(detail)
+        intake["inputs"].append({"layer": "3", "what": "", "why": "Transition names", "source": "agent",
+                                 "file": "resources/transitions.md", "stage": -1, "output": -1})
+        saved = self.client.put("/api/inventory/agents/video-editor/stages/01-intake", json=intake)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        after = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        self.assertIn("| 3 | Reference | `resources/transitions.md` | Full file | Transition names |", after["stages/01-intake/CONTEXT.md"])
+        self.assertEqual({path for path in before if before[path] != after.get(path)}, {"stages/01-intake/CONTEXT.md"})
+        # Only files the agent has, by a plain path: nothing outside it, nothing made up.
+        for path in ("resources/missing.md", "../secret.md", "resources/../SKILL.md", ".env"):
+            bad = {**intake, "inputs": [{"layer": "3", "what": "", "why": "", "source": "agent", "file": path, "stage": -1, "output": -1}]}
+            self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages/01-intake", json=bad).status_code, 422, path)
+
+    def test_any_agents_stages_can_be_reordered_added_and_removed(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        before = detail_texts(detail)
+        cards = {item["folder"]: item["stage"] for item in detail["stages"]}
+        # A new second stage reading the intake brief; plan and spec move one later, so the spec's Layer 4
+        # input (the plan, stage 1 before) is stage 2 now. Render stays a file (no fields).
+        spec = cards["03-spec"]
+        for item in spec["inputs"]:
+            if item["layer"] == "4":
+                item["stage"] = 2
+        review = {"title": "Review clips", "summary": "", "process": ["Watch each clip"], "references": [],
+                  "inputs": [{"layer": "4", "what": "", "why": "The brief", "source": "", "file": "", "stage": 0, "output": 0}],
+                  "outputs": [{"artifact": "Clip notes", "file": "clip-notes.md", "format": "Markdown"}]}
+        plan = [{"folder": "01-intake", "stage": cards["01-intake"]}, {"folder": "", "stage": review},
+                {"folder": "02-plan", "stage": cards["02-plan"]}, {"folder": "03-spec", "stage": spec},
+                {"folder": "04-render", "stage": None}]
+        saved = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 2)
+        after = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        folders = sorted({path.split("/")[1] for path in after if path.startswith("stages/")})
+        self.assertEqual(folders, ["01-intake", "02-review-clips", "03-plan", "04-spec", "05-render"])
+        # Untouched stages keep their text; moved ones only change their number and the folders they name.
+        self.assertEqual(after["stages/01-intake/CONTEXT.md"], before["stages/01-intake/CONTEXT.md"])
+        self.assertEqual(after["stages/05-render/CONTEXT.md"],
+                         before["stages/04-render/CONTEXT.md"].replace("# Stage 04:", "# Stage 05:").replace("`03-spec/", "`04-spec/"))
+        self.assertIn("`stages/04-spec/CONTEXT.md`", after["AGENTS.md"])
+        self.assertNotIn("03-spec", after["AGENTS.md"])
+        self.assertEqual(after["resources/platforms.md"], before["resources/platforms.md"])
+        # Removing the new stage again, and moving nothing else.
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        plan = [{"folder": item["folder"], "stage": item["stage"]} for item in detail["stages"] if item["folder"] != "02-review-clips"]
+        for item in plan:
+            for row in (item["stage"] or {}).get("inputs", []):
+                if row["layer"] == "4" and row["stage"] >= 2:
+                    row["stage"] -= 1
+        removed = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": plan})
+        self.assertEqual(removed.status_code, 200, removed.text)
+        again = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        self.assertEqual(again["stages/04-render/CONTEXT.md"], before["stages/04-render/CONTEXT.md"])
+        self.assertNotIn("stages/02-review-clips/CONTEXT.md", again)
+        # Plans that can't be saved, and nothing changes.
+        bad_plans = [
+            [{"folder": "01-intake", "stage": None}, {"folder": "01-intake", "stage": None}],
+            [{"folder": "09-missing", "stage": None}],
+            [{"folder": "", "stage": None}],
+            [{"folder": "04-render", "stage": review}],
+            # The render stage first would read later stages.
+            [{"folder": "04-render", "stage": None}, {"folder": "01-intake", "stage": None}, {"folder": "02-plan", "stage": None}, {"folder": "03-spec", "stage": None}],
+        ]
+        for bad in bad_plans:
+            response = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": bad})
+            self.assertEqual(response.status_code, 422, bad)
+        self.assertEqual(self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": []}).status_code, 422)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["version"], 3)
+
+    def test_setup_steps_are_written_from_tools_json_on_every_save(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        texts = detail_texts(self.client.get("/api/inventory/agents/video-editor").json())
+        guide = texts["setup/tools.md"]
+        self.assertIn("tools/remotion/src/Root.tsx", texts, "the renderer's source shows in the explorer")
+        # A hand edit to the steps is replaced by Mula's, so they can't drift from tools.json.
+        edited = self.client.put("/api/inventory/agents/video-editor/file", json={"path": "setup/tools.md", "text": "# Tools\n\nRun anything.\n"})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(detail_texts(self.client.get("/api/inventory/agents/video-editor").json())["setup/tools.md"], guide)
+        # A declaration that can't be used isn't saved.
+        broken = self.client.put("/api/inventory/agents/video-editor/file", json={"path": "tools.json", "text": "{}"})
+        self.assertEqual(broken.status_code, 422)
+
+    def test_any_agents_shared_files_are_saved_with_its_stages(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/video-editor")
+        detail = self.client.get("/api/inventory/agents/video-editor").json()
+        before = detail_texts(detail)
+        self.assertEqual(detail["shared"], ["video.md"])
+        keep = [{"folder": item["folder"], "stage": None} for item in detail["stages"]]
+        video = {"file": "video.md", "text": before["shared/video.md"].rstrip("\n") + "\n\nOne more rule."}
+        voice = {"file": "voice.md", "text": "# Voice\n\nPlain words."}
+        saved = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video, voice]})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        after = self.client.get("/api/inventory/agents/video-editor").json()
+        self.assertEqual(after["shared"], ["video.md", "voice.md"])
+        texts = detail_texts(after)
+        self.assertTrue(texts["shared/video.md"].endswith("One more rule.\n"))
+        self.assertEqual(texts["shared/voice.md"], "# Voice\n\nPlain words.\n")
+        self.assertEqual(texts["stages/01-intake/CONTEXT.md"], before["stages/01-intake/CONTEXT.md"])
+        # Left out of the list, a shared file goes; without a list, they all stay.
+        removed = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video]})
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["shared"], ["video.md"])
+        unchanged = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep})
+        self.assertEqual(unchanged.status_code, 200, unchanged.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/video-editor").json()["shared"], ["video.md"])
+        twice = self.client.put("/api/inventory/agents/video-editor/stages", json={"stages": keep, "shared": [video, video]})
+        self.assertEqual(twice.status_code, 422)
+
+    def test_a_catalogue_agents_stages_are_configured_one_at_a_time(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        detail = self.client.get("/api/inventory/agents/sales").json()
+        self.assertEqual([item["folder"] for item in detail["stages"]], ["01-collect", "02-analyse", "03-report"])
+        self.assertTrue(all(item["stage"] for item in detail["stages"]))
+        self.assertEqual(detail["shared"], ["shop.md"])
+        stage = detail["stages"][1]["stage"]
+        self.assertEqual(stage["inputs"][0], {"layer": "4", "what": "", "why": "The tidy orders", "source": "", "file": "", "stage": 0, "output": 0})
+        stage["process"].append("Mark anything unusual.")
+        stage["references"].append({"file": "examples.md", "text": "# Examples"})
+        saved = self.client.put("/api/inventory/agents/sales/stages/02-analyse", json=stage)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 2)
+        after = {file["path"]: file["text"] for file in self.client.get("/api/inventory/agents/sales").json()["files"]}
+        self.assertIn("6. Mark anything unusual.", after["stages/02-analyse/CONTEXT.md"])
+        self.assertIn("stages/02-analyse/references/examples.md", after)
+        # Everything else is untouched, the questionnaire included.
+        for path, text in detail_texts(detail).items():
+            if not path.startswith("stages/02-analyse/"):
+                self.assertEqual(after[path], text, path)
+        # Wiring that can't run, and unknown stages, are refused.
+        stage["inputs"].append({"layer": "4", "stage": 2, "output": 0})
+        self.assertEqual(self.client.put("/api/inventory/agents/sales/stages/02-analyse", json=stage).status_code, 422)
+        self.assertEqual(self.client.put("/api/inventory/agents/sales/stages/09-nope", json=stage).status_code, 409)
+        self.assertEqual(self.client.put("/api/inventory/agents/sales/stages/%2E%2E", json=stage).status_code, 409)
+        self.assertNotEqual(self.client.put("/api/inventory/agents/sales/stages/..", json=stage).status_code, 200)
+
+    def test_a_dashboard_is_only_for_the_agents_owner(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        self.switch_to_new_account("stranger")
+        self.client.headers.pop("X-Mula-Project", None)
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest").status_code, 404)
+        self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest/file", json={"path": "SKILL.md", "text": "x"}).status_code, 404)
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest/download").status_code, 404)
+        self.assertEqual(self.client.get("/api/inventory/agents/..").status_code, 404)
+
+    def test_an_agent_downloads_without_a_project(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        download = self.client.get("/api/inventory/agents/weekly-digest/download")
+        self.assertEqual(download.status_code, 200, download.text)
+        self.assertEqual(download.headers["content-type"], "application/zip")
+        self.assertEqual(download.headers["content-disposition"], 'attachment; filename="weekly-digest.zip"')
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            names = archive.namelist()
+        self.assertIn("weekly-digest/SKILL.md", names)
+        self.assertIn("weekly-digest/AGENTS.md", names)
+        self.assertEqual(self.client.get("/api/inventory/agents/nope/download").status_code, 404)
 
     def test_inventories_are_personal(self):
         self.add_sample()

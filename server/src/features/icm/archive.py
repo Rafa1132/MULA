@@ -1,7 +1,7 @@
 """Workspaces as .zip files: export one, and unpack an uploaded one safely.
 
-An uploaded zip is untrusted. It is limited in size and file count, may hold only text files in one
-top-level folder, and is unpacked into a fresh folder without trusting any path, size or file type
+An uploaded zip is untrusted. It is limited in size and file count, may hold only text files (and a tool's source
+files, see tools.py) in one top-level folder, and is unpacked into a fresh folder without trusting any path, size or file type
 the zip claims. The caller validates the result before anything reaches a project or the inventory."""
 
 import io
@@ -9,7 +9,7 @@ import stat
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import validator
+from . import tools, validator
 from .files import source_files, write_new
 
 MAX_ZIP_BYTES = 5_000_000
@@ -19,6 +19,9 @@ TEXT_SUFFIXES = {".md", ".txt", ".json", ".csv", ".yaml", ".yml"}
 ALLOWED_NAMES = {".gitkeep", "LICENSE"}
 # What macOS's Finder adds to zips it makes; skipped rather than refused.
 IGNORED = {"__MACOSX", ".DS_Store"}
+# What running an agent locally adds to its folder (installed tools and the record of them); skipped, so an
+# agent that was set up on someone's computer can still be zipped and uploaded.
+IGNORED |= tools.LOCAL_ONLY
 
 
 class ArchiveError(Exception):
@@ -50,7 +53,10 @@ def is_link(info: zipfile.ZipInfo) -> bool:
 
 
 def allowed_file(path: PurePosixPath) -> bool:
-    return path.name in ALLOWED_NAMES or path.suffix.lower() in TEXT_SUFFIXES
+    """`path` includes the workspace's folder. Source files are allowed only in a tool's project (tools/<name>/)."""
+    if path.name in ALLOWED_NAMES or path.suffix.lower() in TEXT_SUFFIXES:
+        return True
+    return path.suffix.lower() in tools.CODE_SUFFIXES and len(path.parts) > 3 and path.parts[1] == "tools"
 
 
 def unpack(data: bytes, destination: Path) -> Path:
@@ -79,7 +85,7 @@ def unpack(data: bytes, destination: Path) -> Path:
             if len(path.parts) < 2:
                 raise ArchiveError("Put the workspace's files inside one folder named after the workspace.")
             if not allowed_file(path):
-                raise ArchiveError(f"\"{info.filename}\" isn't a text file. Workspaces may only contain .md, .txt, .json, .csv, .yaml and .yml files.")
+                raise ArchiveError(f"\"{info.filename}\" isn't a text file. Workspaces may only contain .md, .txt, .json, .csv, .yaml and .yml files, plus .ts and .tsx inside tools/<name>/.")
             files.append((info, path))
         if len(tops) != 1:
             raise ArchiveError("The zip must hold exactly one folder: the workspace.")

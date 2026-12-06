@@ -48,7 +48,7 @@ try {
   const sync = page.getByRole("article", { name: "Store app" });
   await sync.getByText("Needs attention").waitFor();
   await sync.getByText("The Tokopedia sign-in expired. Reconnect to resume syncing.").waitFor();
-  await sync.getByText("Store", { exact: true }).waitFor();
+  await sync.getByText("Sales", { exact: true }).waitFor();
   const invoice = page.getByRole("article", { name: "Invoice maker" });
   await invoice.getByText("Not connected").waitFor();
   await invoice.getByText("Never").waitFor();

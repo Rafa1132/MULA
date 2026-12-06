@@ -17,10 +17,10 @@ function toWorkspace() {
  * visitor, one centred card to log in or create an account, filling the first screen. Someone
  * already signed in gets a button to their workspace in its place. What Mula is follows below.
  */
-export default function Landing() {
-  const viewer = useViewer();
+export default function Landing({ viewer: initialViewer }: { viewer?: Viewer }) {
+  const viewer = useViewer(initialViewer);
   return <div className="landing">
-    <LandingNav />
+    <LandingNav viewer={initialViewer} />
     <main className="landing-main">
       <h1 className="landing-title">Run what&rsquo;s next</h1>
       <p className="landing-tagline">Your business, your agents, one ongoing conversation.</p>

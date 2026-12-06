@@ -138,21 +138,22 @@ try {
   await keys.getByRole("heading", { level: 1, name: "Mula Catalogue" }).waitFor();
   // A page of its own: no top bar.
   assert.equal(await keys.locator(".landing-nav").count(), 0);
-  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Store", "Marketing", "Sales", "Customer service"]);
+  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Sales", "Customer service", "Video editor"]);
   assert.equal(await keys.getByRole("button", { name: "Apps" }).count(), 0);
-  await keys.getByLabel("Search the catalogue").fill("promo");
-  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Marketing"]);
+  await keys.getByLabel("Search the catalogue").fill("captions");
+  assert.deepEqual(await keys.locator(".product-name").allTextContents(), ["Video editor"]);
   await keys.getByLabel("Search the catalogue").fill("zzzz");
   await keys.getByText("Nothing matches that search.").waitFor();
 
-  // A product page: readable signed out. Every listed agent is a placeholder, so its button says
-  // Coming soon. Apps and the Operator have no page.
+  // A product page: readable signed out. Sales is a real agent, so a visitor is asked to log in to
+  // add it. The old placeholder agents are gone. Apps and the Operator have no page.
   await keys.goto(baseURL + "/mula-catalogue/sales");
   await keys.getByRole("heading", { level: 1, name: "Sales" }).waitFor();
   assert.equal(await keys.locator(".landing-nav").count(), 0);
   assert.equal(await keys.getByRole("link", { name: "← All of the Catalogue" }).getAttribute("href"), "/mula-catalogue");
-  await keys.getByRole("button", { name: "Coming soon" }).waitFor();
-  for (const path of ["/mula-catalogue/operator", "/mula-catalogue/tokopedia-sync", "/mula-catalogue/not-a-real-entry"]) {
+  // Logging in from here comes back to this page, to add the agent.
+  assert.equal(await keys.getByRole("link", { name: "Log in to add" }).getAttribute("href"), "/login?next=%2Fmula-catalogue%2Fsales");
+  for (const path of ["/mula-catalogue/store", "/mula-catalogue/marketing", "/mula-catalogue/operator", "/mula-catalogue/tokopedia-sync", "/mula-catalogue/not-a-real-entry"]) {
     const missing = await keys.goto(baseURL + path);
     assert.equal(missing.status(), 404, path);
   }

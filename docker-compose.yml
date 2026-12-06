@@ -36,6 +36,8 @@ services:
     volumes:
       - mula-workspaces:/app/.runtime/workspaces
       - mula-connect-sessions:/app/.runtime/connect_sessions
+      - mula-library:/app/.runtime/library
+      - mula-users:/app/.runtime/users
     depends_on:
       postgres:
         condition: service_healthy
@@ -69,3 +71,8 @@ volumes:
   # Mula Connect: each chat's Claude session, carried between teammates' computers. Without a
   # volume a rebuild of api erases them, and the next turn loses the chat's memory.
   mula-connect-sessions:
+  # Each account's own agents (the inventory: Catalogue copies and agents made in the builder). Every
+  # folder the api writes under /app/.runtime needs a volume, or rebuilding the api erases it.
+  mula-library:
+  # Each account's USER.md, the personal notes Mula keeps outside every project.
+  mula-users:

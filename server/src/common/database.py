@@ -145,8 +145,12 @@ def new_pool(url: str, name: str) -> ConnectionPool:
             "MULA_DATABASE_URL is not set. Add it to server/.env (see server/README.md, 'Database')."
         )
     # autocommit: transactions are started explicitly by `transaction()`, never implicitly by psycopg.
+    # check: Neon closes connections that sit idle, so a pooled connection can be dead by the time a
+    # request takes it ("SSL connection has been closed unexpectedly"). The pool tests each one with a
+    # quick query before handing it out and replaces a dead one; one round trip per request.
     return ConnectionPool(
         url, min_size=0, max_size=POOL_SIZE, open=True, timeout=CONNECT_TIMEOUT_SECONDS, name=name,
+        check=ConnectionPool.check_connection,
         kwargs={"row_factory": dict_row, "options": connection_options(SCHEMA), "autocommit": True},
     )
 

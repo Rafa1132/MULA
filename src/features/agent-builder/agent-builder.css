@@ -1,0 +1,300 @@
+/* An agent's configuration page (/agents/new and /agents/<name>), laid out like a code editor: a top bar,
+   an explorer on the left that can be hidden, and an editor area with tabs. Monochrome: emphasis is weight
+   and grey fills, never colour, and no bright outlines (in dark mode the ink is near white). Panels are
+   separated by 1px shadows in the line colour rather than borders. */
+.agent-page { display: flex; flex-direction: column; height: 100dvh; background: var(--background); color: var(--ink); }
+.agent-topbar { display: flex; align-items: center; gap: 12px; flex: none; height: 52px; padding: 0 14px; background: var(--surface); box-shadow: 0 1px 0 var(--line); position: relative; z-index: 2; }
+/* The way back and the Files toggle: outlined, labelled buttons, so both are plain to see. */
+.agent-back, .agent-files { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-decoration: none; }
+.agent-back:hover, .agent-files:hover { border-color: var(--muted); }
+.agent-files[aria-pressed="true"] { background: var(--raised); }
+.agent-topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.agent-topbar-actions .account-submit, .agent-topbar-actions .account-toggle { padding: 8px 16px; }
+/* Download is a link styled as the outlined button, so it needs no underline. */
+.agent-topbar-actions a.account-toggle { text-decoration: none; }
+.agent-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.agent-body { display: flex; flex: 1; min-height: 0; }
+.agent-message { margin: 48px auto; max-width: 520px; padding: 0 20px; line-height: 1.6; }
+.agent-message .builder-actions { margin-top: 14px; }
+.agent-message a { text-decoration: none; }
+
+/* The toggle: a panel glyph, its left column filled while the explorer shows. */
+
+/* The explorer: dense rows, chevrons and indent guides, like a code editor's file tree. */
+.agent-explorer { flex: none; width: 260px; overflow: auto; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+/* A slim scrollbar, the way a code editor's side bar has: 6px, no track, darker only while hovered.
+   Chrome and Safari read the ::-webkit-scrollbar rules (Chrome ignores them once scrollbar-width is set,
+   so the standard properties are only given where those rules don't exist, i.e. Firefox). */
+.agent-explorer::-webkit-scrollbar { width: 6px; height: 6px; }
+.agent-explorer::-webkit-scrollbar-track { background: transparent; }
+.agent-explorer::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.agent-explorer::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.agent-explorer::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  .agent-explorer { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+}
+/* The explorer's right edge: a wide, invisible grab area over the 1px line, which turns grey while hovered or
+   dragged. The page width is set by ExplorerResizer. */
+.explorer-resizer { position: relative; z-index: 3; flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; touch-action: none; }
+.explorer-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 3px; background: transparent; transition: background .12s var(--ease); }
+.explorer-resizer:hover::after, .explorer-resizer:focus-visible::after, .explorer-resizing .explorer-resizer::after { background: var(--muted); }
+.explorer-resizer:focus-visible { outline: none; }
+/* While dragging, the whole page shows the resize cursor and text isn't selected by accident. */
+.explorer-resizing { cursor: col-resize; user-select: none; }
+.explorer { padding-bottom: 16px; font-size: 13px; }
+.explorer-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 16px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.explorer-head-actions { display: flex; gap: 2px; }
+.explorer-icon { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 14px; }
+.explorer-icon:hover { background: var(--raised); color: var(--ink); }
+.explorer-icon .icon { width: 15px; height: 15px; }
+.explorer-list { position: relative; list-style: none; margin: 0; padding: 0; }
+/* Indent guide: a faint line down a folder's contents, under its chevron (Explorer sets --guide). */
+.explorer-list::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--guide, 16px); width: 1px; background: var(--line); pointer-events: none; }
+.explorer-row { display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; padding-right: 10px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.explorer-row:hover { background: var(--raised); }
+.explorer-row:focus-visible { outline: none; background: var(--raised); box-shadow: inset 0 0 0 1px var(--muted); }
+.explorer-root { padding-left: 8px; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.explorer-chevron, .explorer-chevron-space { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
+.explorer-chevron .icon { width: 14px; height: 14px; transition: rotate .12s var(--ease); }
+.explorer-chevron-closed .icon { rotate: -90deg; }
+.explorer-type { display: inline-grid; place-items: center; flex: none; width: 18px; color: var(--muted); }
+.explorer-type .icon { width: 14px; height: 14px; }
+.explorer-type-file { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: -.02em; }
+.explorer-name { overflow: hidden; text-overflow: ellipsis; }
+.explorer-layer { margin-left: auto; padding-left: 8px; font-size: 10px; color: var(--muted); }
+.explorer-file-active { background: var(--raised); font-weight: 500; }
+.explorer-file-preview .explorer-name { font-style: italic; color: var(--muted); }
+.explorer-file-active.explorer-file-preview .explorer-name { color: var(--ink); }
+
+/* The editor area: tabs across the top, then the open tab. */
+.agent-editor { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.agent-tabs { display: flex; flex: none; overflow-x: auto; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+.agent-tab { display: flex; align-items: center; flex: none; max-width: 220px; color: var(--muted); box-shadow: inset -1px 0 0 var(--line); }
+.agent-tab:hover { color: var(--ink); }
+/* The open tab joins the panel below: same background, no line under it. */
+.agent-tab-active { background: var(--background); color: var(--ink); }
+.agent-tab-label { height: 36px; padding: 0 6px 0 14px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-tab-label:only-child { padding-right: 14px; }
+.agent-tab-label:focus-visible, .agent-tab-close:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--muted); }
+.agent-tab-close { display: grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: 15px; }
+.agent-tab-close:hover { background: var(--raised); }
+.agent-panel { flex: 1; min-height: 0; overflow: auto; }
+
+/* The configuration tab: one section per layer. */
+/* The sectors' header: underlined tabs, kept in view while the sector scrolls. */
+/* A saved agent's page reads in a centered column, wider on the Stages tab for its cards. */
+.agent-column { width: min(760px, 100%); margin: 0 auto; padding: 0 clamp(16px, 3vw, 24px); }
+.agent-column-wide { width: min(1200px, 100%); }
+.agent-column .config { padding-left: 0; padding-right: 0; }
+.agent-column .config-nav { padding: 0; }
+.agent-head { display: flex; flex-direction: column; gap: 20px; padding: 32px 0 20px; }
+.agent-head-top { display: flex; align-items: center; gap: 16px; }
+.agent-head-portrait { width: 56px; flex: none; }
+.agent-head-portrait .catalogue-frame-agent { border-radius: 14px; }
+.agent-head-portrait .catalogue-fallback { font-size: 22px; }
+.agent-head-text { flex: 1; min-width: 0; }
+.agent-head-text h1 { margin: 0; font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.agent-head-text p { margin: 4px 0 0; font-size: 13px; }
+.agent-head-add { flex: none; padding: 8px 16px; }
+.agent-head-stages-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 13px; }
+/* The stages in one row, in run order, joined by chevrons; each opens the Stages tab. */
+.stage-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.stage-strip li { display: flex; align-items: center; gap: 6px; flex: 1 1 120px; min-width: 0; }
+.stage-strip li + li::before { content: "›"; color: var(--muted); }
+.stage-strip-item { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-strip-item:hover { border-color: var(--muted); }
+/* Add to project: a window listing the account's projects. */
+.agent-dialog { width: min(480px, calc(100% - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--background); color: var(--ink); box-shadow: var(--shadow); }
+.agent-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.agent-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.agent-dialog-head h2 { margin: 0; font-size: 18px; }
+.agent-dialog .notice { margin: 0 0 12px; }
+.project-picker { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.project-picker-item { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; text-align: left; }
+.project-picker-item:hover:not(:disabled) { border-color: var(--muted); }
+.config-nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; overflow-x: auto; padding: 0 clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); scrollbar-width: none; }
+.config-nav-tab { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; box-shadow: inset 0 -2px 0 transparent; }
+.config-nav-tab:hover { color: var(--ink); }
+.config-nav-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.config-nav-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--muted); border-radius: 6px; }
+.config { display: flex; flex-direction: column; gap: 24px; padding: 24px clamp(16px, 3vw, 36px) 80px; }
+.config-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.config-agent, .config-shared, .config-check { max-width: 1040px; }
+.config-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
+.config-intro { margin: -6px 0 0; max-width: 80ch; font-size: 13px; line-height: 1.5; }
+.config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+#config-folder-hint, #wizard-folder-hint { font-family: var(--mono); font-size: 11.5px; }
+
+/* Fields. The global textarea is the chat box's, so these set their own. */
+.builder-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500; }
+.builder-field small { font-size: 12px; font-weight: 400; }
+.builder-field .pill { margin-left: 6px; }
+/* The stage's own title and summary are edited in place, with a ring only while focused. */
+:is(.stage-detail-title, .stage-detail-summary):focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
+.builder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.builder-grow { flex: 1; }
+.builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.builder-path { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.builder-remove { color: var(--muted); }
+.builder-list { margin: 0; padding-left: 18px; line-height: 1.8; }
+.builder-files { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.builder-file { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.builder-files-compact { gap: 8px; }
+.builder-files-compact .builder-file { padding: 10px; background: var(--raised); box-shadow: none; }
+.builder-files-compact .field { padding: 8px 10px; font-size: 13px; }
+.builder-files-compact .field-tall { min-height: 80px; }
+
+/* The stages: a row of small cards in run order, joined by arrows, scrolling sideways when there are many. */
+.stage-board-wrap { margin: 0 calc(-1 * clamp(16px, 3vw, 36px)); padding: 4px clamp(16px, 3vw, 36px) 16px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.stage-board { display: flex; align-items: flex-start; width: max-content; margin: 0; padding: 0; list-style: none; }
+.stage-slot { position: relative; flex: none; }
+.stage-slot-dragging { opacity: .35; }
+/* Where a dragged card will land: a grey bar in the gap beside this card. */
+.stage-slot-drop-before::before, .stage-slot-drop-after::before { content: ""; position: absolute; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--muted); }
+.stage-slot-drop-before::before { left: -21px; }
+.stage-slot-drop-after::before { right: -21px; }
+.stage-arrow { flex: none; align-self: center; width: 40px; text-align: center; color: var(--muted); font-size: 18px; }
+
+/* A stage on the board: small, draggable, clicked to open its details below the row. */
+.stage-tile { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 220px; min-height: 132px; padding: 12px 14px; border: 1px solid transparent; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: grab; transition: background .12s var(--ease), translate .12s var(--ease); }
+.stage-tile:hover { translate: 0 -1px; box-shadow: var(--shadow-hover); }
+.stage-tile:active { cursor: grabbing; }
+/* The open stage: a grey fill and edge, joined to its details by the same fill. */
+.stage-tile-selected { background: var(--raised); border-color: var(--line); }
+.stage-tile:focus-visible { outline: none; border-color: var(--muted); }
+.stage-tile-head { display: flex; align-items: center; gap: 6px; }
+.stage-tile-grip { color: var(--muted); letter-spacing: -2px; user-select: none; }
+.stage-tile-flag { margin-left: auto; }
+.stage-tile-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-tile-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.stage-tile-meta { margin-top: auto; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.stage-card-number { flex: none; font-family: var(--mono); font-size: 12px; }
+.stage-tile-selected .stage-card-number { background: var(--surface); }
+.stage-card-folder { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.stage-card-problems { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--raised); font-size: 12.5px; font-weight: 500; line-height: 1.5; }
+
+/* The open stage's details, under the row. */
+.stage-board-area { display: flex; flex-direction: column; gap: 4px; }
+.stage-detail { display: flex; flex-direction: column; gap: 10px; max-width: 1040px; padding: 18px 20px 14px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.stage-detail-head { display: flex; align-items: center; gap: 10px; }
+.stage-detail-title, .stage-detail-summary { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
+.stage-detail-title { font-size: 18px; font-weight: 600; }
+.stage-detail-title:hover, .stage-detail-summary:hover { background: var(--raised); }
+.stage-detail-summary { display: block; flex: none; min-height: 0; max-height: none; resize: none; color: var(--muted); font-size: 13.5px; line-height: 1.5; field-sizing: content; }
+.stage-detail-file-title { flex: 1; margin: 0; font-family: var(--mono); font-size: 15px; font-weight: 600; }
+.stage-detail-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+.stage-detail-actions .icon-button { padding: 4px 9px; font-size: 14px; }
+.stage-detail-delete { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+.stage-detail-delete:hover:not(:disabled) { color: var(--ink); }
+.stage-detail-open { align-self: flex-start; padding: 7px 14px; font-size: 13px; }
+.stage-detail p { margin: 0; }
+/* Reads, Steps, Writes and References side by side when there's room. */
+.stage-detail-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 18px; align-items: start; }
+
+/* Each part of a stage (Reads, Steps, Writes, References) folds open and closed. */
+.stage-section summary { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; list-style: none; }
+.stage-section summary::-webkit-details-marker { display: none; }
+.stage-section summary::before { content: "▸"; font-size: 10px; transition: rotate .12s var(--ease); }
+.stage-section[open] summary::before { rotate: 90deg; }
+.stage-section summary:hover { background: var(--raised); color: var(--ink); }
+.stage-section summary:focus-visible { outline: none; background: var(--raised); color: var(--ink); }
+.stage-section-count { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0; }
+.stage-section-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 8px; }
+
+.stage-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--raised); }
+.stage-row-head, .stage-row-fields { display: flex; align-items: center; gap: 6px; }
+.stage-row-kind { flex: 1; font-size: 12px; font-weight: 600; }
+.stage-row .icon-button, .stage-steps .icon-button { flex: none; display: inline-grid; padding: 2px 7px; font-size: 15px; }
+.stage-field { padding: 7px 9px; border-radius: 8px; font-size: 13px; }
+.stage-field-quiet { color: var(--muted); }
+.stage-field-kind { flex: none; width: auto; }
+.stage-path { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.stage-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 22px; color: var(--muted); font-size: 13px; }
+.stage-steps li { padding-left: 2px; }
+.stage-steps li > * { vertical-align: middle; }
+.stage-steps .stage-field { width: calc(100% - 34px); color: var(--ink); }
+.stage-add-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage-add { padding: 5px 10px; border: 1px dashed var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: inherit; font-size: 12px; }
+.stage-add:hover { border-style: solid; background: var(--raised); color: var(--ink); }
+.stage-detail-actions .icon-button:disabled, .stage-detail-delete:disabled, .stage-row .icon-button:disabled, .stage-steps .icon-button:disabled { opacity: .3; }
+
+.stage-slot-add { flex: none; margin-left: 40px; }
+.stage-card-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 160px; min-height: 132px; border: 1.5px dashed var(--line); border-radius: 16px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.stage-card-add:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
+.stage-card-add-plus { font-size: 26px; font-weight: 300; line-height: 1; }
+
+/* A file in a tab. */
+.file-view { display: flex; flex-direction: column; gap: 12px; padding: 20px clamp(16px, 3vw, 36px) 60px; }
+.file-view-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.file-view-path { margin: 0; font-family: var(--mono); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.file-view-text { margin: 0; padding: 16px 18px; border-radius: 12px; background: var(--surface); font-family: var(--mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-size: 12.5px; }
+.file-view p { margin: 0; }
+
+/* On a phone the explorer slides over the editor instead of beside it. */
+@media (max-width: 760px) {
+  .agent-body { position: relative; }
+  .agent-explorer { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; width: min(280px, 85vw) !important; box-shadow: var(--shadow-hover); }
+  /* On a phone the explorer slides over the editor, so there's no edge to drag. */
+  .explorer-resizer { display: none; }
+  .agent-status { display: none; }
+  .agent-head-top { flex-wrap: wrap; }
+  .stage-tile { width: min(220px, 70vw); }
+  .stage-detail-sections { grid-template-columns: 1fr; }
+  .wizard-column { padding-top: 24px; gap: 24px; }
+  .wizard-step-state { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .explorer-chevron .icon, .stage-section summary::before, .stage-tile, .wizard-bar span { transition: none; }
+}
+
+/* Creating an agent: a centered page, one step per screen. The column is narrow for reading and typing and
+   widens on the Stages step, where the cards run left to right. The progress is at the top; the step's
+   actions stay in view at the bottom while the step scrolls. */
+.wizard { flex: 1; min-width: 0; overflow-y: auto; background: var(--background); }
+.wizard-column { display: flex; flex-direction: column; gap: 32px; min-height: 100%; width: min(680px, 100%); margin: 0 auto; padding: 40px 16px 0; }
+.wizard-wide .wizard-column { width: min(1040px, 100%); }
+.wizard-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wizard-top h1 { font-size: 13px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+
+.wizard-progress { display: grid; gap: 16px; }
+.wizard-stepper { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; }
+.wizard-step { position: relative; }
+/* The line from each step to the next, solid once the step is left behind. */
+.wizard-step:not(:last-child)::after { content: ""; position: absolute; top: 14px; left: 40px; right: 8px; height: 1px; background: var(--line); }
+.wizard-step-done:not(:last-child)::after, .wizard-step-skipped:not(:last-child)::after { background: var(--muted); }
+.wizard-step-button { display: flex; align-items: flex-start; gap: 10px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+button.wizard-step-button { cursor: pointer; }
+button.wizard-step-button:hover .wizard-step-label { text-decoration: underline; }
+button.wizard-step-button:focus-visible { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: 6px; }
+.wizard-marker { position: relative; z-index: 1; display: grid; flex: none; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--background); color: var(--muted); font-size: 12px; font-weight: 600; }
+.wizard-step-current .wizard-marker { border-color: var(--ink); background: var(--ink); color: var(--background); }
+.wizard-step-done .wizard-marker { border-color: var(--ink); color: var(--ink); }
+.wizard-step-skipped .wizard-marker { border-style: dashed; border-color: var(--muted); }
+.wizard-step-text { position: relative; z-index: 1; display: grid; gap: 2px; padding-right: 12px; background: var(--background); }
+.wizard-step-label { font-size: 14px; color: var(--muted); }
+.wizard-step-current .wizard-step-label, .wizard-step-done .wizard-step-label { color: var(--ink); }
+.wizard-step-current .wizard-step-label { font-weight: 600; }
+.wizard-step-state { color: var(--muted); font-size: 12px; }
+.wizard-bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.wizard-bar span { display: block; height: 100%; background: var(--ink); transition: width .3s var(--ease); }
+
+/* The step itself: its heading centered over the column, its fields full width under it. */
+.wizard-body { display: grid; align-content: start; gap: 20px; }
+.wizard-step-head { display: grid; gap: 6px; justify-items: center; text-align: center; padding-bottom: 4px; }
+.wizard-step-head h2 { font-size: clamp(22px, 2.4vw, 28px); }
+.wizard-step-head p { margin: 0; max-width: 52ch; }
+/* The heading takes focus when a step opens, for keyboard and screen reader users; it isn't a control. */
+.wizard-step-head h2:focus { outline: none; }
+.wizard-count { color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.wizard-draft-note { margin: 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+/* The stage cards' own side margins are for the editor's padding; in the column they line up with it. */
+.wizard .stage-board-wrap { margin: 0; padding-left: 0; padding-right: 0; }
+
+.wizard-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: auto; padding: 16px 0 24px; background: var(--background); box-shadow: 0 -1px 0 var(--line); }
+.wizard-foot-gap { flex: 1; }
+
+/* A Draft's note above the sectors: what it still needs before it can join a project. */
+.config-draft { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.config-draft p { margin: 0; }
+.config-draft ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }

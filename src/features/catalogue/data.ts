@@ -84,6 +84,11 @@ export type CatalogueEntry = {
    * (services/launch.ts); apps without one have nothing to open yet.
    */
   launchUrl?: string;
+  /**
+   * Agents only: the ICM agent folder Mula ships for this entry (server/icm/catalogue/<name>/).
+   * "Add agent" copies it into the signed-in account's inventory; entries without one can't be added.
+   */
+  agentTemplate?: string;
   /** True for invented entries that have no real counterpart yet. */
   placeholder: boolean;
   /** App entries only: connection details for My apps. */
@@ -127,64 +132,55 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     placeholder: false,
   },
   {
-    id: "store",
-    name: "Store",
-    type: "agent",
-    description: "Keeps an eye on your online store's orders, stock and listings.",
-    longDescription: "The Store agent will watch your online store for you: new orders, items running low and listings that need fixing. It will tell you what needs doing first.",
-    status: "coming_soon",
-    price: FREE,
-    tags: ["store", "orders", "stock", "listings", "marketplace", "tokopedia"],
-    image: "/catalogue/store.png",
-    imageAlt: "Portrait of the Store agent",
-    screenshots: previews("store", "Store", ["today's orders at a glance", "items running low", "listings that need fixing"]),
-    publisher: "mula",
-    placeholder: true,
-  },
-  {
-    id: "marketing",
-    name: "Marketing",
-    type: "agent",
-    description: "Writes your promotions and tells you when to post them.",
-    longDescription: "The Marketing agent will draft captions and promotions for your products, suggest the best times to post, and show you which promotions actually sold more.",
-    status: "coming_soon",
-    price: FREE,
-    tags: ["marketing", "promotion", "promo", "caption", "social media", "posting"],
-    image: "/catalogue/marketing.png",
-    imageAlt: "Portrait of the Marketing agent",
-    screenshots: previews("marketing", "Marketing", ["a promotion caption drafted for you", "the best times to post this week", "which promotions sold more"]),
-    publisher: "mula",
-    placeholder: true,
-  },
-  {
     id: "sales",
     name: "Sales",
     type: "agent",
     description: "Follows your sales and finds customers worth a follow-up.",
-    longDescription: "The Sales agent will keep track of what sells, point out customers who have not bought in a while, and suggest products that sell well together.",
-    status: "coming_soon",
+    longDescription: "Give the Sales agent an orders export and it writes a short sales review: what sells, which customers have not bought in a while and are worth a follow-up, and which products sell well together, with three next steps.",
+    status: "available",
+    agentTemplate: "sales",
     price: FREE,
     tags: ["sales", "revenue", "customers", "orders", "follow-up", "bundles"],
     image: "/catalogue/sales.png",
     imageAlt: "Portrait of the Sales agent",
     screenshots: previews("sales", "Sales", ["this week's sales at a glance", "customers to follow up", "products that sell well together"]),
     publisher: "mula",
-    placeholder: true,
+    // A real agent now (server/icm/catalogue/sales/); its price and preview images are still placeholders.
+    placeholder: false,
   },
   {
     id: "customer-service",
     name: "Customer service",
     type: "agent",
     description: "Answers your customers' questions and drafts replies for you.",
-    longDescription: "The Customer service agent will gather the questions your customers ask, draft replies for you to check and send, and show which questions come up most.",
-    status: "coming_soon",
+    longDescription: "Paste the messages your customers sent and the Customer service agent drafts a reply for each one in your shop's tone, flags the ones you should answer yourself, and shows which questions come up most.",
+    status: "available",
+    agentTemplate: "customer-service",
     price: FREE,
     tags: ["customer service", "support", "questions", "replies", "chat", "help"],
     image: "/catalogue/customer-service.png",
     imageAlt: "Portrait of the Customer service agent",
     screenshots: previews("customer-service", "Customer service", ["questions waiting for an answer", "a reply drafted for you", "the questions asked most"]),
     publisher: "mula",
-    placeholder: true,
+    // A prototype agent (server/icm/catalogue/customer-service/); its preview images are still placeholders.
+    placeholder: false,
+  },
+  {
+    id: "video-editor",
+    name: "Video editor",
+    type: "agent",
+    description: "Plans your edit and renders the video on your computer.",
+    longDescription: "List your raw clips and what the video is for. The Video editor agent plans the cut clip by clip, writes the captions and a title, and renders the MP4 on your own computer, installing what it needs (Node.js and its Remotion renderer) the first time, after you agree.",
+    status: "available",
+    agentTemplate: "video-editor",
+    price: FREE,
+    tags: ["video", "editing", "clips", "captions", "reels", "tiktok", "footage", "remotion", "mp4"],
+    image: "/catalogue/video-editor.png",
+    imageAlt: "Portrait of the Video editor agent",
+    screenshots: previews("video-editor", "Video editor", ["the clips sorted into a story", "an edit plan with timings", "the Remotion project ready to render"]),
+    publisher: "mula",
+    // A prototype agent (server/icm/catalogue/video-editor/); its preview images are still placeholders.
+    placeholder: false,
   },
   {
     id: "tokopedia-sync",
@@ -201,7 +197,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     screenshots: previews("tokopedia-sync", "Store app", ["connecting a Tokopedia shop", "orders brought into Mula", "stock levels by product", "sync history"]),
     publisher: "mula",
     placeholder: true,
-    app: { connection: "needs_attention", lastSynced: minutesAgo(26 * 60), usedBy: ["store"], attentionNote: "The Tokopedia sign-in expired. Reconnect to resume syncing." },
+    app: { connection: "needs_attention", lastSynced: minutesAgo(26 * 60), usedBy: ["sales"], attentionNote: "The Tokopedia sign-in expired. Reconnect to resume syncing." },
   },
   {
     id: "store-monitor",
@@ -219,7 +215,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     screenshots: previews("store-monitor", "Store monitor", ["an alert for a late order", "alert settings", "a weekly summary"]),
     publisher: "mula",
     placeholder: true,
-    app: { connection: "connected", lastSynced: minutesAgo(40), usedBy: ["store"] },
+    app: { connection: "connected", lastSynced: minutesAgo(40), usedBy: ["sales"] },
   },
   {
     id: "store-admin",
@@ -254,7 +250,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     screenshots: previews("stock-sheet", "Stock sheet", ["the stock list", "editing a quantity", "items below their reorder level"]),
     publisher: "mula",
     placeholder: true,
-    app: { connection: "connected", lastSynced: minutesAgo(12), usedBy: ["operator", "store"] },
+    app: { connection: "connected", lastSynced: minutesAgo(12), usedBy: ["operator", "sales"] },
   },
   {
     id: "invoice-maker",
@@ -288,7 +284,7 @@ export const CATALOGUE_ENTRIES: CatalogueEntry[] = [
     screenshots: previews("delivery-tracker", "Delivery tracker", ["parcels on their way", "one parcel's journey", "parcels delivered today"]),
     publisher: "mula",
     placeholder: true,
-    app: { connection: "not_connected", lastSynced: null, usedBy: ["store"] },
+    app: { connection: "not_connected", lastSynced: null, usedBy: ["sales"] },
   },
   {
     id: "shop-website",

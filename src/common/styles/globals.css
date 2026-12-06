@@ -1,4 +1,4 @@
-/* Mula's look: a quiet, mostly monochrome page with one dawn-orange accent.
+/* Mula's look: a quiet, monochrome page. The accent tokens are greys of the ink, not a colour.
    Light by default; dark follows the device. Every colour comes from these
    tokens so a page, a chart or the orb never hardcodes a theme. Surfaces are
    separated by space and a soft shadow rather than lines; dark mode, where a
@@ -14,11 +14,11 @@
   --edge: transparent;        /* card edges: invisible in light, faint in dark */
   --shadow: 0 1px 2px rgb(22 20 15 / .04), 0 12px 32px -16px rgb(22 20 15 / .18);
   --shadow-hover: 0 2px 4px rgb(22 20 15 / .05), 0 18px 40px -16px rgb(22 20 15 / .24);
-  --accent: #d99063;          /* the logo's orange */
-  --accent-ink: #1c130d;      /* text placed on the accent */
-  --accent-text: #b45f32;     /* the accent darkened enough to read as text */
-  --accent-soft: #fbeadf;     /* a dawn tint for selected states */
-  --glow: #f4c3a0;            /* the halo behind the orb */
+  --accent: #16140f;          /* focus rings, selected edges: the ink itself */
+  --accent-ink: #fcfbf9;      /* text placed on the accent */
+  --accent-text: #4a463f;     /* links and quiet actions: a softer ink */
+  --accent-soft: #ece8e2;     /* a grey tint for selected states and notes */
+  --glow: #dcd8d2;            /* the halo behind the orb */
   --radius: 16px;
   --radius-pill: 999px;
   --ease: cubic-bezier(.2, .7, .2, 1);
@@ -36,11 +36,11 @@
     --edge: #26231f;
     --shadow: none;
     --shadow-hover: 0 18px 40px -16px rgb(0 0 0 / .6);
-    --accent: #d99063;
-    --accent-ink: #1c130d;
-    --accent-text: #e9a77d;
-    --accent-soft: #2a1f17;
-    --glow: #6b3f27;
+    --accent: #f2eee8;
+    --accent-ink: #0f0e0d;
+    --accent-text: #cfc9c1;
+    --accent-soft: #252321;
+    --glow: #34312e;
   }
 }
 
@@ -51,7 +51,8 @@ button, a, textarea { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 a { color: inherit; }
 button:disabled { cursor: default; opacity: .35; }
-:is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Keyboard focus: a grey ring. The accent is near white in dark mode, which read as a stray white border. */
+:is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
 ::selection { background: var(--accent-soft); color: var(--ink); }
 h1, h2, h3 { font-weight: 500; letter-spacing: -.02em; margin: 0; }
 h1 { font-size: clamp(22px, 2vw, 30px); line-height: 1.25; }
@@ -86,6 +87,23 @@ button:active:not(:disabled) { transform: scale(.97); transition-duration: .08s;
 .icon-button:hover:not(:disabled) { color: var(--ink); background: var(--raised); }
 .error { background: var(--accent-soft); color: var(--ink); padding: 12px 15px; border-radius: 12px; margin-bottom: 10px; line-height: 1.6; font-size: 12px; max-height: 100px; overflow: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* Shared controls: the small parts every panel uses (a label chip, a count, a field, a notice, quiet text).
+   Built from the tokens above, so a feature styles only its layout, never its own copy of these. */
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--raised); color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
+.count { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font-size: 11px; font-weight: 600; }
+.muted { color: var(--muted); font-weight: 400; }
+.field { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+textarea.field { flex: none; resize: vertical; min-height: 64px; max-height: none; line-height: 1.55; field-sizing: content; }
+textarea.field-tall { min-height: 120px; }
+/* Focus on a field: a grey edge and a soft grey ring, not a bright outline. */
+.field:focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
+.notice { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--raised); font-size: 13.5px; line-height: 1.6; }
+.notice-strong { font-weight: 500; }
+.notice-quiet { background: var(--surface); }
+.notice p { margin: 0; }
+.notice ul { margin: 0; padding-left: 32px; }
+.notice code { font-family: var(--mono); font-size: 12px; }
 
 /* Shell: a quiet sidebar and the main panel. */
 /* The project chat's shell is exactly one screen tall: the conversation scrolls inside the chat log,

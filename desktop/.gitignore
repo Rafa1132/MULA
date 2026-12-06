@@ -1,0 +1,4 @@
+# Built by `npm run build:web` and `npm run dist`; rebuilt from the repository each time.
+build/
+dist/
+node_modules/

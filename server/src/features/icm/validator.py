@@ -11,6 +11,8 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
+from . import tools as agent_tools
+
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 STAGE = re.compile(r"(\d{2})([-_])([a-z0-9][a-z0-9_-]*)")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
@@ -205,6 +207,7 @@ def validate_workspace(folder: Path, expected_name: str | None = None) -> list[I
     check_stages(run, texts)
     check_placeholders(run, texts)
     check_quality(run, files, texts)
+    check_tools(run, files, texts)
     return sort(run.issues)
 
 
@@ -467,6 +470,9 @@ def check_layers(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPat
 
 def check_quality(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPath, str | None]) -> None:
     for path in files:
+        # A tool's project keeps its own language's names (Root.tsx, package-lock.json).
+        if in_tool_project(path):
+            continue
         for part in path.parts:
             if part not in CONVENTIONAL_NAMES and not FILE_NAME.fullmatch(part):
                 run.warn(path, "naming", f"\"{part}\" should be lowercase-with-hyphens with no spaces.")
@@ -484,3 +490,33 @@ def check_quality(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPa
             run.warn(path, "length", f"{count} lines; split reference files over {REFERENCE_LINES} lines.")
         if "—" in text:
             run.warn(path, "em-dash", "ICM workspaces avoid em dashes; use -- or a full stop.")
+
+
+def in_tool_project(path: PurePosixPath) -> bool:
+    """Whether `path` is inside a tool's project folder, tools/<name>/ (see tools.py)."""
+    return len(path.parts) > 2 and path.parts[0] == "tools"
+
+
+def check_tools(run: _Run, files: list[PurePosixPath], texts: dict[PurePosixPath, str | None]) -> None:
+    """The agent's declared tools (tools.json): valid, their projects complete, and the setup steps Mula writes
+    from them current and routed to from Layer 0. Source files are allowed only inside a tool's project."""
+    for path in files:
+        if path.suffix in agent_tools.CODE_SUFFIXES and not in_tool_project(path):
+            run.error(path, "code-file", "Source files belong in a tool's project folder, tools/<name>/.")
+    if agent_tools.TOOLS_FILE not in files:
+        return
+    text = run.read(agent_tools.TOOLS_FILE)
+    if text is None:
+        return
+    try:
+        declared = agent_tools.parse(text)
+    except agent_tools.ToolsError as error:
+        run.error(agent_tools.TOOLS_FILE, "tools", str(error))
+        return
+    for path, message in agent_tools.problems(declared, set(files)):
+        run.error(path, "tools", message)
+    if texts.get(agent_tools.GUIDE_FILE) != agent_tools.guide(declared, agent_tools.fingerprints(declared, run.root)):
+        run.warn(agent_tools.GUIDE_FILE, "tools-guide", "Missing or out of date; Mula writes it from tools.json when the agent is saved.")
+    agents = texts.get(AGENTS)
+    if agents is not None and str(agent_tools.GUIDE_FILE) not in agents:
+        run.warn(AGENTS, "tools-route", f"This agent declares tools; AGENTS.md should send the AI to `{agent_tools.GUIDE_FILE}` before the first stage.")

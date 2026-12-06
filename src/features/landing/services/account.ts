@@ -28,14 +28,20 @@ function loadViewer() {
   return pending;
 }
 
-/** The current viewer, "checking" until the account check answers. */
-export function useViewer(): Viewer {
-  const [viewer, setViewer] = useState<Viewer>({ state: "checking" });
+/**
+ * The current viewer. `initial` is what the server worked out while rendering (getViewer in
+ * viewer-server.ts); when it already knows, that is used as is and no request is made. Otherwise
+ * this is "checking" until the browser's own account check answers.
+ */
+export function useViewer(initial: Viewer = { state: "checking" }): Viewer {
+  const [viewer, setViewer] = useState<Viewer>(initial);
+  const known = initial.state !== "checking";
   useEffect(() => {
+    if (known) return;
     let active = true;
     loadViewer().then((result) => { if (active) setViewer(result); });
     return () => { active = false; };
-  }, []);
+  }, [known]);
   return viewer;
 }
 

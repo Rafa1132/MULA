@@ -1,0 +1,15 @@
+{
+  "name": "mula-video-editor-renderer",
+  "private": true,
+  "description": "The Video Editor's renderer: installed once, then each run renders its spec.json with --props.",
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "remotion": "4.0.548",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

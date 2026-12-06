@@ -51,8 +51,11 @@ export async function fetchProjects() {
 }
 
 // An agent saved in the account's inventory: an ICM workspace, ready to add to any project
-// (server/src/features/icm/library.py). `version` goes up each time it is saved again.
-export type SavedAgent = { name: string; version: number; description: string; created_at: string; updated_at: string };
+// (server/src/features/icm/library.py). `version` goes up each time it is saved again. A "draft" has parts
+// left for later and can't be added to a project yet; older servers omit `status`.
+export type SavedAgent = {
+  name: string; version: number; description: string; created_at: string; updated_at: string; status?: "draft" | "ready";
+};
 
 export async function fetchAgents() {
   const result = await readJson<{ workspaces?: unknown }>(await fetch("/api/inventory/mine", { cache: "no-store" }), "Could not load your agents.");

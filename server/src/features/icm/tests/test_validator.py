@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.features.icm import install, validator
+from src.features.icm import install, library, validator
 from src.features.icm.tests.support import make_workspace, replace_in
 
 
@@ -33,6 +33,13 @@ class ShippedTests(unittest.TestCase):
                                (references / "templates" / "questionnaire-template.md", upstream / "templates" / "questionnaire-template.md"),
                                (references / "icm-license.txt", install.ICM_SOURCE / "upstream" / "LICENSE")):
             self.assertEqual(copy.read_bytes(), original.read_bytes(), copy.name)
+
+    def test_every_catalogue_agent_is_clean(self):
+        # The public Catalogue adds these straight to people's inventories, so each must be Ready.
+        folders = sorted(path for path in library.CATALOGUE.iterdir() if path.is_dir())
+        self.assertTrue(folders)
+        for folder in folders:
+            self.assertEqual(validator.validate_workspace(folder, folder.name), [], folder.name)
 
     def test_project_claude_md_only_imports_agents_md(self):
         self.assertEqual((install.PROJECT_FILES / "CLAUDE.md").read_text(), "@AGENTS.md\n")
