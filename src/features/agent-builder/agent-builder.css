@@ -103,6 +103,21 @@
 .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .config-notice { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--raised); }
 #config-folder-hint { font-family: var(--mono); font-size: 11.5px; }
+/* Guided steps: the sectors in order, with what the current one asks for and Back / Next. */
+.guide-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 14px clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); }
+.guide-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.guide-step { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: inherit; font-size: 13px; }
+.guide-step:hover { color: var(--ink); }
+.guide-step[aria-current="step"] { border-color: var(--ink); color: var(--ink); }
+.guide-step:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--muted); }
+.guide-number { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--raised); font-size: 11px; }
+.guide-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.guide-hint { margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.5; }
+.guide-actions { display: flex; align-items: center; gap: 8px; }
+.guide-nav { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--background); color: var(--ink); font: inherit; font-size: 13px; }
+.guide-nav:hover { border-color: var(--ink); }
+.guide-nav:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--muted); }
+.config-view { display: flex; justify-content: flex-end; margin: -12px 0 -12px; }
 
 /* Fields. The global textarea is the chat box's, so these set their own. */
 .builder-muted { color: var(--muted); font-weight: 400; }

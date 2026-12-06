@@ -28,6 +28,17 @@ Laid out like a code editor:
 
 ## Configuration
 
+Two ways in, over the same draft (`services/guide.ts`, `GuideBar`):
+
+- **Guided steps** (the default for a new agent): the four sectors as numbered steps, in order. Each step says
+  what it asks for, with **Back** and **Next**; the steps stop at either end. **Skip to the structure** opens
+  the sectors as tabs, the ICM structure as it is, at the same sector. Saved agents open as the structure.
+- **Structure**: the sector tabs below. **Guided steps** above the sections switches back.
+
+The last choice is remembered in `localStorage` (`mula.agent-builder.view`) and wins over the default, so
+a person who skips to the structure keeps it on the next visit. The guided steps and the structure edit the
+same draft and save the same way.
+
 Four sectors, the same for a new agent (an empty canvas) and a saved one. A header over them (`ConfigNav`,
 `services/sectors.ts`) shows one at a time; the sector is kept in the URL's hash (`#stages`), and ← → move
 between them. A sector with something to fix shows how many beside its name, and a blocked save opens the

@@ -16,9 +16,12 @@ import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
 import { SECTORS, sectorFromHash } from "../services/sectors";
 import type { Sector } from "../services/sectors";
+import { VIEW_KEY, initialView } from "../services/guide";
+import type { View } from "../services/guide";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
 import Explorer from "./Explorer";
 import ConfigNav, { panelId, tabId } from "./ConfigNav";
+import GuideBar from "./GuideBar";
 import ExplorerResizer from "./ExplorerResizer";
 import FileList from "./FileList";
 import FileView from "./FileView";
@@ -57,6 +60,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const [activeTab, setActiveTab] = useState(CONFIGURATION);
   // The configuration sector shown (Agent, Stages, Shared files, Deployment), kept in the URL's hash.
   const [sector, setSector] = useState<Sector>("agent");
+  // Guided steps through the sectors, or the structure with every sector in its tabs. Same draft either way.
+  const [view, setView] = useState<View>("structure");
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState<number>(EXPLORER_WIDTH.initial);
   const [busy, setBusy] = useState(false);
@@ -191,6 +196,17 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
       else window.localStorage.setItem(EXPLORER_KEY, "hidden");
       return next;
     });
+  }
+
+  // The view opens from the person's last choice, else guided for a new agent. `mode` settles once the
+  // agent has loaded, so a saved agent that started as "new" is corrected here.
+  useEffect(() => {
+    setView(initialView(readStoredView(), mode === "new"));
+  }, [mode]);
+
+  function showView(next: View) {
+    setView(next);
+    writeStoredView(next);
   }
 
   function showSector(next: Sector) {
@@ -338,8 +354,11 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
         {activeTab !== CONFIGURATION && !activeFile && <p className="builder-muted">This file isn&apos;t part of the agent any more.</p>}
-        {activeTab === CONFIGURATION && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
+        {activeTab === CONFIGURATION && view === "structure" && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
+        {activeTab === CONFIGURATION && view === "guided" && <GuideBar active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)}
+          onStep={showSector} onStructure={() => showView("structure")} />}
         {activeTab === CONFIGURATION && <div className="config">
+          {view === "structure" && <div className="config-view"><button type="button" className="text-button" onClick={() => showView("guided")}>Guided steps</button></div>}
           {notice && <p className="config-notice" role="status">{notice}</p>}
           {saveError && <div className="builder-problems" role="alert">
             <p>{saveError}</p>
@@ -506,6 +525,24 @@ function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
     if (found && found.text !== null) text = found.text.replace(/\n+$/, "");
     return { file, text };
   });
+}
+
+/** The view the person last chose. Storage can be blocked, so a failure reads as no saved choice. */
+function readStoredView(): string | null {
+  try {
+    return window.localStorage.getItem(VIEW_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the view for next time. If storage is blocked the choice simply isn't kept. */
+function writeStoredView(view: View) {
+  try {
+    window.localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Blocked storage (private windows, cleared site data): the view still changes for this visit.
+  }
 }
 
 /**
