@@ -278,6 +278,28 @@ class InventoryTests(WorkspaceRouteCase):
         self.assertEqual(self.client.post("/api/inventory/catalogue/sales").json()["version"], 2)
         self.assertTrue(any((self.data_dir / "library").glob("*/sales/AGENTS.md")))
 
+    def test_an_agent_can_be_removed_from_the_account_inventory(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        self.client.post("/api/inventory/catalogue/video-editor")
+        removed = self.client.delete("/api/inventory/agents/sales")
+        self.assertEqual(removed.status_code, 204, removed.text)
+        mine = self.client.get("/api/inventory/mine").json()["workspaces"]
+        self.assertEqual([item["name"] for item in mine], ["video-editor"])
+        self.assertEqual(list((self.data_dir / "library").glob("*/sales")), [])
+        # Removing it twice, or removing something never saved, is a 404.
+        for name in ("sales", "nope", "Bad_Name"):
+            self.assertEqual(self.client.delete(f"/api/inventory/agents/{name}").status_code, 404, name)
+
+    def test_removing_an_agent_never_touches_another_account(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/catalogue/sales")
+        self.switch_to_new_account("stranger")
+        self.client.headers.pop("X-Mula-Project", None)
+        self.assertEqual(self.client.delete("/api/inventory/agents/sales").status_code, 404)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.delete("/api/inventory/agents/sales").status_code, 401)
+
     def test_only_shipped_catalogue_agents_can_be_added(self):
         self.client.headers.pop("X-Mula-Project", None)
         for name in ("nope", "Bad_Name", "..", "a" * 70):

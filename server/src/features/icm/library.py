@@ -204,6 +204,17 @@ def check_agent(account_id: str, spec: compose.AgentSpec) -> tuple[list[validato
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def remove(account_id: str, name: str) -> None:
+    """Takes an agent out of the account's inventory: its row and its stored folder. Projects keep their
+    own copies (adding copies the folder), so agents already added to a project are not touched."""
+    folder = stored(account_id, name)
+    # Drop the row first: if deleting the folder then fails, the agent is gone from the list rather
+    # than listed with files missing.
+    with database() as db:
+        db.execute("DELETE FROM library_workspaces WHERE account_id = %s AND name = %s", (account_id, name))
+    shutil.rmtree(folder)
+
+
 def require_new_name(account_id: str, name: str) -> None:
     """An agent name the account can still take: not the builder's own address, not one it already has."""
     if name == "new":

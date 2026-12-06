@@ -175,6 +175,13 @@ def download_agent(name: str, account: dict = Depends(current_account)):
     return zip_response(library.download(account["id"], name), name)
 
 
+@inventory_router.delete("/agents/{name}", status_code=204)
+def remove_agent(name: str, account: dict = Depends(current_account)):
+    """Removes a saved agent from the account's inventory. Copies already added to projects stay."""
+    library.remove(account["id"], name)
+    return Response(status_code=204)
+
+
 @inventory_router.put("/agents/{name}")
 def update_agent(name: str, spec: compose.AgentSpec, account: dict = Depends(current_account)):
     """Saves the dashboard's stage changes as the agent's next version."""

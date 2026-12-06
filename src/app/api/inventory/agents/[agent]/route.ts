@@ -13,6 +13,13 @@ export async function GET(request: Request, context: Context) {
   return proxyBackend(request, `/api/inventory/agents/${agent}`);
 }
 
+// Removes the agent from the account's inventory (projects keep the copies they already have).
+export async function DELETE(request: Request, context: Context) {
+  const { agent } = await context.params;
+  if (!AGENT_NAME.test(agent)) return Response.json(NOT_FOUND, { status: 404 });
+  return proxyBackend(request, `/api/inventory/agents/${agent}`);
+}
+
 export async function PUT(request: Request, context: Context) {
   const { agent } = await context.params;
   if (!AGENT_NAME.test(agent)) return Response.json(NOT_FOUND, { status: 404 });
