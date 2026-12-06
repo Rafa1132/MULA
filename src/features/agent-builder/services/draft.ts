@@ -205,22 +205,47 @@ export function wiringProblems(draft: AgentDraft): Problem[] {
 
 export type Identity = { title: string; name: string; description: string };
 
+const MISSING_DESCRIPTION = "Describe what the agent does and when to use it.";
+const MISSING_STAGES = "Add at least one stage.";
+
 /** Problems with an agent's name, folder name and description, in words for the owner. */
 export function identityProblems(identity: Identity): string[] {
+  const problems = nameProblems(identity);
+  if (!identity.description.trim()) problems.push(MISSING_DESCRIPTION);
+  return problems;
+}
+
+/** The agent name and folder name: the only parts an agent can never be saved without, even as a Draft. */
+export function nameProblems(identity: Identity): string[] {
   const problems: string[] = [];
   const folder = identity.name.trim() || slugify(identity.title);
   if (!identity.title.trim()) problems.push("Give the agent a name.");
   if (!AGENT_NAME.test(folder)) problems.push("The folder name can only use lowercase letters, numbers and hyphens.");
   // /agents/new is the builder itself, so an agent called "new" couldn't open its page.
   if (folder === "new") problems.push("“new” is reserved. Choose another folder name.");
-  if (!identity.description.trim()) problems.push("Describe what the agent does and when to use it.");
   return problems;
+}
+
+/**
+ * What a Draft still needs before it is Ready: the parts the new-agent window lets the owner skip. Mula
+ * saves an agent with these missing as a Draft, which can't be added to a project until they're filled in.
+ */
+export function missingParts(draft: AgentDraft): string[] {
+  const missing: string[] = [];
+  if (!draft.description.trim()) missing.push(MISSING_DESCRIPTION);
+  if (draft.stages.length === 0) missing.push(MISSING_STAGES);
+  return missing;
+}
+
+/** Problems that stop a Draft from being saved at all: the names, and shared files that clash. */
+export function draftProblems(draft: AgentDraft): string[] {
+  return [...nameProblems(draft), ...sharedProblems(draft)];
 }
 
 /** Problems with the agent as a whole (identity, stages, shared files), in words for the owner. */
 export function basicsProblems(draft: AgentDraft): string[] {
   const problems = identityProblems(draft);
-  if (draft.stages.length === 0) problems.push("Add at least one stage.");
+  if (draft.stages.length === 0) problems.push(MISSING_STAGES);
   return [...problems, ...sharedProblems(draft)];
 }
 

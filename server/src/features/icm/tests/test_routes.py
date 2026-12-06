@@ -362,6 +362,39 @@ class InventoryTests(WorkspaceRouteCase):
         spec["stages"][0]["inputs"].append({"layer": "4", "stage": 2, "output": 0})
         self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest", json=spec).status_code, 422)
 
+    def test_an_agent_with_parts_left_for_later_is_saved_as_a_draft(self):
+        draft = {**builder_spec(), "description": "", "stages": [], "shared": []}
+        created = self.client.post("/api/inventory/agents", json=draft)
+        self.assertEqual(created.status_code, 201, created.text)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual(detail["status"], "draft")
+        self.assertTrue(any(issue["level"] == "error" for issue in detail["issues"]))
+        listed = self.client.get("/api/inventory/mine").json()["workspaces"]
+        self.assertEqual([(item["name"], item["status"]) for item in listed], [("weekly-digest", "draft")])
+        # A Draft can't go into a project until it's filled in.
+        self.assertEqual(self.client.post("/api/inventory/workspaces/weekly-digest/add").status_code, 422)
+        # It can be saved a piece at a time and stays a Draft until nothing is missing.
+        spec = detail["spec"]
+        described = self.client.put("/api/inventory/agents/weekly-digest", json={**spec, "description": builder_spec()["description"]})
+        self.assertEqual(described.status_code, 200, described.text)
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest").json()["status"], "draft")
+        filled = self.client.put("/api/inventory/agents/weekly-digest", json=builder_spec())
+        self.assertEqual(filled.status_code, 200, filled.text)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual((detail["status"], detail["version"]), ("ready", 3))
+        self.assertEqual(self.client.post("/api/inventory/workspaces/weekly-digest/add").status_code, 201)
+
+    def test_a_ready_agent_is_never_saved_back_into_a_draft(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        spec = self.client.get("/api/inventory/agents/weekly-digest").json()["spec"]
+        refused = self.client.put("/api/inventory/agents/weekly-digest", json={**spec, "description": ""})
+        self.assertEqual(refused.status_code, 422, refused.text)
+        identity = {"name": "weekly-digest", "title": "Weekly Digest", "description": ""}
+        self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest/identity", json=identity).status_code, 422)
+        detail = self.client.get("/api/inventory/agents/weekly-digest").json()
+        self.assertEqual((detail["status"], detail["version"]), ("ready", 1))
+
     def test_a_builder_agent_is_renamed_with_its_configuration(self):
         self.client.headers.pop("X-Mula-Project", None)
         self.client.post("/api/inventory/agents", json=builder_spec())

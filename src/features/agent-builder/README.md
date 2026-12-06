@@ -3,16 +3,23 @@
 One page configures an agent, new or saved (`AgentConfigPage`). Agents belong to the signed-in account's own
 agents (the inventory), need no project, and can then be added to any project.
 
-- `/agents/new` (**Create new** in the Add an agent window) opens the page blank. **Create agent** saves it
-  (`POST /api/inventory/agents`) and opens it at `/agents/<name>`.
+- `/agents/new` (**Create new** in the Add an agent window) opens the new-agent window (`NewAgentWizard`)
+  over the blank page: a step per part of an agent, **Agent**, **Stages** and **Shared files**. **Next** needs
+  the step complete; **Skip for now** leaves that part empty, except the agent name and folder name, which
+  every agent needs. **Create agent** saves it (`POST /api/inventory/agents`) and opens it at `/agents/<name>`.
+  The step rules are pure, in `services/wizard.ts`.
 - `/agents/<name>` (an agent's card under Your agents) opens a saved agent. **Save changes** saves it as the
   next version; **Discard** drops the changes. Every save is validated by Mula first.
+
+An agent with a skipped part (no description, no stages) is saved as a **Draft**: its page says what's missing
+(`missingParts`), its card says Draft, and it can't be added to a project until it's Ready. A Draft can be
+saved a piece at a time; a Ready agent can't be saved back into a Draft.
 
 ## Layout
 
 Laid out like a code editor:
 
-- **Top bar**: the explorer toggle, the breadcrumb, the version and Ready or Needs fixing, and the save
+- **Top bar**: the explorer toggle, the breadcrumb, the version and Ready or Draft, and the save
   buttons.
 - **Explorer** (`Explorer`), on the left: the agent's folder as a tree. Folders fold open and closed, and the
   top-level entries are labelled with their ICM layer. In each folder, files are listed before subfolders.
@@ -86,5 +93,5 @@ it has the shape this page writes, and cleared on save or **Discard draft**.
 
 ## Tests
 
-`tests/draft.test.mjs` (`npm test`). The server side: `server/src/features/icm/tests/test_compose.py` and the
+`tests/draft.test.mjs` and `tests/wizard.test.mjs` (`npm test`). The server side: `server/src/features/icm/tests/test_compose.py` and the
 agent builder tests in `test_routes.py`.

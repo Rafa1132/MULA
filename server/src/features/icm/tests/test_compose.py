@@ -118,8 +118,16 @@ class ComposeTests(unittest.TestCase):
         with self.assertRaises(compose.ComposeError):
             composed(data)
 
+    def test_a_draft_with_parts_left_for_later_still_composes(self):
+        # The new-agent wizard can skip the description and the stages; the agent is then a Draft.
+        files = composed({**builder_spec(), "description": "", "stages": [], "shared": []})
+        self.assertIn("(none yet)", files["AGENTS.md"])
+        self.assertEqual(sorted(files), ["AGENTS.md", "CLAUDE.md", "CONTEXT.md", "SKILL.md"])
+        spec, _today = compose.read_back(files)
+        self.assertEqual((spec.description, spec.stages), ("", []))
+
     def test_the_spec_rejects_unsafe_names_and_unknown_fields(self):
-        for change in ({"name": "../etc"}, {"name": "Weekly"}, {"stages": []}, {"extra": True}):
+        for change in ({"name": "../etc"}, {"name": "Weekly"}, {"extra": True}):
             data = {**builder_spec(), **change}
             with self.assertRaises(ValidationError, msg=str(change)):
                 compose.AgentSpec.model_validate(data)
