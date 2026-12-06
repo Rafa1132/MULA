@@ -9,6 +9,9 @@ node_modules/
 .runtime/
 # PostgreSQL credentials for docker compose (see server/README.md).
 .env.postgres
+# Backups of server env files (for example server/.env.before-neon). They hold secrets, and a
+# leftover one would block scripts/deploy.sh.
+server/.env.*
 # Browser profiles hold cookies and saved logins; never commit them.
 tokopedia_session/
 shopee_session/

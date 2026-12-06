@@ -70,3 +70,44 @@ jobs:
         run: docker build -f Dockerfile.api -t mula-api:ci .
       - name: Build web image
         run: docker build -f Dockerfile.web -t mula-web:ci .
+
+  deploy:
+    # Automatic deploy of main to the VPS. Runs only after all three checks pass, and only for a
+    # push to main (not for pull requests). The production environment holds the server secrets.
+    name: Deploy (production)
+    needs: [web, api, images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy at a time. A second push waits instead of cancelling the first deploy mid-way.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Prepare SSH access
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Trust-on-first-use: the host key is read on each run. Pinning it in a secret is stronger.
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Write server secrets to the VPS
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          MULA_SERVER_ENV: ${{ secrets.MULA_SERVER_ENV }}
+        run: |
+          # Secret goes over the SSH connection on stdin, never onto the command line.
+          printf '%s\n' "$MULA_SERVER_ENV" | ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" \
+            'cat > "$HOME/mula/server/.env" && chmod 600 "$HOME/mula/server/.env"'
+
+      - name: Run the deploy script on the VPS
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" 'cd "$HOME/mula" && scripts/deploy.sh'
