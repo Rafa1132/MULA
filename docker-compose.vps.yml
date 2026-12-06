@@ -1,15 +1,21 @@
 # The backend on a VPS, reached through an SSH tunnel from the Mac (scripts/vps-tunnel.sh), or, with
 # the "public" profile, over HTTPS for anyone who clones the repo (./run-remote.sh; docker/README.md).
-# On the VPS, layer it over the main file and start only the backend and the database:
+# On the VPS, layer it over the main file and start the backend and the web app (the database is Neon):
 #
-#   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build api postgres
+#   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile app up -d --build api web
 #
 # The api container shares the VPS's network, so its 127.0.0.1 is the VPS's own loopback. That is
 # where the tunnel lands: the Mac's -L reaches the backend on 127.0.0.1:8000. The backend and
 # Postgres bind to 127.0.0.1; keep the VPS firewall to SSH (and 80/443 for Caddy) only.
 services:
+  # The VPS's database is Neon (server/.env's MULA_DATABASE_URL), not the local postgres container.
+  # So the api doesn't wait for postgres, and postgres only starts with the "local-db" profile.
+  postgres:
+    profiles: ["local-db"]
+
   api:
     network_mode: host
+    depends_on: !reset []
     environment:
       MULA_API_HOST: 127.0.0.1
       # Postgres publishes 127.0.0.1:5432 on the VPS (docker-compose.yml).
