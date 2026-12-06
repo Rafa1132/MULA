@@ -15,3 +15,5 @@ output
 docs/storyboards
 **/.DS_Store
 tokopedia_session
+# The desktop app (Electron, its builds and packages) is not part of the server images.
+desktop
