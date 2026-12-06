@@ -58,3 +58,15 @@ jobs:
       - name: Run backend tests
         run: python -m unittest discover -s tests -t . -v
         working-directory: server
+
+  images:
+    # Builds the two production images so a broken Dockerfile fails here, not on the VPS.
+    # Nothing is pushed: the VPS still builds its own images from the repo.
+    name: Images (Docker builds)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -f Dockerfile.api -t mula-api:ci .
+      - name: Build web image
+        run: docker build -f Dockerfile.web -t mula-web:ci .
