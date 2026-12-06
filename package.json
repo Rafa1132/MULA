@@ -24,7 +24,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "sharp": "^0.35.5",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "overrides": {
     "d3-dispatch": "3.0.1",
