@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { accountHref } from "@/features/landing/services/return-path";
 import { displayName } from "@/features/workspaces/services/workspaces";
 import {
-  BuilderError, NotFound, checkAgent, createAgent, downloadHref, fetchAgent, saveStages, updateAgent, updateIdentity,
+  BuilderError, NotFound, checkAgent, createAgent, downloadHref, fetchAgent, removeAgent, saveStages, updateAgent, updateIdentity,
 } from "../services/api";
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
@@ -243,6 +243,25 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     else setIdentity((current) => ({ ...current, ...update }));
   }
 
+  async function remove() {
+    if (!name) return;
+    // Removing is permanent, so ask first. Projects that already use this agent keep their copy.
+    if (!window.confirm(`Remove ${displayName(name)} from your agents? Projects that already use it keep their copy.`)) return;
+    setBusy(true);
+    setSaveError("");
+    setSaveFindings([]);
+    try {
+      await removeAgent(name);
+      // Back to Your agents, where the card is gone.
+      window.location.assign("/workspace#agents");
+    } catch (failure) {
+      let message = "The agent couldn't be removed. Please try again.";
+      if (failure instanceof Error) message = failure.message;
+      setSaveError(message);
+      setBusy(false);
+    }
+  }
+
   async function save() {
     setAttempted(true);
     if (blocking.length > 0) {
@@ -360,6 +379,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
     status={dirtyText(dirty)}
     actions={<>
       {name && <a className="account-toggle" href={downloadHref(name)} download title={downloadTitle}>Download</a>}
+      {name && <button type="button" className="account-toggle" onClick={() => void remove()} disabled={busy}>Remove</button>}
       {dirty && <button type="button" className="account-toggle" onClick={discard} disabled={busy}>Discard</button>}
       <button type="button" className="account-submit" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button>
     </>}>

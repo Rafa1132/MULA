@@ -17,11 +17,13 @@ export class BuilderError extends Error {
   }
 }
 
-async function send(method: "POST" | "PUT", path: string, body: unknown, headers: Record<string, string> = {}) {
+async function send(method: "POST" | "PUT" | "DELETE", path: string, body: unknown, headers: Record<string, string> = {}) {
   const response = await fetch(path, {
     method, cache: "no-store", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
   });
   if (response.status === 401) throw new BuilderError("Your session has ended. Log in again; your draft is kept in this browser.");
+  // A removal answers 204 with no body, so there is nothing to parse.
+  if (response.status === 204) return null;
   if (response.ok) return response.json();
   let message = "That didn't work. Please try again.";
   let findings: Finding[] = [];
@@ -117,6 +119,11 @@ export async function saveStages(name: string, stages: StagePlanItem[], shared?:
 /** Renames any agent (folder name and display name) and changes its description; other files stay. */
 export async function updateIdentity(name: string, identity: Identity): Promise<SavedAgent> {
   return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/identity`, identity);
+}
+
+/** Removes the saved agent from the account's inventory. Projects that already added it keep their copy. */
+export async function removeAgent(name: string): Promise<void> {
+  await send("DELETE", `/api/inventory/agents/${encodeURIComponent(name)}`, {});
 }
 
 /** The saved agent as a .zip. A plain link to it downloads the file: the browser sends the login cookie. */
