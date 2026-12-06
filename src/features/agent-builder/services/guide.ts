@@ -48,3 +48,33 @@ export function initialView(stored: string | null, isNew: boolean): View {
   if (isNew) return "guided";
   return "structure";
 }
+
+// The steps an agent needs before it can be saved. Shared files are optional, so they aren't counted.
+export const REQUIRED_STEPS: Sector[] = ["agent", "stages", "deployment"];
+
+export type Progress = { done: number; total: number; next: Sector | null };
+
+/** How many required steps are finished, and the first one still to do (null when all are). */
+export function progressOf(finished: Partial<Record<Sector, boolean>>): Progress {
+  let done = 0;
+  let next: Sector | null = null;
+  for (const step of REQUIRED_STEPS) {
+    if (finished[step]) {
+      done += 1;
+    } else if (next === null) {
+      next = step;
+    }
+  }
+  return { done, total: REQUIRED_STEPS.length, next };
+}
+
+/** The line under the progress bar: how many steps are left and which is next, or that it's ready to save. */
+export function progressSummary(progress: Progress): string {
+  if (progress.next === null) {
+    return `All ${progress.total} required steps are done. Save when you're ready.`;
+  }
+  const left = progress.total - progress.done;
+  let word = "steps";
+  if (left === 1) word = "step";
+  return `${progress.done} of ${progress.total} required steps done: ${left} ${word} to go, next ${GUIDE[progress.next].title}.`;
+}

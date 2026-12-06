@@ -110,8 +110,8 @@ export default function StageBoard({ stages, shared, others = [], problems, onSt
                 aria-label={`Stage ${index + 1}: ${stage.title || "Untitled stage"}. ${tileMeta(stage)}`} onClick={() => toggle(stage.id)}>
                 <span className="stage-tile-head">
                   <span className="stage-tile-grip" aria-hidden="true" title="Drag to reorder">⠿</span>
-                  <span className="stage-card-number">{String(index + 1).padStart(2, "0")}</span>
-                  {own.length > 0 && <span className="stage-tile-flag" title={own.map((problem) => problem.message).join(" ")}>{own.length} to fix</span>}
+                  <span className="pill stage-card-number">{String(index + 1).padStart(2, "0")}</span>
+                  {own.length > 0 && <span className="count stage-tile-flag" title={own.map((problem) => problem.message).join(" ")}>{own.length} to fix</span>}
                 </span>
                 <span className="stage-tile-title">{stage.title || "Untitled stage"}</span>
                 <span className="stage-tile-summary">{tileSummary(stage)}</span>
@@ -152,7 +152,7 @@ function FileStageDetails({ stage, position, count, folder, onOpen, onRemove, on
   const path = stage.asFile ?? "";
   return <section className="stage-detail" aria-label={`Stage ${position + 1}: ${folder}`}>
     <header className="stage-detail-head">
-      <span className="stage-card-number">{String(position + 1).padStart(2, "0")}</span>
+      <span className="pill stage-card-number">{String(position + 1).padStart(2, "0")}</span>
       <h3 className="stage-detail-file-title">{folder}</h3>
       <span className="stage-detail-actions">
         <button type="button" className="icon-button" aria-label="Move earlier" title="Move earlier" disabled={position === 0}
@@ -163,7 +163,7 @@ function FileStageDetails({ stage, position, count, folder, onOpen, onRemove, on
         <button type="button" className="icon-button" aria-label="Close the stage" title="Close" onClick={onClose}><span aria-hidden="true">×</span></button>
       </span>
     </header>
-    <p className="builder-muted">This stage is written in a way the card can&apos;t show without losing something, so its details are edited in its file.</p>
+    <p className="muted">This stage is written in a way the card can&apos;t show without losing something, so its details are edited in its file.</p>
     {onOpen && <button type="button" className="account-toggle stage-detail-open" onClick={() => onOpen(path)}>Open {path}</button>}
   </section>;
 }

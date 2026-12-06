@@ -26,19 +26,19 @@ export default function FileList({ files, onChange, folder, addLabel, empty, com
   let listClass = "builder-files";
   if (compact) listClass = "builder-files builder-files-compact";
   return <div className={listClass}>
-    {files.length === 0 && <p className="builder-muted">{empty}</p>}
+    {files.length === 0 && <p className="muted">{empty}</p>}
     {files.map((file, index) => <div key={file.id} className="builder-file">
       <div className="builder-row">
         <label className="builder-field builder-grow">
           <span>Name</span>
-          <input value={file.name} maxLength={60} placeholder="Brand voice" onChange={(event) => update(file.id, { name: event.target.value })} />
+          <input className="field" value={file.name} maxLength={60} placeholder="Brand voice" onChange={(event) => update(file.id, { name: event.target.value })} />
         </label>
         <button type="button" className="text-button builder-remove" onClick={() => onChange(files.filter((item) => item.id !== file.id))}>Remove</button>
       </div>
       <p className="builder-path">{folder}{referenceFile(file, index)}</p>
       <label className="builder-field">
         <span>Contents</span>
-        <textarea className="builder-textarea builder-textarea-tall" value={file.text} maxLength={20000}
+        <textarea className="field field-tall" value={file.text} maxLength={20000}
           placeholder="Facts, rules or examples the agent should follow." onChange={(event) => update(file.id, { text: event.target.value })} />
       </label>
     </div>)}
