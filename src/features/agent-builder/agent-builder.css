@@ -92,16 +92,12 @@
 .config-nav-tab:hover { color: var(--ink); }
 .config-nav-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
 .config-nav-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--muted); border-radius: 6px; }
-.config-nav-tag { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--raised); color: var(--muted); font-size: 11px; }
-.config-nav-flag { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font-size: 11px; font-weight: 600; }
 .config { display: flex; flex-direction: column; gap: 24px; padding: 24px clamp(16px, 3vw, 36px) 80px; }
 .config-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .config-agent, .config-shared, .config-check { max-width: 1040px; }
 .config-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
-.config-layer { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--raised); color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
 .config-intro { margin: -6px 0 0; max-width: 80ch; font-size: 13px; line-height: 1.5; }
 .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-.config-notice { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--raised); }
 #config-folder-hint { font-family: var(--mono); font-size: 11.5px; }
 /* Guided steps: the sectors in order, with what the current one asks for and Back / Next. */
 .guide-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 14px clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); }
@@ -110,43 +106,34 @@
 .guide-step:hover { color: var(--ink); }
 .guide-step[aria-current="step"] { border-color: var(--ink); color: var(--ink); }
 .guide-step:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--muted); }
-.guide-number { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--raised); font-size: 11px; }
+/* How much of the agent is finished: a thin track in the greys, and a line of text saying what is left. */
+.guide-progress { display: flex; align-items: center; gap: 14px; }
+.guide-track { flex: 1; min-width: 80px; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.guide-fill { display: block; height: 100%; border-radius: 2px; background: var(--ink); transition: width .32s var(--ease); }
+.guide-progress-text { margin: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .guide-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .guide-hint { margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.5; }
 .guide-actions { display: flex; align-items: center; gap: 8px; }
-.guide-nav { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--background); color: var(--ink); font: inherit; font-size: 13px; }
-.guide-nav:hover { border-color: var(--ink); }
-.guide-nav:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--muted); }
 .config-view { display: flex; justify-content: flex-end; margin: -12px 0 -12px; }
 
 /* Fields. The global textarea is the chat box's, so these set their own. */
-.builder-muted { color: var(--muted); font-weight: 400; }
 .builder-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500; }
 .builder-field small { font-size: 12px; font-weight: 400; }
-.builder-field input, .builder-field select, .builder-textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
-.builder-field .config-layer { margin-left: 6px; }
-textarea.builder-textarea { flex: none; resize: vertical; min-height: 64px; max-height: none; line-height: 1.55; field-sizing: content; }
-textarea.builder-textarea-tall { min-height: 120px; }
-/* Focus: a grey edge and a soft grey ring, not a bright outline. */
-:is(.builder-field input, .builder-field select, .builder-textarea, .stage-field, .stage-detail-title, .stage-detail-summary):focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
+.builder-field .pill { margin-left: 6px; }
+/* The stage's own title and summary are edited in place, with a ring only while focused. */
+:is(.stage-detail-title, .stage-detail-summary):focus-visible { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--raised); }
 .builder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .builder-grow { flex: 1; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .builder-path { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .builder-remove { color: var(--muted); }
 .builder-list { margin: 0; padding-left: 18px; line-height: 1.8; }
-.builder-problems, .builder-warnings { margin: 0; padding: 12px 16px; border-radius: 12px; font-size: 13.5px; line-height: 1.6; }
-.builder-problems { background: var(--raised); font-weight: 500; }
-.builder-problems p { margin: 0; }
-.builder-problems ul, .builder-warnings { padding-left: 32px; }
-.builder-warnings { background: var(--surface); }
-.builder-problems code, .builder-warnings code { font-family: var(--mono); font-size: 12px; }
 .builder-files { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .builder-file { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .builder-files-compact { gap: 8px; }
 .builder-files-compact .builder-file { padding: 10px; background: var(--raised); box-shadow: none; }
-.builder-files-compact .builder-field input, .builder-files-compact .builder-textarea { padding: 8px 10px; font-size: 13px; }
-.builder-files-compact .builder-textarea-tall { min-height: 80px; }
+.builder-files-compact .field { padding: 8px 10px; font-size: 13px; }
+.builder-files-compact .field-tall { min-height: 80px; }
 
 /* The stages: a row of small cards in run order, joined by arrows, scrolling sideways when there are many. */
 .stage-board-wrap { margin: 0 calc(-1 * clamp(16px, 3vw, 36px)); padding: 4px clamp(16px, 3vw, 36px) 16px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -168,11 +155,11 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .stage-tile:focus-visible { outline: none; border-color: var(--muted); }
 .stage-tile-head { display: flex; align-items: center; gap: 6px; }
 .stage-tile-grip { color: var(--muted); letter-spacing: -2px; user-select: none; }
-.stage-tile-flag { margin-left: auto; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--ink); color: var(--background); font-size: 11px; font-weight: 600; }
+.stage-tile-flag { margin-left: auto; }
 .stage-tile-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage-tile-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .stage-tile-meta { margin-top: auto; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
-.stage-card-number { flex: none; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--raised); font-family: var(--mono); font-size: 12px; }
+.stage-card-number { flex: none; font-family: var(--mono); font-size: 12px; }
 .stage-tile-selected .stage-card-number { background: var(--surface); }
 .stage-card-folder { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .stage-card-problems { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: var(--raised); font-size: 12.5px; font-weight: 500; line-height: 1.5; }
@@ -202,14 +189,14 @@ textarea.builder-textarea-tall { min-height: 120px; }
 .stage-section[open] summary::before { rotate: 90deg; }
 .stage-section summary:hover { background: var(--raised); color: var(--ink); }
 .stage-section summary:focus-visible { outline: none; background: var(--raised); color: var(--ink); }
-.stage-section-count { margin-left: auto; padding: 0 7px; border-radius: var(--radius-pill); background: var(--raised); font-family: var(--mono); font-size: 11px; letter-spacing: 0; }
+.stage-section-count { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0; }
 .stage-section-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 8px; }
 
 .stage-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--raised); }
 .stage-row-head, .stage-row-fields { display: flex; align-items: center; gap: 6px; }
 .stage-row-kind { flex: 1; font-size: 12px; font-weight: 600; }
 .stage-row .icon-button, .stage-steps .icon-button { flex: none; display: inline-grid; padding: 2px 7px; font-size: 15px; }
-.stage-field { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.stage-field { padding: 7px 9px; border-radius: 8px; font-size: 13px; }
 .stage-field-quiet { color: var(--muted); }
 .stage-field-kind { flex: none; width: auto; }
 .stage-path { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
@@ -246,7 +233,7 @@ textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-siz
   .stage-detail-sections { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .explorer-chevron .icon, .stage-section summary::before, .stage-tile { transition: none; }
+  .explorer-chevron .icon, .stage-section summary::before, .stage-tile, .guide-fill { transition: none; }
 }
 
 /* The new-agent window: a step per part of an agent, over the empty configuration page. */
