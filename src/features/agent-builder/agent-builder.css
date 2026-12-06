@@ -98,23 +98,7 @@
 .config-heading { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
 .config-intro { margin: -6px 0 0; max-width: 80ch; font-size: 13px; line-height: 1.5; }
 .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-#config-folder-hint { font-family: var(--mono); font-size: 11.5px; }
-/* Guided steps: the sectors in order, with what the current one asks for and Back / Next. */
-.guide-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 14px clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); }
-.guide-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.guide-step { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: inherit; font-size: 13px; }
-.guide-step:hover { color: var(--ink); }
-.guide-step[aria-current="step"] { border-color: var(--ink); color: var(--ink); }
-.guide-step:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--muted); }
-/* How much of the agent is finished: a thin track in the greys, and a line of text saying what is left. */
-.guide-progress { display: flex; align-items: center; gap: 14px; }
-.guide-track { flex: 1; min-width: 80px; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
-.guide-fill { display: block; height: 100%; border-radius: 2px; background: var(--ink); transition: width .32s var(--ease); }
-.guide-progress-text { margin: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.guide-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
-.guide-hint { margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.5; }
-.guide-actions { display: flex; align-items: center; gap: 8px; }
-.config-view { display: flex; justify-content: flex-end; margin: -12px 0 -12px; }
+#config-folder-hint, #wizard-folder-hint { font-family: var(--mono); font-size: 11.5px; }
 
 /* Fields. The global textarea is the chat box's, so these set their own. */
 .builder-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500; }
@@ -231,26 +215,58 @@ textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-siz
   .agent-crumbs a, .agent-crumbs > span[aria-hidden], .agent-status { display: none; }
   .stage-tile { width: min(220px, 70vw); }
   .stage-detail-sections { grid-template-columns: 1fr; }
+  .wizard-column { padding-top: 24px; gap: 24px; }
+  .wizard-step-state { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .explorer-chevron .icon, .stage-section summary::before, .stage-tile, .guide-fill { transition: none; }
+  .explorer-chevron .icon, .stage-section summary::before, .stage-tile, .wizard-bar span { transition: none; }
 }
 
-/* The new-agent window: a step per part of an agent, over the empty configuration page. */
-.wizard { display: flex; flex-direction: column; width: min(1080px, calc(100% - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--background); color: var(--ink); box-shadow: var(--shadow); }
-.wizard:not([open]) { display: none; }
-.wizard::backdrop { background: rgb(0 0 0 / .45); }
-.wizard-head { display: flex; align-items: center; gap: 24px; padding: 16px 24px; box-shadow: inset 0 -1px 0 var(--line); }
-.wizard-head h2 { margin: 0; font-size: 17px; }
-.wizard-steps { display: flex; flex: 1; gap: 18px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 14px; }
-.wizard-step { display: flex; align-items: center; gap: 8px; }
-.wizard-step-current { color: var(--ink); }
-.wizard-step-number { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; }
-.wizard-step-current .wizard-step-number { border-color: var(--ink); background: var(--ink); color: var(--background); }
-.wizard-body { display: grid; gap: 18px; min-height: 260px; overflow-y: auto; padding: 24px; }
-.wizard-foot { display: flex; align-items: center; gap: 12px; padding: 14px 24px; box-shadow: inset 0 1px 0 var(--line); }
+/* Creating an agent: a centered page, one step per screen. The column is narrow for reading and typing and
+   widens on the Stages step, where the cards run left to right. The progress is at the top; the step's
+   actions stay in view at the bottom while the step scrolls. */
+.wizard { flex: 1; min-width: 0; overflow-y: auto; background: var(--background); }
+.wizard-column { display: flex; flex-direction: column; gap: 32px; min-height: 100%; width: min(680px, 100%); margin: 0 auto; padding: 40px 16px 0; }
+.wizard-wide .wizard-column { width: min(1040px, 100%); }
+.wizard-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wizard-top h1 { font-size: 13px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+
+.wizard-progress { display: grid; gap: 16px; }
+.wizard-stepper { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; }
+.wizard-step { position: relative; }
+/* The line from each step to the next, solid once the step is left behind. */
+.wizard-step:not(:last-child)::after { content: ""; position: absolute; top: 14px; left: 40px; right: 8px; height: 1px; background: var(--line); }
+.wizard-step-done:not(:last-child)::after, .wizard-step-skipped:not(:last-child)::after { background: var(--muted); }
+.wizard-step-button { display: flex; align-items: flex-start; gap: 10px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+button.wizard-step-button { cursor: pointer; }
+button.wizard-step-button:hover .wizard-step-label { text-decoration: underline; }
+button.wizard-step-button:focus-visible { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: 6px; }
+.wizard-marker { position: relative; z-index: 1; display: grid; flex: none; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--background); color: var(--muted); font-size: 12px; font-weight: 600; }
+.wizard-step-current .wizard-marker { border-color: var(--ink); background: var(--ink); color: var(--background); }
+.wizard-step-done .wizard-marker { border-color: var(--ink); color: var(--ink); }
+.wizard-step-skipped .wizard-marker { border-style: dashed; border-color: var(--muted); }
+.wizard-step-text { position: relative; z-index: 1; display: grid; gap: 2px; padding-right: 12px; background: var(--background); }
+.wizard-step-label { font-size: 14px; color: var(--muted); }
+.wizard-step-current .wizard-step-label, .wizard-step-done .wizard-step-label { color: var(--ink); }
+.wizard-step-current .wizard-step-label { font-weight: 600; }
+.wizard-step-state { color: var(--muted); font-size: 12px; }
+.wizard-bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.wizard-bar span { display: block; height: 100%; background: var(--ink); transition: width .3s var(--ease); }
+
+/* The step itself: its heading centered over the column, its fields full width under it. */
+.wizard-body { display: grid; align-content: start; gap: 20px; }
+.wizard-step-head { display: grid; gap: 6px; justify-items: center; text-align: center; padding-bottom: 4px; }
+.wizard-step-head h2 { font-size: clamp(22px, 2.4vw, 28px); }
+.wizard-step-head p { margin: 0; max-width: 52ch; }
+/* The heading takes focus when a step opens, for keyboard and screen reader users; it isn't a control. */
+.wizard-step-head h2:focus { outline: none; }
+.wizard-count { color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.wizard-draft-note { margin: 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+/* The stage cards' own side margins are for the editor's padding; in the column they line up with it. */
+.wizard .stage-board-wrap { margin: 0; padding-left: 0; padding-right: 0; }
+
+.wizard-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: auto; padding: 16px 0 24px; background: var(--background); box-shadow: 0 -1px 0 var(--line); }
 .wizard-foot-gap { flex: 1; }
-.wizard-draft-note { margin: 0; }
 
 /* A Draft's note above the sectors: what it still needs before it can join a project. */
 .config-draft { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }

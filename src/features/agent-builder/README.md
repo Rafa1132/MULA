@@ -3,11 +3,15 @@
 One page configures an agent, new or saved (`AgentConfigPage`). Agents belong to the signed-in account's own
 agents (the inventory), need no project, and can then be added to any project.
 
-- `/agents/new` (**Create new** in the Add an agent window) opens the new-agent window (`NewAgentWizard`)
-  over the blank page: a step per part of an agent, **Agent**, **Stages** and **Shared files**. **Next** needs
-  the step complete; **Skip for now** leaves that part empty, except the agent name and folder name, which
-  every agent needs. **Create agent** saves it (`POST /api/inventory/agents`) and opens it at `/agents/<name>`.
-  The step rules are pure, in `services/wizard.ts`.
+- `/agents/new` (**Create new** in the Add an agent window) opens the new-agent page (`NewAgentWizard`): a
+  centered column, one step per screen, for each part of an agent, **Agent**, **Stages** and **Shared
+  files**. The step line and progress bar are at the top, and **Back**, **Skip for now** and **Next** stay at
+  the bottom while the step scrolls. The Stages step widens the column for its cards. Steps already passed
+  can be opened again from the step line. **Next** needs the step complete; **Skip for now** leaves that part
+  empty, except the agent name and folder name, which every agent needs. The last step's **Create agent**
+  saves it (`POST /api/inventory/agents`) and opens it at `/agents/<name>`. **Close** goes back to the
+  workspace and keeps what was typed (`mula.agent-builder.draft`). The step rules are pure, in
+  `services/wizard.ts`.
 - `/agents/<name>` (an agent's card under Your agents) opens a saved agent. **Save changes** saves it as the
   next version; **Discard** drops the changes. Every save is validated by Mula first.
 
@@ -35,20 +39,7 @@ Laid out like a code editor:
 
 ## Configuration
 
-Two ways in, over the same draft (`services/guide.ts`, `GuideBar`):
-
-- **Guided steps** (the default for a new agent): the four sectors as numbered steps, in order. Each step says
-  what it asks for, with **Back** and **Next**; the steps stop at either end. A bar above them shows how many
-  of the three required steps (Describe, Stages, Check) are done and what is left; shared files are optional
-  and don't count. Its counting is `progressOf` in `services/guide.ts`, from the page's own checks. **Skip to the structure** opens
-  the sectors as tabs, the ICM structure as it is, at the same sector. Saved agents open as the structure.
-- **Structure**: the sector tabs below. **Guided steps** above the sections switches back.
-
-The last choice is remembered in `localStorage` (`mula.agent-builder.view`) and wins over the default, so
-a person who skips to the structure keeps it on the next visit. The guided steps and the structure edit the
-same draft and save the same way.
-
-Four sectors, the same for a new agent (an empty canvas) and a saved one. A header over them (`ConfigNav`,
+A saved agent's page shows its structure: four sectors. A header over them (`ConfigNav`,
 `services/sectors.ts`) shows one at a time; the sector is kept in the URL's hash (`#stages`), and ← → move
 between them. A sector with something to fix shows how many beside its name, and a blocked save opens the
 first one.
