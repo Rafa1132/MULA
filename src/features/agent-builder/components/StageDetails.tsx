@@ -81,7 +81,7 @@ export default function StageDetails({ stage, position, stages, shared, others =
 
   return <section className="stage-detail" aria-label={`Stage ${position + 1}: ${label}`}>
     <header className="stage-detail-head">
-      <span className="stage-card-number">{String(position + 1).padStart(2, "0")}</span>
+      <span className="pill stage-card-number">{String(position + 1).padStart(2, "0")}</span>
       <input className="stage-detail-title" value={stage.title} maxLength={80} placeholder="Name this stage"
         aria-label={`Stage ${position + 1} name`} onChange={(event) => change({ title: event.target.value })} autoFocus={!stage.title} />
       <span className="stage-detail-actions">
@@ -108,9 +108,9 @@ export default function StageDetails({ stage, position, stages, shared, others =
           <button type="button" className="icon-button" aria-label="Remove this input"
             onClick={() => change({ inputs: stage.inputs.filter((item) => item.id !== input.id) })}><span aria-hidden="true">×</span></button>
         </div>
-        {input.layer === "user" && <input className="stage-field" value={input.what} maxLength={300} placeholder="What you give, e.g. this week's notes"
+        {input.layer === "user" && <input className="field stage-field" value={input.what} maxLength={300} placeholder="What you give, e.g. this week's notes"
           aria-label="What you give" onChange={(event) => changeInput(input.id, { what: event.target.value })} />}
-        {input.layer === "3" && <select className="stage-field" value={input.file} aria-label="Reference file"
+        {input.layer === "3" && <select className="field stage-field" value={input.file} aria-label="Reference file"
           onChange={(event) => changeInput(input.id, { file: event.target.value })}>
           <option value="">Choose a file…</option>
           {shared.length > 0 && <optgroup label="Shared (every stage)">
@@ -123,7 +123,7 @@ export default function StageDetails({ stage, position, stages, shared, others =
             {others.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
           </optgroup>}
         </select>}
-        {input.layer === "4" && <select className="stage-field" value={`${input.fromStage}:${input.fromOutput}`} aria-label="Earlier output"
+        {input.layer === "4" && <select className="field stage-field" value={`${input.fromStage}:${input.fromOutput}`} aria-label="Earlier output"
           onChange={(event) => {
             const [fromStage, fromOutput] = event.target.value.split(":");
             changeInput(input.id, { fromStage, fromOutput });
@@ -134,9 +134,9 @@ export default function StageDetails({ stage, position, stages, shared, others =
               <option key={output.id} value={`${source.id}:${output.id}`}>{output.artifact} ({outputFile(output, index)})</option>)}
           </optgroup>)}
         </select>}
-        {input.layer !== "user" && <input className="stage-field" value={input.what} maxLength={300} placeholder="Which part (optional; default the full file)"
+        {input.layer !== "user" && <input className="field stage-field" value={input.what} maxLength={300} placeholder="Which part (optional; default the full file)"
           aria-label="Which part" onChange={(event) => changeInput(input.id, { what: event.target.value })} />}
-        <input className="stage-field stage-field-quiet" value={input.why} maxLength={300} placeholder="Why it's needed"
+        <input className="field stage-field stage-field-quiet" value={input.why} maxLength={300} placeholder="Why it's needed"
           aria-label="Why it's needed" onChange={(event) => changeInput(input.id, { why: event.target.value })} />
       </div>)}
       <div className="stage-add-row">
@@ -149,7 +149,7 @@ export default function StageDetails({ stage, position, stages, shared, others =
     <Section title="Steps" count={steps}>
       <ol className="stage-steps">
         {stage.process.map((step, index) => <li key={index}>
-          <input ref={(element) => { stepInputs.current[index] = element; }} className="stage-field" value={step} maxLength={300}
+          <input ref={(element) => { stepInputs.current[index] = element; }} className="field stage-field" value={step} maxLength={300}
             aria-label={`Step ${index + 1}`} placeholder="Describe a step"
             onChange={(event) => changeStep(index, event.target.value)}
             onKeyDown={(event) => {
@@ -177,9 +177,9 @@ export default function StageDetails({ stage, position, stages, shared, others =
     <Section title="Writes" count={stage.outputs.filter((output) => output.artifact.trim()).length}>
       {stage.outputs.map((output, index) => <div key={output.id} className="stage-row stage-row-output">
         <div className="stage-row-fields">
-          <input className="stage-field" value={output.artifact} maxLength={300} placeholder="Output name, e.g. Notes list"
+          <input className="field stage-field" value={output.artifact} maxLength={300} placeholder="Output name, e.g. Notes list"
             aria-label="Output name" onChange={(event) => changeOutput(output.id, { artifact: event.target.value })} />
-          <select className="stage-field stage-field-kind" value={output.kind} aria-label="Format"
+          <select className="field stage-field stage-field-kind" value={output.kind} aria-label="Format"
             onChange={(event) => changeOutput(output.id, { kind: event.target.value as OutputKind })}>
             {OUTPUT_KINDS.map((kind) => <option key={kind.kind} value={kind.kind}>{kind.label}</option>)}
           </select>
@@ -204,7 +204,7 @@ export default function StageDetails({ stage, position, stages, shared, others =
 /** A part of the card that folds away; open unless `closed`. */
 function Section({ title, count, closed = false, children }: { title: string; count: number; closed?: boolean; children: ReactNode }) {
   return <details className="stage-section" open={!closed}>
-    <summary><span>{title}</span><span className="stage-section-count">{count}</span></summary>
+    <summary><span>{title}</span><span className="pill stage-section-count">{count}</span></summary>
     <div className="stage-section-body">{children}</div>
   </details>;
 }

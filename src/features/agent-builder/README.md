@@ -31,7 +31,9 @@ Laid out like a code editor:
 Two ways in, over the same draft (`services/guide.ts`, `GuideBar`):
 
 - **Guided steps** (the default for a new agent): the four sectors as numbered steps, in order. Each step says
-  what it asks for, with **Back** and **Next**; the steps stop at either end. **Skip to the structure** opens
+  what it asks for, with **Back** and **Next**; the steps stop at either end. A bar above them shows how many
+  of the three required steps (Describe, Stages, Check) are done and what is left; shared files are optional
+  and don't count. Its counting is `progressOf` in `services/guide.ts`, from the page's own checks. **Skip to the structure** opens
   the sectors as tabs, the ICM structure as it is, at the same sector. Saved agents open as the structure.
 - **Structure**: the sector tabs below. **Guided steps** above the sections switches back.
 
@@ -94,6 +96,14 @@ fixed. `toSpec` turns ids into the positions and file names the server takes
 
 A new agent's draft is kept in `localStorage` (`mula.agent-builder.draft`) while signed in, restored only if
 it has the shape this page writes, and cleared on save or **Discard draft**.
+
+## Design
+
+The builder styles its layout only. The parts every panel uses live in `src/common/styles/globals.css` under
+"Shared controls", built on the global tokens: `.pill` (small label chips), `.count` (the ink count badge),
+`.field` (inputs, selects and textareas; `.field-tall` for a long one), `.notice` (boxed messages, with
+`.notice-strong` and `.notice-quiet`), `.muted` (quiet text), plus the existing `.account-toggle` for outlined
+buttons and `.text-button` for links. Add a new shared look there, not as a copy in a feature's CSS.
 
 ## Tests
 

@@ -36,8 +36,8 @@ export default function ConfigNav({ active, flags, onSelect }: Props) {
       return <button key={sector.id} type="button" role="tab" id={tabId(sector.id)} aria-selected={selected}
         aria-controls={panelId(sector.id)} tabIndex={tabIndex} className="config-nav-tab" onClick={() => onSelect(sector.id)}>
         {sector.label}
-        {sector.tag && <span className="config-nav-tag">{sector.tag}</span>}
-        {count > 0 && <span className="config-nav-flag" title={`${count} to fix`}>{count}</span>}
+        {sector.tag && <span className="pill">{sector.tag}</span>}
+        {count > 0 && <span className="count" title={`${count} to fix`}>{count}</span>}
       </button>;
     })}
   </div>;

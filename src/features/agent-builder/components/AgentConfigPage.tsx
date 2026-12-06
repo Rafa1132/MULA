@@ -16,7 +16,7 @@ import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
 import { SECTORS, sectorFromHash } from "../services/sectors";
 import type { Sector } from "../services/sectors";
-import { VIEW_KEY, initialView } from "../services/guide";
+import { VIEW_KEY, initialView, progressOf } from "../services/guide";
 import type { View } from "../services/guide";
 import { NEW_AGENT_HREF, agentHref } from "../services/links";
 import Explorer from "./Explorer";
@@ -325,6 +325,7 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   const files = explorerFiles(mode, draft, detail, preview, stagesChanged);
   const activeFile = files.find((file) => file.path === activeTab);
   const issues = issuesShown(mode, detail, preview, stagesChanged);
+  const progress = progressOf(stepsFinished(mode, fields, draft, wiring, issues, preview));
   const showProblems = attempted || mode !== "new";
   let saveLabel = "Save changes";
   if (mode === "new") saveLabel = "Create agent";
@@ -353,18 +354,18 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
         {activeTab !== CONFIGURATION && activeFile && <FileView key={`${activeFile.path}@${detail?.version ?? 0}@${activeFile.text?.length ?? -1}`}
           agent={folderName} file={activeFile} lockedReason={lockedReason}
           onSaved={(version) => { void refresh(name ?? "").then(() => setNotice(`Saved as version ${version}.`)); }} />}
-        {activeTab !== CONFIGURATION && !activeFile && <p className="builder-muted">This file isn&apos;t part of the agent any more.</p>}
+        {activeTab !== CONFIGURATION && !activeFile && <p className="muted">This file isn&apos;t part of the agent any more.</p>}
         {activeTab === CONFIGURATION && view === "structure" && <ConfigNav active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)} onSelect={showSector} />}
         {activeTab === CONFIGURATION && view === "guided" && <GuideBar active={sector} flags={sectorFlags(showProblems, fields, draft, wiring, mode, issues)}
-          onStep={showSector} onStructure={() => showView("structure")} />}
+          progress={progress} onStep={showSector} onStructure={() => showView("structure")} />}
         {activeTab === CONFIGURATION && <div className="config">
           {view === "structure" && <div className="config-view"><button type="button" className="text-button" onClick={() => showView("guided")}>Guided steps</button></div>}
-          {notice && <p className="config-notice" role="status">{notice}</p>}
-          {saveError && <div className="builder-problems" role="alert">
+          {notice && <p className="notice" role="status">{notice}</p>}
+          {saveError && <div className="notice notice-strong" role="alert">
             <p>{saveError}</p>
             {saveFindings.length > 0 && <ul>{saveFindings.map((finding, index) => <li key={index}><code>{finding.path || folderName}</code> {finding.message}</li>)}</ul>}
           </div>}
-          {showProblems && attempted && blocking.length > 0 && <div className="builder-problems" role="alert">
+          {showProblems && attempted && blocking.length > 0 && <div className="notice notice-strong" role="alert">
             <p>Before saving:</p>
             <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
           </div>}
@@ -373,30 +374,30 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             <div className="config-grid">
               <label className="builder-field">
                 <span>Agent name</span>
-                <input value={fields.title} maxLength={80} placeholder="Weekly Digest" autoFocus={mode === "new"}
+                <input className="field" value={fields.title} maxLength={80} placeholder="Weekly Digest" autoFocus={mode === "new"}
                   onChange={(event) => changeIdentity({ title: event.target.value })} />
               </label>
               <label className="builder-field">
                 <span>Folder name</span>
-                <input value={fields.name} maxLength={64} placeholder={slugify(fields.title) || "weekly-digest"}
+                <input className="field" value={fields.name} maxLength={64} placeholder={slugify(fields.title) || "weekly-digest"}
                   onChange={(event) => changeIdentity({ name: event.target.value.toLowerCase() })} aria-describedby="config-folder-hint" />
-                <small id="config-folder-hint" className="builder-muted">{folderHint(folderName, name)}</small>
+                <small id="config-folder-hint" className="muted">{folderHint(folderName, name)}</small>
               </label>
             </div>
             <label className="builder-field">
-              <span>Description <span className="builder-muted">· what it does and when to use it</span></span>
-              <textarea className="builder-textarea" value={fields.description} maxLength={1024} rows={2}
+              <span>Description <span className="muted">· what it does and when to use it</span></span>
+              <textarea className="field" value={fields.description} maxLength={1024} rows={2}
                 placeholder="Turns the week's notes into a short digest. Use it every Friday." onChange={(event) => changeIdentity({ description: event.target.value })} />
             </label>
             {(mode === "new" || mode === "agent") && showsOverview(saved, draft) && <label className="builder-field">
-              <span>How the stages fit together <span className="config-layer">Layer 1</span></span>
-              <textarea className="builder-textarea" value={draft.overview} maxLength={1000} rows={3}
+              <span>How the stages fit together <span className="pill">Layer 1</span></span>
+              <textarea className="field" value={draft.overview} maxLength={1000} rows={3}
                 placeholder="Optional: run the stages in order; each reads the one before it." onChange={(event) => setDraft({ ...draft, overview: event.target.value })} />
             </label>}
           </section>}
 
           {sector === "stages" && <section className="config-section" role="tabpanel" id={panelId("stages")} aria-labelledby={tabId("stages")}>
-            <p className="builder-muted config-intro">{stagesIntro(mode)}</p>
+            <p className="muted config-intro">{stagesIntro(mode)}</p>
             {mode === "files" && <ul className="builder-list">{(detail?.stages ?? []).map((item) => <li key={item.folder}>
               <button type="button" className="text-button" onClick={() => openFile(`stages/${item.folder}/CONTEXT.md`)}>{item.folder}/CONTEXT.md</button>
             </li>)}</ul>}
@@ -408,17 +409,17 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
           {sector === "shared" && <section className="config-section config-shared" role="tabpanel" id={panelId("shared")} aria-labelledby={tabId("shared")}>
             {mode !== "files" && <FileList files={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })}
               folder="shared/" addLabel="+ Shared file" empty="Facts every stage can read: your voice, prices, rules. A stage reads one by adding it under Reads." />}
-            {mode === "files" && <p className="builder-muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
-            <p className="builder-muted config-intro">
+            {mode === "files" && <p className="muted">Open the shared/ folder in the explorer to read or edit these files.</p>}
+            <p className="muted config-intro">
               Layer 4 is written while the agent runs: each stage&apos;s outputs, in a folder per run, which later stages read.
             </p>
           </section>}
 
           {sector === "deployment" && <section className="config-section config-check" role="tabpanel" id={panelId("deployment")} aria-labelledby={tabId("deployment")}>
-            <p className="builder-muted config-intro">Coming soon: where this agent runs and who can use it. For now, this is Mula&apos;s check of its files.</p>
+            <p className="muted config-intro">Coming soon: where this agent runs and who can use it. For now, this is Mula&apos;s check of its files.</p>
             <h2 className="config-heading">Mula&apos;s check</h2>
-            {issues.length === 0 && <p className="builder-muted">{checkSummary(mode, preview)}</p>}
-            {issues.length > 0 && <ul className="builder-warnings">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>}
+            {issues.length === 0 && <p className="muted">{checkSummary(mode, preview)}</p>}
+            {issues.length > 0 && <ul className="notice notice-quiet">{issues.map((issue, index) => <li key={index}><code>{issue.path || folderName}</code> {issue.message}</li>)}</ul>}
           </section>}
         </div>}
       </div>
@@ -525,6 +526,20 @@ function sharedTexts(detail: AgentDetail): { file: string; text: string }[] {
     if (found && found.text !== null) text = found.text.replace(/\n+$/, "");
     return { file, text };
   });
+}
+
+/**
+ * Which required steps are finished: the agent's name and description, the stages wired up, and Mula's
+ * check with no errors. Shared files are optional. A new agent's check hasn't run until `preview` arrives,
+ * so its Check step isn't finished before then; a saved agent's findings come from its files.
+ */
+function stepsFinished(mode: Mode, fields: Identity, draft: AgentDraft, wiring: unknown[], issues: Finding[], preview: Check | null): Partial<Record<Sector, boolean>> {
+  const described = identityProblems(fields).length === 0;
+  // Stages edited as files have nothing to fill in here, so they count as finished.
+  const staged = mode === "files" || (draft.stages.length > 0 && wiring.length === 0);
+  const checkRan = mode !== "new" || preview !== null;
+  const checked = checkRan && issues.every((issue) => issue.level !== "error");
+  return { agent: described, stages: staged, deployment: described && staged && checked };
 }
 
 /** The view the person last chose. Storage can be blocked, so a failure reads as no saved choice. */
