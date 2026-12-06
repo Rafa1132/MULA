@@ -13,7 +13,9 @@ agents (the inventory), need no project, and can then be added to any project.
   workspace and keeps what was typed (`mula.agent-builder.draft`). The step rules are pure, in
   `services/wizard.ts`.
 - `/agents/<name>` (an agent's card under Your agents) opens a saved agent. **Save changes** saves it as the
-  next version; **Discard** drops the changes. Every save is validated by Mula first.
+  next version; **Discard** drops the changes. Every save is validated by Mula first. **Download** saves the
+  agent's folder as `<name>.zip` (`GET /api/inventory/agents/<name>/download`, a plain link): always the saved
+  version, without unsaved changes, in the same format the workspace upload takes back.
 
 An agent with a skipped part (no description, no stages) is saved as a **Draft**: its page says what's missing
 (`missingParts`), its card says Draft, and it can't be added to a project until it's Ready. A Draft can be
@@ -23,13 +25,13 @@ saved a piece at a time; a Ready agent can't be saved back into a Draft.
 
 Laid out like a code editor:
 
-- **Top bar**: the explorer toggle, the breadcrumb, the version and Ready or Draft, and the save
-  buttons.
+- **Top bar**: **← Your agents** (the way back), **Files** (shows and hides the explorer), "Unsaved changes"
+  while there are any, **Download**, and the save buttons.
 - **Explorer** (`Explorer`), on the left: the agent's folder as a tree. Folders fold open and closed, and the
   top-level entries are labelled with their ICM layer. In each folder, files are listed before subfolders.
   Drag its right edge (`ExplorerResizer`) to change its width, or focus the edge and use ← →; a double click
   resets it. The width is remembered (`mula.agent-explorer-width`) and kept between 180px and 560px, always
-  leaving the editor at least 320px (`services/layout.ts`). Hide it with « or the panel button, or ⌘B / Ctrl+B. The
+  leaving the editor at least 320px (`services/layout.ts`). Hide it with «, **Files**, or ⌘B / Ctrl+B. The
   choice is remembered (`mula.agent-explorer` in `localStorage`). Files not saved yet are in italics: a new
   agent's files are previewed from `POST /api/inventory/agents/check`, which returns the files Mula would
   write as well as the validator's findings.
@@ -38,6 +40,13 @@ Laid out like a code editor:
   while configuration changes are unsaved.
 
 ## Configuration
+
+The configuration reads in a centered column (wider on the Stages tab, for its cards). At its top, the
+agent's header (`AgentHeader`, `services/overview.ts`): its picture (the same as its card under Your agents),
+its name, Ready, Draft or Needs fixing with the date it was saved, and **Add to project** for a Ready agent,
+which lists the account's projects and copies the saved agent into the one chosen
+(`POST /api/inventory/workspaces/<name>/add` with that project's header; `AddToProject`). Under it, the
+stages in one row: a stage opens the Stages tab with its details open, and **Edit** opens the tab.
 
 A saved agent's page shows its structure: four sectors. A header over them (`ConfigNav`,
 `services/sectors.ts`) shows one at a time; the sector is kept in the URL's hash (`#stages`), and ← → move
@@ -105,5 +114,5 @@ buttons and `.text-button` for links. Add a new shared look there, not as a copy
 
 ## Tests
 
-`tests/draft.test.mjs` and `tests/wizard.test.mjs` (`npm test`). The server side: `server/src/features/icm/tests/test_compose.py` and the
+`tests/draft.test.mjs`, `tests/wizard.test.mjs` and `tests/overview.test.mjs` (`npm test`). The server side: `server/src/features/icm/tests/test_compose.py` and the
 agent builder tests in `test_routes.py`.

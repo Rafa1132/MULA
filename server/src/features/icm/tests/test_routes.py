@@ -617,7 +617,21 @@ class InventoryTests(WorkspaceRouteCase):
         self.client.headers.pop("X-Mula-Project", None)
         self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest").status_code, 404)
         self.assertEqual(self.client.put("/api/inventory/agents/weekly-digest/file", json={"path": "SKILL.md", "text": "x"}).status_code, 404)
+        self.assertEqual(self.client.get("/api/inventory/agents/weekly-digest/download").status_code, 404)
         self.assertEqual(self.client.get("/api/inventory/agents/..").status_code, 404)
+
+    def test_an_agent_downloads_without_a_project(self):
+        self.client.headers.pop("X-Mula-Project", None)
+        self.client.post("/api/inventory/agents", json=builder_spec())
+        download = self.client.get("/api/inventory/agents/weekly-digest/download")
+        self.assertEqual(download.status_code, 200, download.text)
+        self.assertEqual(download.headers["content-type"], "application/zip")
+        self.assertEqual(download.headers["content-disposition"], 'attachment; filename="weekly-digest.zip"')
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            names = archive.namelist()
+        self.assertIn("weekly-digest/SKILL.md", names)
+        self.assertIn("weekly-digest/AGENTS.md", names)
+        self.assertEqual(self.client.get("/api/inventory/agents/nope/download").status_code, 404)
 
     def test_inventories_are_personal(self):
         self.add_sample()

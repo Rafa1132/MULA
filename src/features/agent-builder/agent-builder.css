@@ -4,14 +4,14 @@
    separated by 1px shadows in the line colour rather than borders. */
 .agent-page { display: flex; flex-direction: column; height: 100dvh; background: var(--background); color: var(--ink); }
 .agent-topbar { display: flex; align-items: center; gap: 12px; flex: none; height: 52px; padding: 0 14px; background: var(--surface); box-shadow: 0 1px 0 var(--line); position: relative; z-index: 2; }
-.agent-brand { display: inline-flex; border-radius: 8px; }
-.agent-brand .mula-logo { width: 72px; }
-.agent-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--muted); }
-.agent-crumbs a { color: var(--muted); text-decoration: none; }
-.agent-crumbs a:hover { color: var(--ink); }
-.agent-crumb-current { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The way back and the Files toggle: outlined, labelled buttons, so both are plain to see. */
+.agent-back, .agent-files { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-decoration: none; }
+.agent-back:hover, .agent-files:hover { border-color: var(--muted); }
+.agent-files[aria-pressed="true"] { background: var(--raised); }
 .agent-topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .agent-topbar-actions .account-submit, .agent-topbar-actions .account-toggle { padding: 8px 16px; }
+/* Download is a link styled as the outlined button, so it needs no underline. */
+.agent-topbar-actions a.account-toggle { text-decoration: none; }
 .agent-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .agent-body { display: flex; flex: 1; min-height: 0; }
 .agent-message { margin: 48px auto; max-width: 520px; padding: 0 20px; line-height: 1.6; }
@@ -19,11 +19,6 @@
 .agent-message a { text-decoration: none; }
 
 /* The toggle: a panel glyph, its left column filled while the explorer shows. */
-.explorer-toggle { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
-.explorer-toggle:hover { background: var(--raised); color: var(--ink); }
-.explorer-toggle-glyph { position: relative; width: 16px; height: 13px; border: 1.5px solid currentColor; border-radius: 3px; }
-.explorer-toggle-glyph::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; border-right: 1.5px solid currentColor; }
-.explorer-toggle[aria-pressed="true"] .explorer-toggle-glyph::before { background: currentColor; }
 
 /* The explorer: dense rows, chevrons and indent guides, like a code editor's file tree. */
 .agent-explorer { flex: none; width: 260px; overflow: auto; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
@@ -87,6 +82,36 @@
 
 /* The configuration tab: one section per layer. */
 /* The sectors' header: underlined tabs, kept in view while the sector scrolls. */
+/* A saved agent's page reads in a centered column, wider on the Stages tab for its cards. */
+.agent-column { width: min(760px, 100%); margin: 0 auto; padding: 0 clamp(16px, 3vw, 24px); }
+.agent-column-wide { width: min(1200px, 100%); }
+.agent-column .config { padding-left: 0; padding-right: 0; }
+.agent-column .config-nav { padding: 0; }
+.agent-head { display: flex; flex-direction: column; gap: 20px; padding: 32px 0 20px; }
+.agent-head-top { display: flex; align-items: center; gap: 16px; }
+.agent-head-portrait { width: 56px; flex: none; }
+.agent-head-portrait .catalogue-frame-agent { border-radius: 14px; }
+.agent-head-portrait .catalogue-fallback { font-size: 22px; }
+.agent-head-text { flex: 1; min-width: 0; }
+.agent-head-text h1 { margin: 0; font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.agent-head-text p { margin: 4px 0 0; font-size: 13px; }
+.agent-head-add { flex: none; padding: 8px 16px; }
+.agent-head-stages-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 13px; }
+/* The stages in one row, in run order, joined by chevrons; each opens the Stages tab. */
+.stage-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.stage-strip li { display: flex; align-items: center; gap: 6px; flex: 1 1 120px; min-width: 0; }
+.stage-strip li + li::before { content: "›"; color: var(--muted); }
+.stage-strip-item { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-strip-item:hover { border-color: var(--muted); }
+/* Add to project: a window listing the account's projects. */
+.agent-dialog { width: min(480px, calc(100% - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--background); color: var(--ink); box-shadow: var(--shadow); }
+.agent-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.agent-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.agent-dialog-head h2 { margin: 0; font-size: 18px; }
+.agent-dialog .notice { margin: 0 0 12px; }
+.project-picker { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.project-picker-item { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; text-align: left; }
+.project-picker-item:hover:not(:disabled) { border-color: var(--muted); }
 .config-nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; overflow-x: auto; padding: 0 clamp(16px, 3vw, 36px); background: var(--background); box-shadow: inset 0 -1px 0 var(--line); scrollbar-width: none; }
 .config-nav-tab { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; box-shadow: inset 0 -2px 0 transparent; }
 .config-nav-tab:hover { color: var(--ink); }
@@ -212,7 +237,8 @@ textarea.file-view-editor { min-height: 60vh; font-family: var(--mono); font-siz
   .agent-explorer { position: absolute; z-index: 10; top: 0; bottom: 0; left: 0; width: min(280px, 85vw) !important; box-shadow: var(--shadow-hover); }
   /* On a phone the explorer slides over the editor, so there's no edge to drag. */
   .explorer-resizer { display: none; }
-  .agent-crumbs a, .agent-crumbs > span[aria-hidden], .agent-status { display: none; }
+  .agent-status { display: none; }
+  .agent-head-top { flex-wrap: wrap; }
   .stage-tile { width: min(220px, 70vw); }
   .stage-detail-sections { grid-template-columns: 1fr; }
   .wizard-column { padding-top: 24px; gap: 24px; }

@@ -1,6 +1,7 @@
 // The agent builder's calls to the server (features/icm/routes.py): /check for the Review step's
 // findings, and the save itself. Both are for the signed-in account and need no project.
 import type { AgentSpec, Identity, SavedSpec } from "./draft.ts";
+import { PROJECT_HEADER } from "../../../common/services/project.ts";
 
 export type Finding = { level: "error" | "warning"; path: string; check: string; message: string };
 export type SavedAgent = { name: string; version: number; description: string };
@@ -16,9 +17,9 @@ export class BuilderError extends Error {
   }
 }
 
-async function send(method: "POST" | "PUT", path: string, body: unknown) {
+async function send(method: "POST" | "PUT", path: string, body: unknown, headers: Record<string, string> = {}) {
   const response = await fetch(path, {
-    method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method, cache: "no-store", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
   });
   if (response.status === 401) throw new BuilderError("Your session has ended. Log in again; your draft is kept in this browser.");
   if (response.ok) return response.json();
@@ -116,4 +117,17 @@ export async function saveStages(name: string, stages: StagePlanItem[], shared?:
 /** Renames any agent (folder name and display name) and changes its description; other files stay. */
 export async function updateIdentity(name: string, identity: Identity): Promise<SavedAgent> {
   return send("PUT", `/api/inventory/agents/${encodeURIComponent(name)}/identity`, identity);
+}
+
+/** The saved agent as a .zip. A plain link to it downloads the file: the browser sends the login cookie. */
+export function downloadHref(name: string): string {
+  return `/api/inventory/agents/${encodeURIComponent(name)}/download`;
+}
+
+/**
+ * Copies the saved agent into one of the account's projects. That route belongs to the project, so the call
+ * names it in the project header (common/services/project.ts); the server checks the account may add to it.
+ */
+export async function addToProject(name: string, projectId: string): Promise<void> {
+  await send("POST", `/api/inventory/workspaces/${encodeURIComponent(name)}/add`, {}, { [PROJECT_HEADER]: projectId });
 }
