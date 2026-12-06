@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from ...common.database import database
 from ..cli_adapters import service as cli_service
 from . import archive, compose, validator
-from .workspaces import skill_info
+from .workspaces import DRAFT, READY, skill_info
 from .files import CopyError, copy_folder, source_files
 from .install import ICM_SOURCE, SKILLS
 
@@ -43,6 +43,32 @@ def require_valid(path: Path, name: str, message: str) -> None:
     issues = validator.validate_workspace(path, name)
     if validator.has_errors(issues):
         raise invalid(issues, message)
+
+
+def is_draft(path: Path, name: str) -> bool:
+    """A Draft has problems the validator calls errors: it is kept, but can't be added to a project."""
+    return validator.has_errors(validator.validate_workspace(path, name))
+
+
+def require_savable(current: Path, copy: Path, name: str, message: str) -> None:
+    """A Draft may be saved again with problems still in it, a piece at a time; a Ready agent must stay
+    Ready, so a change can't quietly take it out of the projects it could be added to."""
+    if is_draft(current, current.name):
+        return
+    require_valid(copy, name, message)
+
+
+def with_status(account_id: str, rows: list[dict]) -> list[dict]:
+    """Inventory rows with each agent's status (workspaces.DRAFT or READY), read from its files."""
+    root = library_root(account_id)
+    found = []
+    for row in rows:
+        path = root / row["name"]
+        status = DRAFT
+        if path.is_dir() and not path.is_symlink() and not is_draft(path, row["name"]):
+            status = READY
+        found.append({**row, "status": status})
+    return found
 
 
 def list_library(account_id: str) -> list[dict]:
@@ -204,15 +230,14 @@ def save_as(account_id: str, old: str, folder: Path, new: str, description: str)
 
 
 def create_agent(account_id: str, spec: compose.AgentSpec) -> dict:
-    """Saves a new agent from the builder straight into the inventory, with no project. Only a Ready agent
-    is saved, and never over one already there: the builder makes new agents, it doesn't replace them."""
+    """Saves a new agent from the builder straight into the inventory, with no project, never over one
+    already there: the builder makes new agents, it doesn't replace them. An agent with parts left for
+    later (no description, no stages) is saved as a Draft, which `add_to_project` refuses until it's Ready."""
     require_new_name(account_id, spec.name)
     scratch = Path(tempfile.mkdtemp(prefix=".build-", dir=library_root(account_id)))
     try:
         folder = scratch / spec.name
-        issues = build_agent(spec, folder)
-        if validator.has_errors(issues):
-            raise invalid(issues, "This agent has problems to fix before it can be saved.")
+        build_agent(spec, folder)
         return put(account_id, folder, spec.name, compose.one_line(spec.description))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -267,13 +292,17 @@ def agent_detail(account_id: str, name: str) -> dict:
     spec_json = None
     if spec is not None:
         spec_json = spec.model_dump()
-    issues = [issue.to_json() for issue in validator.validate_workspace(folder, name)]
+    found = validator.validate_workspace(folder, name)
+    issues = [issue.to_json() for issue in found]
+    status = READY
+    if validator.has_errors(found):
+        status = DRAFT
     texts = text_files(files)
     stages = [{"folder": stage_folder, "stage": stage.model_dump() if stage is not None else None}
               for stage_folder, stage in compose.read_stages(texts)]
     shared = [item.file for item in compose.shared_files(texts)]
     return {**library_row(account_id, name), "files": files, "spec": spec_json, "stages": stages,
-            "shared": shared, "other_files": compose.other_files(texts), "issues": issues}
+            "shared": shared, "other_files": compose.other_files(texts), "issues": issues, "status": status}
 
 
 def text_files(files: list[dict]) -> dict[str, str]:
@@ -306,7 +335,7 @@ def update_stage(account_id: str, name: str, folder: str, stage: compose.Stage) 
             path = copy / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        require_valid(copy, name, "This change has problems to fix before it can be saved.")
+        require_savable(current, copy, name, "This change has problems to fix before it can be saved.")
         return put(account_id, copy, name, skill_info(copy)["description"])
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -355,7 +384,7 @@ def restructure_stages(account_id: str, name: str, plan: list[compose.StagePlan]
             path = copy / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        require_valid(copy, name, "These stage changes have problems to fix before they can be saved.")
+        require_savable(current, copy, name, "These stage changes have problems to fix before they can be saved.")
         return put(account_id, copy, name, skill_info(copy)["description"])
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -370,9 +399,8 @@ def update_agent(account_id: str, name: str, spec: compose.AgentSpec) -> dict:
     scratch = Path(tempfile.mkdtemp(prefix=".build-", dir=library_root(account_id)))
     try:
         folder = scratch / spec.name
-        issues = build_agent(spec, folder)
-        if validator.has_errors(issues):
-            raise invalid(issues, "These changes have problems to fix before they can be saved.")
+        build_agent(spec, folder)
+        require_savable(current, folder, spec.name, "These changes have problems to fix before they can be saved.")
         return save_as(account_id, name, folder, spec.name, compose.one_line(spec.description))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -430,7 +458,7 @@ def update_identity(account_id: str, name: str, new: str, title: str, descriptio
         except CopyError as error:
             raise HTTPException(error.status, error.message) from error
         renamed_files(folder, name, new, compose.one_line(title), compose.one_line(description))
-        require_valid(folder, new, "This change has problems to fix before it can be saved.")
+        require_savable(current, folder, new, "This change has problems to fix before it can be saved.")
         return save_as(account_id, name, folder, new, compose.one_line(description))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -454,7 +482,7 @@ def edit_file(account_id: str, name: str, relative: str, text: str) -> dict:
             raise HTTPException(error.status, error.message) from error
         # `relative` is one of the agent's own paths (checked above), never one the request made up.
         (folder / relative).write_text(text, encoding="utf-8")
-        require_valid(folder, name, "This change has problems to fix before it can be saved.")
+        require_savable(current, folder, name, "This change has problems to fix before it can be saved.")
         return put(account_id, folder, name, skill_info(folder)["description"])
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

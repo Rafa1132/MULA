@@ -79,7 +79,7 @@ export default function AgentsSection() {
         <span className="project-card-icon" aria-hidden="true"><Icon name="agent" /></span>
         <h3><a href={agentHref(agent.name)}>{displayName(agent.name)}</a></h3>
         {agent.description && <p className="project-card-description">{agent.description}</p>}
-        <p className="project-card-meta">V{agent.version} · Saved {new Date(agent.updated_at).toLocaleDateString()}</p>
+        <p className="project-card-meta">V{agent.version}{agent.status === "draft" && " · Draft"} · Saved {new Date(agent.updated_at).toLocaleDateString()}</p>
       </li>)}
     </ul>}
   </section>;

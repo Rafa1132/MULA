@@ -74,6 +74,9 @@ export type AgentDetail = SavedAgent & {
   // The agent's other files a stage can read by path (`resources/platforms.md`). Older servers omit it.
   other_files?: string[];
   issues: Finding[];
+  // "draft" while the validator finds errors (parts left for later, say): it can't be added to a project.
+  // Older servers omit it.
+  status?: "draft" | "ready";
 };
 
 export class NotFound extends Error {}

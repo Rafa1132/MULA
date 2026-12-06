@@ -9,8 +9,8 @@ import {
 } from "../services/api";
 import type { AgentDetail, AgentFile, Check, Finding, SavedAgent } from "../services/api";
 import {
-  DRAFT_KEY, agentName, basicsProblems, emptyDraft, fromSpec, fromStages, identityProblems, plannedPaths, restoreDraft,
-  sharedProblems, showsOverview, slugify, stagePlan, toSpec, wiringProblems,
+  DRAFT_KEY, agentName, basicsProblems, draftProblems, emptyDraft, fromSpec, fromStages, identityProblems, missingParts,
+  plannedPaths, restoreDraft, sharedProblems, showsOverview, slugify, stagePlan, toSpec, wiringProblems,
 } from "../services/draft";
 import type { AgentDraft, Identity, StageDraft } from "../services/draft";
 import { EXPLORER_WIDTH, EXPLORER_WIDTH_KEY, restoreExplorerWidth } from "../services/layout";
@@ -22,6 +22,7 @@ import ConfigNav, { panelId, tabId } from "./ConfigNav";
 import ExplorerResizer from "./ExplorerResizer";
 import FileList from "./FileList";
 import FileView from "./FileView";
+import NewAgentWizard from "./NewAgentWizard";
 import StageBoard from "./StageBoard";
 import "../agent-builder.css";
 
@@ -141,11 +142,15 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
   }, [draft, mode, load]);
 
   const wiring = useMemo(() => wiringProblems(draft), [draft]);
+  const isDraft = detail?.status === "draft";
   const blocking = useMemo(() => {
+    // A Draft can be saved a piece at a time, so only what can never be saved stops it; the parts still
+    // missing show as flags until it's Ready.
+    if (mode === "agent" && isDraft) return [...draftProblems(draft), ...wiring.map((problem) => problem.message)];
     if (mode === "new" || mode === "agent") return [...basicsProblems(draft), ...wiring.map((problem) => problem.message)];
     if (mode === "stages") return [...identityProblems(identity), ...wiring.map((problem) => problem.message)];
     return identityProblems(identity);
-  }, [mode, draft, identity, wiring]);
+  }, [mode, draft, identity, wiring, isDraft]);
 
   const stagesChanged = useMemo(() => {
     if (!saved) return false;
@@ -350,6 +355,8 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
             <ul>{blocking.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
           </div>}
 
+          {isDraft && <DraftNote missing={draftNote(mode, draft)} />}
+
           {sector === "agent" && <section className="config-section config-agent" role="tabpanel" id={panelId("agent")} aria-labelledby={tabId("agent")}>
             <div className="config-grid">
               <label className="builder-field">
@@ -404,6 +411,12 @@ export default function AgentConfigPage({ name }: { name: string | null }) {
         </div>}
       </div>
     </main>
+    {mode === "new" && <NewAgentWizard draft={draft} onDraft={setDraft}
+      onCreated={(created) => {
+        window.localStorage.removeItem(DRAFT_KEY);
+        window.location.assign(agentHref(created));
+      }}
+      onCancel={() => window.location.assign("/workspace#agents")} />}
   </Frame>;
 }
 
@@ -475,10 +488,29 @@ function issuesShown(mode: Mode, detail: AgentDetail | null, preview: Check | nu
 function statusText(mode: Mode, detail: AgentDetail | null, dirty: boolean) {
   if (mode === "new") return "Not saved yet";
   let text = `V${detail?.version ?? 1}`;
-  if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
+  if (detail?.status === "draft") text += " · Draft";
+  else if (detail?.issues.some((issue) => issue.level === "error")) text += " · Needs fixing";
   else text += " · Ready";
   if (dirty) text += " · Unsaved changes";
   return text;
+}
+
+/**
+ * What a Draft is still missing, from the page's own fields, so it follows what the owner types. Only a
+ * builder agent's parts are known here; for any other agent, Mula's check lists what to fix.
+ */
+function draftNote(mode: Mode, draft: AgentDraft): string[] {
+  if (mode === "agent") return missingParts(draft);
+  return [];
+}
+
+/** The note above the sectors on a Draft: why it can't be added to a project yet, and what's left. */
+function DraftNote({ missing }: { missing: string[] }) {
+  return <div className="config-draft" role="note">
+    <p><strong>Draft.</strong> It can&apos;t be added to a project until it&apos;s complete.</p>
+    {missing.length > 0 && <ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul>}
+    {missing.length === 0 && <p className="builder-muted">Save it to check again; Mula&apos;s check under Deployment lists anything else.</p>}
+  </div>;
 }
 
 function folderHint(folder: string, saved: string | null) {
